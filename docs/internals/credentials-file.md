@@ -20,12 +20,13 @@
 | `accept[]` | `text` 是檔案的完整內容，解析出 `refs`（`[名字, 值]`）與 `ignoredKeys`，兩者都照檔案順序。比對要完全相等。 |
 | `reject[]` | `text` 要被拒絕，原因是 `reason`。有 `code` 的，訊息要以 `YAML 錯誤 <code>` 開頭：`reason` 是 `yaml` 時用它分出是哪一種、釘住〈拒絕〉的先後。有 `secret` 的，拒絕訊息裡不能出現那個字串。 |
 | `modes[]` | 八進位的權限（字串），`accept` 表示一份內容合法的檔在這個權限下能不能讀。 |
-| `mcpValue[]` | MCP 憑證值的檢查（[#2570](https://github.com/DemianLi/nexus-agent/issues/2570)）。`use` 是 `env` 或 `header`，`value` 是原值；`accept` 為真時修剪後的值要等於 `trimmed`，為假時拒絕原因要是 `reason`（`empty`、`too-short`、`nul`、`header-chars`），有 `secret` 的，拒絕訊息裡不能出現它。TS 與 Rust 都跑。 |
+| `mcpValue[]` | MCP 憑證值的檢查（[#2570](https://github.com/DemianLi/nexus-agent/issues/2570)）。`use` 是 `env` 或 `header`，`value` 是原值；`accept` 為真時修剪後的值要等於 `trimmed`，為假時拒絕原因要是 `reason`（`empty`、`too-short`、`nul`、`header-chars`），有 `message` 的，拒絕訊息在名字與來源層之後要等於它；有 `secret` 的，拒絕訊息裡不能出現它。TS 與 Rust 都跑。 |
 | `redact[]` | MCP 憑證值的遮蔽。用 `values` 建遮蔽器，對 `text` 遮，輸出要完全等於 `expect`；`scope` 是 `result`（預設，成功結果與工具清單）或 `error`（錯誤與診斷）；`absent` 列的字串不能出現在輸出裡。Rust 宿主與 TS 都跑同一組：TS 的遮蔽器是 `harness/packages/nexus-mcp-pool/src/redact.ts`，執行端在同目錄的 `redact.test.ts`（[#2669](https://github.com/DemianLi/nexus-agent/issues/2669)）。 |
 | `stdioRow[]` | TS 的 `hostStdioConnection`（`harness/apps/harness/src/mcp-host-stdio-row.ts`）輸出的 stdio 那一列（#2570 D2b-2）。`input` 是它的輸入（`credentialEnv` 的每個值是憑證服務給的原值），`ts` 是 `{ row }`（輸出要完全相等）或 `{ error }`（拋出的訊息要含這段字）。有 `row` 的，Rust 的 `Server::parse` 一律要收。 |
 | `stdioHost[]` | 只給 Rust：`connection` 直接交 `Server::parse`，`error` 是 `null`（要收）或訊息要含的字。釘宿主自己的拒絕（相對路徑、沒有 credentialEnv、credentialEnv 不在 env、憑證值沒修剪或太短）。 |
 | `httpRow[]` | TS 的 `hostHttpConnection`（`harness/apps/harness/src/mcp-host-http-row.ts`）輸出的 HTTP 那一列（#2570）。`input` 是 `url`、設定的 `headers`（字串或 `{ credential, prefix? }`）與 `credentials`（名字 → 憑證服務給的原值），`ts` 是 `{ row }`（輸出要完全相等）或 `{ error }`（拋出的訊息要含這段字）。有 `row` 的，Rust 的 `Server::parse` 一律要收。`echoes[]` 是回顯：`scope`（`result` 或 `error`）、`text`、`expect`；TS 用 `redactorFor`（`redactText`／`scrubText`）、Rust 用 `Server::secrets()` 建的 `Redactor` 各遮一次，輸出都要等於同一個 `expect`，所以對話行程自己連與經宿主連，對同一份設定遮出來的字相同。守的是名單與切法一致，不是兩個實作完全等價（網址 query 的短值、成功結果與錯誤出口的差別各自的預期寫在 `echoes` 的 `scope`）。 |
 | `httpHost[]` | 只給 Rust：同 `stdioHost[]`，釘宿主 HTTP 的拒絕（`headers` 不空卻沒給 `credentialHeaders`、`authorization`／`proxy-authorization` 沒列、header 值不合法）。 |
+| `authorizationReferenceAdvice` | 授權 header 寫成字串時教的改法，`{name}` 是 header 名。TS 的 `authorizationReferenceAdvice` 與 Rust 的 `authorization_reference_advice` 都要與它相等。 |
 | `credentialHeaderNames` | 字串陣列：宿主要求列進 `credentialHeaders` 的 header 名（小寫）。TS 的 `AUTHORIZATION_HEADER_NAMES` 與 Rust 的 `AUTHORIZATION_HEADERS` 各有一支測試與它相等；加名字先改這一行，另一邊馬上紅。 |
 | `headerNames` | header 名稱的規則，TS 與 Rust 都跑。`allowedCharacters` 是收的字元全集，兩邊拿 U+0000–U+017F 逐字對；`accept` 與 `reject` 是整個名稱；`maxLength` 是最長幾個字元。TS 另外對照 Node 的 `Headers`（它不管長度）。 |
 
@@ -196,7 +197,7 @@ MCP 那一列用 `{ credential: <名字> }` 引用的值，會代進 server 的�
 
 「空白」跟 JS 的 `String.prototype.trim` 一樣：U+FEFF 修掉，U+0085 不修。拒絕訊息只講憑證名、來源層與規則。
 短值拒絕的理由是遮蔽不能靠「短的不遮」來避開誤判（那等於洩漏）：憑證值不到門檻就在源頭擋掉，太短、偶然撞上正常內容的值進不了遮蔽器。
-短的非秘密值（帳號、埠號）改寫成設定裡的字面值。8 是以偶然命中的機率估的，定在 #2570。
+短的非秘密值（帳號、埠號）改寫成設定裡的字面值；拒絕訊息只在 `env` 教這條，因為出貨預設不收寫成字串的授權 header。8 是以偶然命中的機率估的，定在 #2570。
 
 **遮蔽（送出之前）**：
 

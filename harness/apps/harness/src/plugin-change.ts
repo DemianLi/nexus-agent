@@ -46,7 +46,7 @@
  */
 
 import { userInfo } from 'node:os';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -71,7 +71,8 @@ import {
 } from './plugin-journal.js';
 import type { JournalActor, JournalBody, JournalRecord } from './plugin-journal.js';
 import { pluginSnapshotPath } from './plugin-snapshot.js';
-import { MCP_PLUGIN_NAME } from './host-mcp-servers.js';
+import type { PluginSnapshot } from './plugin-snapshot.js';
+import { hostListedEntries, MCP_PLUGIN_NAME } from './host-mcp-servers.js';
 import { processModelSetting } from './process-launcher.js';
 import { compositionModeOn } from './settings/process-model.js';
 import { classOfRow } from './plugin-row-classes.js';
@@ -109,6 +110,8 @@ export type ChangeEffect =
   | 'restart'
   /** 已儲存，待重啟：組合模式下的 MCP 列（停用除外）。照設定判斷，看不到 serve 的 `--process-model`。 */
   | 'restart-composition-mcp'
+  /** `process-model` 有改動還沒重啟：MCP 列（停用除外）照哪個模式生效看 serve 實際跑的那一個。 */
+  | 'process-model-pending'
   /** 被更高層（`--patch`）蓋掉，這一筆寫了但清單上看不到效果。 */
   | 'overridden';
 
@@ -183,6 +186,63 @@ function configuresComposition(entries: readonly ConfigEntry[]): boolean {
   try {
     const setting = processModelSetting(entries);
     return compositionModeOn(setting.mode, setting);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 停用之後換哪幾列當同名的第一列。serve 啟動時的清單這裡看不到，所以講成條件句。**只帶列 id 與 server 名，不帶設定值。**
+ */
+function takeoverWarnings(before: readonly ConfigEntry[], after: readonly ConfigEntry[]): string[] {
+  const previous = hostListedEntries(before);
+  return [...hostListedEntries(after)].flatMap(([serverName, entry]) => {
+    const was = previous.get(serverName);
+    if (was === undefined || was.id === entry.id) return [];
+    return [
+      `${JSON.stringify(entry.id ?? entry.name)} 與停用的 ${JSON.stringify(was.id)} 同樣叫 ${JSON.stringify(serverName)}：` +
+        `組合模式下 MCP 只照 serve 啟動時的名單連，同名只收第一列。啟動時收的不是 ${JSON.stringify(entry.id ?? entry.name)} 的話，` +
+        '它要重啟 serve 才會連到自己的網址，在那之前新對話連的是啟動時收的那一列的網址。',
+    ];
+  });
+}
+
+/**
+ * `process-model` 那一列有沒有改動是 serve 還沒重啟套上的。比的是紀錄折到某一筆、再疊完 `--patch` 之後那一列實際的
+ * `disabled` 與 `config`。快照看過的部分照它的 `sync`（serve 比的是實際的值）；快照之後紀錄讓那一列實際的值變了，才拿現在的
+ * 比啟動時的。沒有快照、讀不懂就當沒有。
+ *
+ * `--patch` 檔改了 `process-model` 而 serve 還沒開新對話時看不出來：那一層不進紀錄，前後疊的都是檔案現在的內容。
+ *
+ * @param patches - 這次指令帶的 `--patch`。
+ */
+function processModelPending(
+  env: NodeJS.ProcessEnv,
+  records: readonly JournalRecord[],
+  patches: readonly string[],
+): boolean {
+  try {
+    const snapshot = JSON.parse(readFileSync(pluginSnapshotPath(env), 'utf8')) as PluginSnapshot;
+    // 出貨清單上這一列的 id；`--patch` 只改得了它、拿不掉它。
+    const id = 'process-model';
+    const restart = snapshot.rows.some((row) => row.id === id && row.sync === 'restart');
+    const rowAt = (upTo: number) => {
+      const row = composeEntries(
+        {
+          ...defaultSources({ serve: true, env, patches, warn: () => {} }),
+          // 空路徑讀不到檔：紀錄那一層只折手上到 `upTo` 為止的筆。
+          journal: { path: '', pending: records.filter((entry) => entry.seq <= upTo) },
+        },
+        { allowDisabledProtected: true },
+      ).find((entry) => entry.id === id);
+      return { disabled: row?.disabled ?? false, config: row?.config };
+    };
+    const seen = snapshot.layers?.journal?.lastSeq ?? 0;
+    const saved = rowAt(Number.MAX_SAFE_INTEGER);
+    if (isDeepStrictEqual(rowAt(seen), saved)) return restart;
+    // 沒有這一格是舊版 serve 寫的快照：啟動時是哪一份分不出來，請人看快照。
+    const running = snapshot.runningJournalSeq;
+    return running === undefined || !isDeepStrictEqual(rowAt(running), saved);
   } catch {
     return false;
   }
@@ -506,22 +566,27 @@ export async function changePlugin(
           kind === 'startup-read' ||
           (kind === 'mount-restart' && (body.op === 'disable' || body.op === 'enable'));
         // 宿主的名單只在 serve 啟動時寫一次；停用不靠它，新對話照樣生效。
-        const hostListed =
-          name === MCP_PLUGIN_NAME &&
-          body.op !== 'disable' &&
-          configuresComposition(loaded.entries);
+        const hostMatters = name === MCP_PLUGIN_NAME && body.op !== 'disable';
+        const modelPending =
+          hostMatters && processModelPending(env, records, options.patches ?? []);
+        const hostListed = hostMatters && configuresComposition(loaded.entries);
         effect = overridden
           ? 'overridden'
           : needsRestart
             ? 'restart'
-            : hostListed
-              ? 'restart-composition-mcp'
-              : 'next-thread';
+            : modelPending
+              ? 'process-model-pending'
+              : hostListed
+                ? 'restart-composition-mcp'
+                : 'next-thread';
         if (overridden) {
           warnings.push(
             `${JSON.stringify(change.id)} 的 disabled 被 --patch 蓋掉${coveredBy.length > 0 ? `（${coveredBy.join('、')}）` : ''}：` +
               '紀錄照寫，但清單上的效果不變。',
           );
+        }
+        if (body.op === 'disable' && configuresComposition(loaded.entries)) {
+          warnings.push(...takeoverWarnings(composeEntries(defaultSources(quiet)), loaded.entries));
         }
         if (body.op === 'disable' && isWorkspaceRequiredRow(change.id)) {
           warnings.push(

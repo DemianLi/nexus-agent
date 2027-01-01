@@ -107,7 +107,7 @@
 | --- | --- | --- | --- |
 | `open` | `{ server, elicitation? }` 或 `{ name, elicitation? }`，`server` 和 `name` 只能給一個 | 清單文件切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`，之後工具要藏或放回來時送 `{"state":{"hidden":bool}}` | 不收尾，一直掛著當綁定，取消或斷線時放掉 |
 | `call` | `{ open, method, params, wait? }` | 結果切成的字串塊 | `{"chunks":n,"bytes":b,"wait"?:{…},"failure"?:{…}}` |
-| `control` | `{ server, action }`，`action` 是 `status`、`reconnect`、`disable`、`enable` | 無 | `[{label, status, attempt, maxAttempts}]` |
+| `control` | `{ server, action }`，`action` 是 `status`、`reconnect`、`disable`、`enable` | 無 | `[{label, status, attempt, maxAttempts, retry?, failure?}]`，`failure` 是 `{code, httpStatus?, at}` |
 | `probe` | `{ name, elicitation? }` | 無 | `{"warning": <原因> 或 null}`，不留綁定 |
 
 - 清單文件是 `{"tools":[…],"instructions":"…","warning":…,"hidden":bool}`。
@@ -382,6 +382,8 @@ HTTP 非 2xx 的主體另有 64 KiB 的上限，由 rmcp 固定。超過時照 r
 | instructions | `Shared::redact_text` |
 | 錯誤 | `Shared::scrub` |
 
+rmcp 解不開 2xx 的 JSON 回應時，只把主體的前 256 個位元組放進錯誤，切口上可能是半個憑證。包住 rmcp 客戶端的那一層先把切口上的開頭換成 `[redacted]`，其餘的照上表遮。主體到 253 個位元組就當成可能截過；別種錯誤的主體不截，也不動。
+
 物件的鍵、工具的 `name`、值是字串的 `uri` 和 `uriTemplate` 不遮，遮了就叫不動。規則見[受管憑證檔](credentials-file.md)的〈MCP 憑證值的遮蔽〉。
 
 ## 設定
@@ -415,7 +417,7 @@ HTTP 的 `connection`：
 - `headers` 不是空的時候，`credentialHeaders` 一定要在，沒有憑證就給 `{}`。漏送會連不上，而不是憑證靜靜沒被遮。
 - `headers` 裡的 `authorization` 和 `proxy-authorization` 一定要列進去。
 - `headers` 和 `credentialHeaders` 的名字最先檢查。不合法時，錯誤只寫欄位和原因，不印名字，也不寫第幾個：設定在行程之間傳時，鍵的順序會變。名字表的範本也一樣。
-- 每個名字不分大小寫，在 `headers` 裡剛好對到一個。值要以 prefix 開頭，後面那一段要過 `check_value`：至少 8 個字、頭尾沒有空白、沒有 header 不能放的字元。
+- 每個名字不分大小寫，在 `headers` 裡剛好對到一個，對到兩個時錯誤會說是同一個 header 寫了兩次。值要以 prefix 開頭，後面那一段要過 `check_value`：至少 8 個字、頭尾沒有空白、沒有 header 不能放的字元。
 
 stdio 的 `connection`：
 
@@ -475,7 +477,7 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 
 - **退避**：第一次等 `initialDelayMs`，每次加倍，上限 `maxDelayMs`。同一次中斷最多 `maxAttempts` 次，超過就放棄。連上後撐過 `maxDelayMs` 才掉線，次數歸零。
 - `reconnect.enabled: false` 時，第一次失敗或掉線就停。
-- `failOnStartupError: true` 的列第一次就失敗時停下，不在背景重試，監督者也不記原因；原因只回給還在等的取用。管理者按重連起的那一輪照 `reconnect` 重試，失敗照記。
+- `failOnStartupError: true` 的列第一次就失敗時停下，不在背景重試。原因回給還在等的取用，並記一行 `connection attempt failed`（stdio 的 stderr 有輸出時，前面另有一行帶尾段的錯誤）；同一份上一次就是同一種原因時不記。管理者按重連起的那一輪照 `reconnect` 重試，失敗照記。
 - 進度和放棄寫進日誌，例如 `connection lost; reconnecting in 500ms (attempt 1/10)`。
 
 ### 收線的期限
@@ -529,8 +531,8 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 開的時候拿到清單的對話才握著綁定。斷線空窗裡開的拿到最近一代的清單，也握著。取用回錯或帶 `warning` 的沒拿到，會放掉綁定；對話行程閒置被收掉也會放掉。放掉的都不算。
 - 沒有綁定、也沒有呼叫在等連線時不連，等下一次到期再看。池不回收，換過憑證留下的舊份才不會一直連。`probe` 不算綁定。
 - 停用、`unclosed`、`reconnect.enabled: false` 不試。
-- 失敗不記日誌，stdio 的 stderr 尾段也不記。最後一次的原因留在記憶體裡（`Shared::last_failure`），連上就清掉。連上記一行 `reconnected`。
-- 憑證被拒（401、403）分不出來，照樣會試。
+- 失敗的[原因](#失敗的原因)跟上一次不同種時記一行遮過的原文，同一種不再記。stdio 的 stderr 尾段不記。連上記一行 `reconnected`。
+- 憑證被拒（401、403）照樣會試。
 - 管理者按重連時，stdio 正在試的那一次要先收完才起新的，最久 30 秒。
 
 ### 狀態與控制
@@ -546,8 +548,26 @@ rmcp 的重試關著，掉線重連交給監督者。SSE 續傳例外：server �
 - 停用只在記憶體裡，宿主重起就沒了。
 - 停用中的那一份取用時照樣交出，不會啟用它。
 - 控制只作用在表裡現在的連線。之後用新設定建的那一份不受影響。
+- 回的幾份照建立順序。`gave-up` 另帶 `retry`（`Shared::retry`）：沒開重連是 `stopped`；有綁定握著或有呼叫在等是 `scheduled`；都沒有是 `on-demand`。跟[再試](#放棄之後再試)看同一個條件。
 - `unclosed` 是有一代 5 秒內確認不了收線。它的工具藏起來，之後的取用另建一份，停用中的除外。
 - 同一份同時最多一個監督者，上一個結束才起下一個。stdio 被丟下的嘗試，要等它收完才起下一個。
+
+### 失敗的原因
+
+一份連線留兩份最後一次的失敗，連上都清掉：
+
+- `Shared::last_failure`：遮過的錯誤文字，給取用和試連。只在連線嘗試失敗時寫，連上後才斷線的是空的。
+- `Shared::failure`：固定的一種原因（`failure.rs` 的 `Reason`）、HTTP 狀態碼和系統時間，只給 `control`。代碼見[上次失敗的原因](../reference/mcp-connections.md#上次失敗的原因)。`control` 不送錯誤文字，因為它可能接著 server 寫的內容。
+
+`Reason` 怎麼定：
+
+- 連線嘗試失敗時，`connection.rs` 看錯誤的型別。新舊協定都失敗的看退回舊協定那一次。跟著轉址走之後才連不上的，看被換掉的原本那個錯。
+- 沒帶 `WWW-Authenticate` 的 401、403 和多數 4xx，rmcp 3.9.0 只給文字。只取開頭固定的 `HTTP <狀態碼>`，後面 server 寫的不看。
+- 由 `nexus-sandbox-spawner` 包著起的 stdio，exec 失敗在它裡面，宿主只看到握手前斷線。這時看 stderr 尾段的最後一行是不是它寫的 `nexus-sandbox-spawner: exec：`。
+- 斷線或判了斷線記 `lost`；管理者按停用、重連而收掉的不記。收線確認不了的一律記 `unclosed`。
+- 停用中不回原因。
+
+只給管理頁用，模型和對話行程看不到（[#1987](https://github.com/DemianLi/nexus-agent/issues/1987)）。
 
 ## 啟用中的 AsyncLocalStorage
 
@@ -630,7 +650,10 @@ TypeScript 自己連的那條路，遮和截用同一套規則，兩邊跑 `cred
 
 對整組送訊號之前，領頭用 `waitid(WNOWAIT)` 只看不收屍，pid 才不會被別的行程拿去用。前提是宿主裡沒有人用 `waitpid(-1)`、`waitid(P_ALL)`，也沒有忽略 SIGCHLD。
 
-`host/clippy.toml` 禁掉 `libc::wait*`、`libc::signal` 和 `libc::sigaction`，例外要加 `#[allow]` 並寫理由。它擋不到經相依套件的收屍，也擋不到起宿主的行程先把 SIGCHLD 設成忽略。
+`host/clippy.toml` 禁掉 `libc::wait*`、`libc::signal` 和 `libc::sigaction`，例外要加 `#[allow]` 並寫理由。產品碼裡有三處：`leader_state` 的 `waitid`、組合行程的 SIGTERM，和宿主 `main` 還原 SIGCHLD。
+
+- 起宿主的行程把 SIGCHLD 設成忽略時，會跟著 exec 傳進來，所以宿主的 `main` 一開始就還原成預設。
+- clippy 看不到經相依套件的收屍。`host/tests/host.rs` 照平常和先忽略 SIGCHLD 各起一次真的宿主，殺掉領頭後看它一直是殭屍，再看關宿主時整組收得掉。只涵蓋這條測試走到的路徑。
 
 ### 記憶體
 
@@ -703,7 +726,12 @@ CLI 的組合模式帶 `--live` 時，`parentEnv` 包含兩層 `.env` 的值，�
 | 短的 query 值 | 在錯誤裡會遮 | 不到 8 個字的不收 |
 | resources 的錯誤 | 會遮 | 還沒遮 |
 
-宿主每一條錯誤出口是不是都遮過，沒有逐條量過。
+宿主的錯誤出口用會回顯假憑證的 server 和代理量過下面這些，測試在 `host/tests/mcp_redact_exits.rs`、`host.rs`、`mcp.rs` 和 `mcp_stdio.rs`：
+
+- HTTP 和 stdio 的握手、列工具、呼叫失敗，與連線逾時：`open`、`probe`、`call` 的錯誤，和 `connection attempt failed` 那行日誌。
+- 代理把自己的帳密寫進回應。
+- stdio 的 stderr 尾段。
+- 宿主自己組的句子（設定、憑證檔、插件清單或核准檔壞了，參數不合，監督者的進度）：只帶欄位、名字、路徑和編號。
 
 選「在同一份上重起」的理由見 [ADR 0009](../adr/0009-mcp-open-conversations-recover.md)。
 

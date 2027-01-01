@@ -1,4 +1,4 @@
-//! 服務：以名稱登記、以型別取用；以及插件宣告依賴時用的 semver 範圍。
+//! 服務：以名稱登記、以型別取用；以及插件宣告依賴時用的版本範圍。
 //!
 //! 服務表全樹只有一份，同一個名字、同一個主體同一時間只能有一個提供者；不同主體各有一份，互不可見，誰綁得到誰見 [`super::binding`]
 //! （提交中的候選另外暫存，見 [`super::Kernel::commit`]）；不同型別可以用同一個 `NAME`。取用時同時核名稱與 [`TypeId`]：
@@ -56,18 +56,19 @@ impl fmt::Display for ServiceKey {
     }
 }
 
-/// 插件對一個服務的依賴宣告。`range` 是 semver 範圍，掛載時解析，不合法就拒絕那一列；`None` 是不限版本。
-/// 有寫範圍（`"*"` 也算）時，沒有版本的提供者一律不符合。
+/// 插件對一個服務的依賴宣告。`range` 是 `None` 就不限版本。有寫範圍（`"*"` 也算）時，沒有版本的提供者一律不符合。
 ///
 /// `optional` 是選配依賴：綁不到也照常 apply（[`super::Cx::unbound`] 列得出它）；之後出現綁得上的提供者，epoch 變了就重載接上，
-/// 綁著的提供者失效也一樣重載。必填的（預設）綁不到就停在等待。
+/// 綁著的提供者失效也一樣重載。接上會繞成一圈的不接（[`super::cuts`]）。必填的（預設）綁不到就停在等待。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inject {
     pub name: Cow<'static, str>,
-    pub range: Option<Cow<'static, str>>,
+    pub range: Option<Range>,
     pub optional: bool,
     /// 宣告了 `provider: host`：這個依賴由宿主提供的介面（組合行程的 `HOST_SERVICES`），不是樹上別的列。
     pub host: bool,
+    /// 接上會繞成一圈，所以不接；只有 [`super::cuts`] 標它。
+    pub(super) cut: bool,
 }
 
 impl Inject {
@@ -77,6 +78,7 @@ impl Inject {
             range: None,
             optional: false,
             host: false,
+            cut: false,
         }
     }
 
@@ -90,21 +92,23 @@ impl Inject {
         self
     }
 
-    pub fn owned(name: &str, range: Option<&str>) -> Inject {
+    pub fn owned(name: &str, range: Option<Range>) -> Inject {
         Inject {
             name: Cow::Owned(name.to_string()),
-            range: range.map(|r| Cow::Owned(r.to_string())),
+            range,
             optional: false,
             host: false,
+            cut: false,
         }
     }
 
-    pub const fn with_range(name: &'static str, range: &'static str) -> Inject {
+    pub const fn with_range(name: &'static str, range: Range) -> Inject {
         Inject {
             name: Cow::Borrowed(name),
-            range: Some(Cow::Borrowed(range)),
+            range: Some(range),
             optional: false,
             host: false,
+            cut: false,
         }
     }
 }
@@ -236,8 +240,8 @@ impl Store {
         self.impls.values()
     }
 
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (u64, &mut Impl)> {
-        self.impls.iter_mut().map(|(&uid, imp)| (uid, imp))
+    pub fn iter(&self) -> impl Iterator<Item = (u64, &Impl)> {
+        self.impls.iter().map(|(&uid, imp)| (uid, imp))
     }
 }
 
@@ -321,51 +325,31 @@ impl fmt::Display for Version {
     }
 }
 
-/// 收得下的範圍寫法：`*`、`1.2.3`（完全相等）、`^1.2.3`、`~1.2.3`、`>=1.2.3`。`^` 與 `~` 的意思同 npm。
+/// 一段版本：大於等於 `lo`、小於 `hi`；`hi` 是 `None` 就沒有上限。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Range {
-    Any,
-    Exact(Version),
-    Caret(Version),
-    Tilde(Version),
-    AtLeast(Version),
+pub struct Interval {
+    pub lo: Version,
+    pub hi: Option<Version>,
+}
+
+/// 依賴宣告的版本範圍：落在任何一段裡就符合，一段都沒有就什麼版本都不收。`text` 是插件寫的範圍原文，只給訊息用，內核不解析它。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Range {
+    pub text: Cow<'static, str>,
+    pub intervals: Cow<'static, [Interval]>,
 }
 
 impl Range {
-    pub fn parse(text: &str) -> Result<Range, SemverError> {
-        let text = text.trim();
-        if text == "*" {
-            return Ok(Range::Any);
+    pub const fn new(text: &'static str, intervals: &'static [Interval]) -> Range {
+        Range {
+            text: Cow::Borrowed(text),
+            intervals: Cow::Borrowed(intervals),
         }
-        if let Some(rest) = text.strip_prefix(">=") {
-            return Ok(Range::AtLeast(Version::parse(rest)?));
-        }
-        if let Some(rest) = text.strip_prefix('^') {
-            return Ok(Range::Caret(Version::parse(rest)?));
-        }
-        if let Some(rest) = text.strip_prefix('~') {
-            return Ok(Range::Tilde(Version::parse(rest)?));
-        }
-        Ok(Range::Exact(Version::parse(text)?))
     }
 
     pub fn satisfies(&self, v: Version) -> bool {
-        match *self {
-            Range::Any => true,
-            Range::Exact(want) => v == want,
-            Range::AtLeast(want) => v >= want,
-            Range::Tilde(want) => v.major == want.major && v.minor == want.minor && v >= want,
-            Range::Caret(want) => {
-                if v < want {
-                    false
-                } else if want.major > 0 {
-                    v.major == want.major
-                } else if want.minor > 0 {
-                    v.major == 0 && v.minor == want.minor
-                } else {
-                    v == want
-                }
-            }
-        }
+        self.intervals
+            .iter()
+            .any(|span| v >= span.lo && span.hi.is_none_or(|hi| v < hi))
     }
 }

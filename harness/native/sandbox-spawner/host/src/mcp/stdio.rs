@@ -195,7 +195,7 @@ pub fn spawn(spec: &Stdio, stderr: &StderrTail) -> io::Result<Spawned> {
     let oom_score_adj = settings()
         .raise_oom_score_adj
         .then(announced_oom_score_adj_path);
-    // SAFETY：`die_with_parent` 與 `raise_oom_score_adj` 在 fork 之後的子行程裡跑，只做系統呼叫，不配置記憶體。
+    // SAFETY: 這個閉包在 fork 之後的子行程裡跑，宿主有別的執行緒，所以 `die_with_parent` 與 `raise_oom_score_adj` 只做系統呼叫，不配置記憶體、不拿鎖；`oom_score_adj` 的路徑在 fork 之前就配置好，`raise_oom_score_adj` 要求的呼叫位置也正是這裡。
     unsafe {
         command.pre_exec(move || {
             die_with_parent(parent)?;
@@ -236,7 +236,7 @@ fn announced_oom_score_adj_path() -> CString {
 
 /// exec 之前：Linux 設 `PR_SET_PDEATHSIG`＝SIGKILL（起它的執行緒結束就收到；非 Linux 不設，宿主死了 server 不會跟著死），之後再核父行程還是 `parent`。fork 之後、`prctl` 之前宿主若已經死了，訊號不會補發，只能自己看。
 fn die_with_parent(parent: libc::pid_t) -> io::Result<()> {
-    // SAFETY：`prctl` 與 `getppid` 都是單純的系統呼叫。
+    // SAFETY: `prctl` 只收整數、`getppid` 沒有參數，都不碰記憶體。
     unsafe {
         #[cfg(target_os = "linux")]
         if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
@@ -316,7 +316,7 @@ fn kill_group(pgid: u32, sig: libc::c_int) {
     if pgid <= 1 {
         return;
     }
-    // SAFETY：呼叫端保證 `pgid` 是還沒 `wait` 的領頭的 pid。它自成一組（`spawn` 的 `process_group(0)`），組號就是這個 pid；pid 沒被收屍前不會被重用，`-pgid` 不會指到別組。
+    // SAFETY: 呼叫端保證 `pgid` 是還沒 `wait` 的領頭的 pid。它自成一組（`spawn` 的 `process_group(0)`），組號就是這個 pid；pid 沒被收屍前不會被重用，`-pgid` 不會指到別組。
     unsafe { libc::kill(-pgid, sig) };
 }
 
@@ -332,7 +332,7 @@ enum Leader {
 // 這是 host 裡唯一該呼叫 `waitid` 的地方，而且只對自己的 `pid`、帶 `WNOWAIT`；`clippy.toml` 禁掉其餘的。
 #[allow(clippy::disallowed_methods)]
 fn leader_state(pid: u32) -> Leader {
-    // SAFETY：`info` 歸零後交給 `waitid` 填；`WNOHANG` 下沒有結束的子行程時 `si_pid` 留在零，所以讀 `si_pid()` 有定義。
+    // SAFETY: `siginfo_t` 是純資料，全零合法，交給 `waitid` 填；`WNOHANG` 下沒有結束的子行程時 `si_pid` 留在零，所以讀 `si_pid()` 有定義。
     let (rc, reported) = unsafe {
         let mut info: libc::siginfo_t = std::mem::zeroed();
         let rc = libc::waitid(

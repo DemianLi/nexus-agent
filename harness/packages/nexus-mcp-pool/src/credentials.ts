@@ -186,6 +186,14 @@ export const AUTHORIZATION_HEADER_NAMES = ['authorization', 'proxy-authorization
 const isAuthorizationHeader = (name: string): boolean =>
   (AUTHORIZATION_HEADER_NAMES as readonly string[]).includes(name.toLowerCase());
 
+/**
+ * 授權 header 寫成字串而被拒時教的改法：只教憑證引用，出貨預設（`per-thread` 加組合模式）不收字串。
+ * 與 Rust 宿主的 `authorization_reference_advice`（`host/src/mcp/named.rs`）同一句，兩邊對 `credentials-vectors.json` 的 `authorizationReferenceAdvice`。
+ */
+export function authorizationReferenceAdvice(name: string): string {
+  return `把 token（至少 ${MIN_LITERAL_AUTHORIZATION_CODE_POINTS} 個字元）放進受管憑證檔，改寫成 ${name}: { credential: <名字>, prefix: 'Bearer ' }（prefix 是值裡 token 前面那一段）`;
+}
+
 /** 一個 header 的整個值修過頭尾之後至少幾個 code point，直接寫的授權 header 才收；同憑證值的門檻（宿主 `MIN_VALUE_CODE_POINTS`）。 */
 const MIN_LITERAL_AUTHORIZATION_CODE_POINTS = 8;
 
@@ -222,7 +230,7 @@ export function hostHeaders(
       if (!isAuthorizationHeader(name)) continue;
       if ([...trimmed].length < MIN_LITERAL_AUTHORIZATION_CODE_POINTS) {
         throw new Error(
-          `connection.headers.${name} 直接寫成字串的授權 header，整個值修掉頭尾空白之後不到 ${MIN_LITERAL_AUTHORIZATION_CODE_POINTS} 個字元；請換成較長的值，或改用憑證引用`,
+          `connection.headers.${name} 直接寫成字串的授權 header，整個值修掉頭尾空白之後不到 ${MIN_LITERAL_AUTHORIZATION_CODE_POINTS} 個字元。${authorizationReferenceAdvice(name)}`,
         );
       }
       credentialHeaders[name] = '';

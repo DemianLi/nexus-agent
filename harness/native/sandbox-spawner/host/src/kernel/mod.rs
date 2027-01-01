@@ -39,6 +39,7 @@
 pub mod binding;
 pub mod commit;
 pub mod config;
+pub mod cuts;
 pub mod deadline;
 pub mod event;
 mod fiber;
@@ -63,6 +64,7 @@ use crate::json::Value;
 pub use binding::{Binding, Subject};
 pub use commit::{CommitError, CommitId, Tree};
 pub use config::{ConfigError, Fields};
+pub use cuts::CutEdge;
 pub use deadline::{Applied, Effect, Limits, OnDispose, Step};
 pub use event::{Event, EventKey, Flow, Mode, SubscribeOptions, WaterfallEvent};
 pub use grant::{Consumer, Denial, Policy, Rule, Scope};
@@ -71,7 +73,7 @@ pub use graph::{
 };
 pub use remote::{CallKey, Fault, MethodKind, Progress, Push, Remote};
 pub use retry::{RetryBudget, RetryLimits};
-pub use service::{Inject, Provision, Range, SemverError, Service, ServiceKey, Version};
+pub use service::{Inject, Interval, Provision, Range, SemverError, Service, ServiceKey, Version};
 
 use deadline::Timer;
 use event::{Callback, Listener};
@@ -307,8 +309,9 @@ impl Spec {
         }
     }
 
-    /// 從 manifest 產生 `Spec`。`name` 必填（非空字串）；`inject` 選填（預設空），每一項是 `{"service": 非空字串, "range": 選填的 semver 範圍, "optional": 選填的布林（預設 `false`）}`，
-    /// 範圍寫法不合法就拒絕；`required` 選填，必須是布林（預設 `false`）。`events` 選填（預設空），每一項是 `{"name": 非空字串, "schemaHash": 選填字串（預設空）, "mode": "emit"｜"serial"｜"waterfall"}`，
+    /// 從 manifest 產生 `Spec`。`name` 必填（非空字串）；`inject` 選填（預設空），每一項是 `{"service": 非空字串, "range": 選填字串, "intervals": 區間清單, "optional": 選填的布林（預設 `false`）}`；
+    /// `range` 是插件寫的範圍原文，只給訊息用，`intervals` 是葉子從它算出的區間，每段是 `[[主,次,修], [主,次,修] 或 null]`（大於等於前者、小於後者，`null` 是沒有上限）。
+    /// 兩個要一起給，只給一個、區間格式不對或上限不大於下限就拒絕；`required` 選填，必須是布林（預設 `false`）。`events` 選填（預設空），每一項是 `{"name": 非空字串, "schemaHash": 選填字串（預設空）, "mode": "emit"｜"serial"｜"waterfall"}`，
     /// `internal/` 開頭或重複的名稱拒絕。
     /// `provides` 選填（預設空），每一項是 `{"name": 非空字串, "version": "主.次.修"}`，重複的名稱拒絕。其他欄位不認得就拒絕，不靜默略過。
     pub fn from_manifest(manifest: &Value, build: Build) -> Result<Spec, ConfigError> {
@@ -330,10 +333,7 @@ impl Spec {
                     if service.is_empty() {
                         return Err(at(ConfigError("service 不能是空字串".to_string())));
                     }
-                    let range = f.opt_str("range").map_err(at)?;
-                    if let Some(range) = range {
-                        Range::parse(range).map_err(|e| at(ConfigError(e.0)))?;
-                    }
+                    let range = parse_range(&mut f).map_err(at)?;
                     let optional = f.opt_bool("optional").map_err(at)?.unwrap_or(false);
                     let host = match f.opt_str("provider").map_err(at)? {
                         None => false,
@@ -365,9 +365,56 @@ impl Spec {
         })
     }
 
+    /// `name` 有一項宣告成選配，就整個當選配。
+    pub(crate) fn optional(&self, name: &str) -> bool {
+        self.inject.iter().any(|i| i.optional && i.name == name)
+    }
+
     pub(crate) fn build_plugin(&self, config: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         self.build.call(config)
     }
+}
+
+fn parse_range(f: &mut Fields<'_>) -> Result<Option<Range>, ConfigError> {
+    let bad = |message: &str| ConfigError(message.to_string());
+    let (text, intervals) = match (f.opt_str("range")?, f.value("intervals")) {
+        (None, None) => return Ok(None),
+        (Some(text), Some(Value::Array(intervals))) => (text, intervals),
+        (Some(_), Some(_)) => return Err(bad("intervals 必須是陣列")),
+        (Some(_), None) => return Err(bad("有 range 卻沒有 intervals")),
+        (None, Some(_)) => return Err(bad("有 intervals 卻沒有 range")),
+    };
+    let intervals = intervals
+        .iter()
+        .map(parse_interval)
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| {
+            bad("intervals 每一段要是 [[主,次,修], [主,次,修] 或 null]，上限要大於下限")
+        })?;
+    Ok(Some(Range {
+        text: Cow::Owned(text.to_string()),
+        intervals: Cow::Owned(intervals),
+    }))
+}
+
+fn parse_interval(value: &Value) -> Option<Interval> {
+    let version = |value: &Value| match value.as_array()?.as_slice() {
+        [major, minor, patch] => Some(Version {
+            major: major.as_u64()?,
+            minor: minor.as_u64()?,
+            patch: patch.as_u64()?,
+        }),
+        _ => None,
+    };
+    let [lo, hi] = value.as_array()?.as_slice() else {
+        return None;
+    };
+    let lo = version(lo)?;
+    let hi = match hi {
+        Value::Null => None,
+        hi => Some(version(hi).filter(|hi| *hi > lo)?),
+    };
+    Some(Interval { lo, hi })
 }
 
 fn parse_provides(declared: Option<&Value>) -> Result<Vec<Provision>, ConfigError> {
@@ -685,9 +732,14 @@ impl Booting {
     }
 
     /// 啟動時第一次照設定在 `parent` 底下掛一整批列。解析不過的列寫一筆 [`KernelEvent::ConfigRejected`]，其他列照掛，
-    /// 被拒與被停用的列記給 [`Kernel::check_required`] 用。
+    /// 被拒與被停用的列記給 [`Kernel::check_required`] 用。會繞成一圈的選配依賴在這裡切掉（[`cuts`]）；分幾次 `load` 的，每次只看自己那一批。
     pub fn load(&mut self, parent: FiberId, rows: &[Row]) -> Result<(), KernelError> {
-        self.0.load_rows(parent, rows)
+        let subject = self.0.subject(parent).ok_or(KernelError::UnknownFiber)?;
+        let (rows, cuts) = cuts::cut_cycles(rows, &subject);
+        self.0.load_rows(parent, &rows)?;
+        self.0.log_cuts(&cuts);
+        self.0.cuts.extend(cuts);
+        Ok(())
     }
 
     /// 同 [`Kernel::mount`]。
@@ -743,6 +795,7 @@ pub struct Kernel {
     rejected: Vec<Rejected>,
     commit: Option<commit::Commit>,
     next_commit: u64,
+    cuts: Vec<CutEdge>,
     wires: Vec<binding::Wire>,
     graph_log: GraphLog,
     grants: grant::Grants,
@@ -772,6 +825,7 @@ impl Kernel {
             rejected: Vec::new(),
             commit: None,
             next_commit: 0,
+            cuts: Vec::new(),
             wires: Vec::new(),
             graph_log: GraphLog::default(),
             grants: grant::Grants::default(),
@@ -899,24 +953,18 @@ impl Kernel {
         Some((uid, as_remote(imp.value.as_mut())?))
     }
 
-    /// 每一個提供者是 ACTIVE 的過橋服務各叫一次 `f(名字, 服務)`。
+    /// 每一個提供者是 ACTIVE、政策表讓宿主用的過橋服務各叫一次 `f(名字, 服務)`。
     pub fn for_each_remote(&mut self, mut f: impl FnMut(&'static str, &mut dyn Remote)) {
-        let slots = &self.slots;
-        let grants = &self.grants;
-        for (_, imp) in self.store.iter_mut() {
-            let Some(as_remote) = imp.remote else {
+        let reachable: Vec<_> = self
+            .store
+            .iter()
+            .filter_map(|(uid, imp)| Some((uid, imp.owner, imp.remote?)))
+            .filter(|&(uid, owner, _)| self.serving(owner) && self.host_allows(uid))
+            .collect();
+        for (uid, _, as_remote) in reachable {
+            let Some(imp) = self.store.get_mut(uid) else {
                 continue;
             };
-            let active = slots
-                .get(imp.owner.index as usize)
-                .filter(|slot| slot.generation == imp.owner.generation)
-                .and_then(|slot| slot.fiber.as_ref())
-                .is_some_and(|fiber| {
-                    fiber.state == State::Active && !grants.subject_sealed(&fiber.subject)
-                });
-            if !active {
-                continue;
-            }
             if let Some(remote) = as_remote(imp.value.as_mut()) {
                 f(imp.name, remote);
             }
@@ -1080,6 +1128,17 @@ impl Kernel {
         });
         self.dirty.push_back(consumer);
         Ok(())
+    }
+
+    /// 現在這棵期望樹為了不繞成一圈切掉的選配依賴（[`cuts`]）；提交切換了才換成新的那一份。
+    pub fn cut_edges(&self) -> &[CutEdge] {
+        &self.cuts
+    }
+
+    fn log_cuts(&mut self, cuts: &[CutEdge]) {
+        for cut in cuts {
+            (self.log)(&cut.to_string());
+        }
     }
 
     /// 現在記著的明確接線 `(消費者, 服務名, 提供者那一列)`，照記下的先後；fiber 收掉時跟它有關的接線一起清掉。
@@ -1362,19 +1421,11 @@ impl Kernel {
         config: &Value,
     ) -> Result<(Vec<fiber::InjectDecl>, Box<dyn Plugin>), KernelError> {
         config::reject_js_expr(config)?;
-        let mut inject = Vec::with_capacity(spec.inject.len());
-        for i in spec.inject.iter() {
-            let range = match &i.range {
-                Some(text) => Some((
-                    Range::parse(text).map_err(|e| {
-                        ConfigError(format!("{} 的 inject {}：{e}", spec.name, i.name))
-                    })?,
-                    text.to_string(),
-                )),
-                None => None,
-            };
-            inject.push((i.name.to_string(), range));
-        }
+        let inject = spec
+            .inject
+            .iter()
+            .map(|i| (i.name.to_string(), i.range.clone()))
+            .collect();
         let plugin = spec.build_plugin(config)?;
         Ok((inject, plugin))
     }

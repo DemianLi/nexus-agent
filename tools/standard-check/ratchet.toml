@@ -1,0 +1,34 @@
+# standard-check 的 ratchet：每份模型已建的護欄只准增加，每項檢查的發現數只准下降。
+# 用 --write-ratchet 更新；反方向要手改，會出現在 diff 中。
+
+["model/nexus-core.toml"]
+built = [
+    "G-ci-plan-model",
+    "G-ci-test-presence",
+    "G-config-why",
+    "G-doc-anchors",
+    "G-docs-layout",
+    "G-durable-before-run",
+    "G-fmt-checks",
+    "G-kernel-sim",
+    "G-kernel-tests",
+    "G-lease",
+    "G-lease-cross",
+    "G-perm-sim",
+    "G-ref-pin",
+    "G-standard-check",
+    "G-ts-closers",
+    "G-vec-approval",
+    "G-vec-pair",
+    "G-vec-session-log",
+]
+canary = 0
+clauses = 0
+consistency = 0
+coverage = 5
+files = 0
+mece = 0
+oracle = 0
+plan = 0
+schema = 0
+views = 3

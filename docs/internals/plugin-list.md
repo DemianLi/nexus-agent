@@ -15,7 +15,7 @@
 | `plugin-trial.ts` | 寫入前試掛 |
 | `plugin-journal.ts` | 變更紀錄的格式、折疊、鎖 |
 | `plugin-failure-recorder.ts` | serve 記 `failed` 和 `self-disabled` |
-| `front-plugin-failures.ts` | `per-thread` 時，對話行程把這兩種交給前台 |
+| `front-plugin-failures.ts` | `per-thread` 時，對話行程把這兩種，和[繞成一圈而沒接上的選配依賴](plugin-contract.md#依賴繞成一圈)交給前台；最後這種只印進日誌 |
 | `plugin-snapshot.ts`、`plugin-live-versions.ts` | 對照快照和「哪條對話用哪一版」 |
 | `plugin-compatibility.ts` | 載入檔案模組前比對版本 |
 | `config-schema-dump.ts` | `--dump-config-schema` |
@@ -58,8 +58,10 @@
 - `startupFailure: 'always'` 的列掉了，啟動失敗。這幾列多半是限制，掉了會悄悄變成沒有限制。
 - `live-model` 只在帶 `--live` 時算必要。不退回預設值，因為預設的端點在公網，會連金鑰一起送出去。
 - 這份名單以列 `id` 比對，`protectedReason` 以模組名比對，兩份互不相干。
-- 組合模式下，`hooks` 宣告了擋得住或藏得掉工具呼叫的列，組裝時裝不上就不開對話，見[插件規範](plugin-contract.md#manifest)。在讀清單那一步就掉的（`module`、`config`）不算。
-- 唯一例外是出貨的 `mcp` 丟 `McpUnreachableError`：它擋的只有自己那台的工具，那些工具本來就不在。
+- `hooks` 宣告了擋得住或藏得掉工具呼叫的列，沒停用卻掉了，就不開對話，組合模式和 `single` 都一樣，見[插件規範](plugin-contract.md#manifest)。掉在 `apply`、`requires`，或因為 `manifest` 不合格而掉在 `module` 的都算。
+- 上一條有兩種不算，只少那一列、對話照開：掉在 `config` 的，和模組載不進來的（含版本檢查沒過、插件名佔用了 `session-persistence`）。
+- 組 thread 時才掉的，只有組合模式不開對話。`single` 和沒帶 `--composition` 的 CLI 只少那一列，對話照開。
+- 組合模式下，這種列組 thread 時才掉而對話照開的只有出貨的 `mcp` 丟 `McpUnreachableError`：它擋的只有自己那台的工具，那些工具本來就不在。
 
 掉了的列以「列 `id` 加整份宣告」記住，宣告沒變就不再試。掉在 `requires` 的另外記當時最新一筆被接受的 `seq`，有新的才再試一次，因為缺的可能是別的列。`requires` 的檢查在 `apply` 之後，試一次就是真的跑一次 `apply`，所以不能每條對話都試。`failed`、`rejected` 和 `self-disabled` 不算被接受，否則會自己觸發自己。
 
@@ -109,6 +111,9 @@ serve 記 `failed` 和 `self-disabled` 時最多等鎖 2 秒，寫不成只記�
 - 組合模式下宿主只照啟動時的名單連 MCP（`host-mcp-servers.ts`），所以改過的 MCP 列另判 `restart`。組合模式開著沒有只問 `compositionModeOn`（`settings/process-model.ts`）：啟動器、寫入口、對照快照共用。
 - `live` 在組裝成功之後才綁，只算真的掛上的列，只記主對話。`startup-read` 的列不算。
 - `version` 是列 `id`、模組名和設定的帶鍵雜湊，鍵在 `config-hash-key.json`。落盤關掉時不建鍵檔，所以沒有 `live`。
+- 組合模式的 MCP 列，`version` 用占位網址的設定加一個隨機代號算，不含網址。前台認得出的設定，每一份配一個代號，只放在記憶體；認不出的，每條對話自己一個。
+- 所以這種列的 `version` 不能拿來判斷新舊，要看 `current`。前台重起後，還沒認出來的舊對話各自一個代號，同一份設定會列成好幾版。一條對話只要還有一列認不出來，每次重問都整條重配，代號不用再重起也會換。
+- 對話行程沒有真的網址可以交出來，所以前台問它「你綁的那一份跟磁碟上現在的一樣嗎」，它在自己的行程裡比，只回是或不是。回不是、問不到，或問的前後設定變了，就標成不是 `current`，之後每次重寫快照前再問一次。
 - 對話建到最後才失敗時，放掉綁定只動記憶體，檔案要到下一次寫快照才更新。
 - 檔案先寫暫存檔再改名，寫入排成一條。寫不進去只警告一次，不影響 serve。
 - 沒有網頁路由。檔案列出全部使用者的對話 `id`，只給進得了主機的人看。

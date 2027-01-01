@@ -87,14 +87,37 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 | `id` | 插件身分，跨版本不變 |
 | `version` | 這一版的 semver |
 | `owner` | 負責的團隊；後台插件頁要指得出找誰 |
-| `provides` | `[{ token, version }]`，提供出去的服務與契約版本；可以是空陣列 |
-| `consumes` | `[{ token, range, optional? }]`，依賴的服務、semver 範圍、必要或選配；可以是空陣列 |
+| `provides` | `[{ token, version }]`，提供出去的服務與契約版本；可以是空陣列。`version` 只收三段數字（`1.2.0`），不收預發版本、`v` 開頭與空白；同一個服務不能寫兩次 |
+| `consumes` | `[{ token, range, optional?, provider? }]`，依賴的服務、版本範圍、必要或選配；可以是空陣列。`range` 收 npm 的全部寫法（`^1.0.0`、`1.x`、`1.2 - 2.0`、`\|\|`……），同一個服務不能寫兩次。`provider: 'host'` 只能配宿主有的服務（`kernel-tree.ts` 的 `KERNEL_HOST_SERVICE_NAMES`） |
 | `config` | zod `strictObject`；未知鍵讓載入失敗是登記過的偏離 |
 | `reload` | `{ code, config }`，見下 |
 | `capabilities` | 子行程、網路、檔案系統等特權；這一刀只驗它在場，「不宣告就不給」另開一張 |
-| `hooks` | 選填，只有 `contract: 'v2'` 能寫。這顆插件在 handle 與逐條 thread 上登記的 hook 與訂閱事件的輸入輸出 schema，用 `@nexus/sdk/v2` 的 `defineHooks` 取 `hooks.ts` 裡的那一份，不自己寫。接了沒宣告的、宣告的不是 `hooks.ts` 那一份的，新一致性套件的 `hooks-schema` 格紅。**宣告的後果**：宣告了擋得住或藏得掉工具呼叫的接法（`hooks.ts` 的 `HOOK_RESTRICTS`：`tools:gate`、`thread:gate`、`tools:gateRules`、`thread:admit`、`thread:tools/execute`、`tools/pre-execute`、`tools/execute`），組合模式下這一列裝不上（送進內核之後掉了，含組 thread 時掉的）時對話不開，原因指名這一列。讀清單那一步就掉的（模組載不進來、設定驗不過）照原規則：不在必掛名單上的只掉那一列、對話照開。出貨的 `mcp` 另有一個例外：`failOnStartupError: true` 而 server 起不來（連不上、逾時、憑證或沙箱包不起來、列不出工具）時只掉那一列、對話照開；server 活著而註冊不上（撞名、登記閘門）照樣不開（`harness/apps/harness/src/plugin-config.ts` 的 `dropsWithoutClosing`），部署方的插件沒有。沒照規定宣告的插件執行期認不出來 |
+| `hooks` | 選填，只有 `contract: 'v2'` 能寫。這顆插件在 handle 與逐條 thread 上登記的 hook 與訂閱事件的輸入輸出 schema，用 `@nexus/sdk/v2` 的 `defineHooks` 取 `hooks.ts` 裡的那一份，不自己寫。接了沒宣告的、宣告的不是 `hooks.ts` 那一份的，新一致性套件的 `hooks-schema` 格紅。**宣告的後果**：宣告了擋得住或藏得掉工具呼叫的接法（`hooks.ts` 的 `HOOK_RESTRICTS`：`tools:gate`、`thread:gate`、`tools:gateRules`、`thread:admit`、`thread:tools/execute`、`tools/pre-execute`、`tools/execute`），這一列沒停用、卻沒掛好時對話不開，原因指名這一列，每種模式都一樣：manifest 不合格、`apply` 拋錯、版本不合，或它要的提供者不在（清單上沒有、停用了、自己也掉了）。組 thread 時才掉的，只有組合模式不開；`single` 與沒帶 `--composition` 的 CLI 只少那一列、對話照開。serve 啟動時不因此停下，只有對話開不了；CLI 起不來。模組載不進來的（讀不出 `hooks`）、插件名佔用了 `session-persistence` 的與設定驗不過的照原規則：不在必掛名單上的只掉那一列、對話照開。出貨的 `mcp` 另有一個例外：`failOnStartupError: true` 而 server 起不來（連不上、逾時、憑證或沙箱包不起來、列不出工具）時只掉那一列、對話照開；server 活著而註冊不上（撞名、登記閘門）照樣不開（`harness/apps/harness/src/plugin-config.ts` 的 `dropsWithoutClosing`），部署方的插件沒有。沒照規定宣告的插件執行期認不出來 |
 
 **「必填」的意思是鍵要在。** `provides: []` 合法：`echo` 不提供任何服務也不要任何特權。
+
+**送進內核之前就要驗完。** 內核讀不懂任何一列就退回整份清單，所以宣告寫錯的列由葉子先擋下，不送：看 manifest 就知道的在
+`validateManifest`，要對照宿主的（列 id 以 `host:` 開頭、`provider: 'host'` 的服務宿主沒有、`provides` 寫了宿主提供的服務）在 `plugin-host.ts` 的 `checkKernelRow`。
+整列送不送得過橋也在那裡驗：拿橋的編碼器（`@nexus/host-bridge` 的 `encodePairMessage`）試編只有這一列的 `tree`，收什麼值只由編碼器定。過不了的是陣列與物件疊太深（設定的一個值最多 27 層）、數字不是有限值、字串或鍵有落單的代理對，或這一列自己就超過一框（1 MiB）。
+`nexus-plugin` 的試掛跑同一份檢查，訊息一樣。`checkKernelRow` 那幾項，`single` 的樹起得來就照掛（例如 `provides` 寫 `memory`、選配依賴寫了宿主沒有的服務），攔截也在。這些仍然退回整份，試掛也不一定看得出來：
+
+- 一個行程累計宣告超過 1024 個服務名。
+- 兩顆插件提供同一個服務。
+- 被擋下的列提供別的列必要的服務：依賴它的那一列等不到提供者。
+- 每一列都送得過橋，整份加起來超過一框（1 MiB）。
+
+### 依賴繞成一圈
+
+提供者一重載，綁著它的列也要重載，所以圈上的依賴不可能同時都接上。圈上有選配的，組合模式的內核固定不接其中一條，那一列照常掛著、
+拿不到那個 handle，跟提供者不在時一樣；圈上全是必要的，對話開不了。`serve` 印一行 `[清單]`，寫哪一列的哪個服務沒接上、圈上有哪幾列。
+
+- **不接哪一條看清單的順序**：必要的都先接，選配的照列的順序、同一列照 `consumes` 的順序接，接上會繞成一圈的那一條就不接。
+  圈上有兩條以上選配的，才能換另一列犧牲：把想接上的那一列往前移。只有一條時怎麼調都是它。出貨的列沒有調順序的欄位，只有自己插入的列能調；
+  停用再啟用不改位置，刪掉重新插入的列會排到尾巴，不接的那一條可能跟著換。
+- **只看宣告**：圈上有一列因為別的原因起不來，那一條照樣不接。
+- **少了就不安全的依賴要宣告成必要的**：會攔工具的列沒接上選配依賴時照樣掛，對話照開。
+
+規則的細節見 [`kernel-semantics.md`](kernel-semantics.md) 第 4 節。
 
 ### `reload` 拆兩軸
 

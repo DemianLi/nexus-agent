@@ -10,6 +10,7 @@ import {
   kernelManifestOf,
   kernelRowOf,
   kernelTreeDocument,
+  unsendableField,
   writeKernelTreeFile,
 } from './kernel-tree.js';
 
@@ -21,6 +22,12 @@ describe('組合行程的期望樹', () => {
       inject: echoManifest.consumes.map((consume) => ({
         service: consume.token,
         range: consume.range,
+        intervals: [
+          [
+            [2, 0, 0],
+            [3, 0, 0],
+          ],
+        ],
       })),
     });
     expect(row.manifest.inject.length).toBeGreaterThan(0);
@@ -54,8 +61,25 @@ describe('組合行程的期望樹', () => {
       consumes: [...echoManifest.consumes, { token: 'clock', range: '^1.0.0', optional: true }],
     };
     const inject = kernelManifestOf(changed).inject;
-    expect(inject).toContainEqual({ service: 'clock', range: '^1.0.0', optional: true });
+    expect(inject).toContainEqual({
+      service: 'clock',
+      range: '^1.0.0',
+      intervals: [
+        [
+          [1, 0, 0],
+          [2, 0, 0],
+        ],
+      ],
+      optional: true,
+    });
     expect(inject.filter((item) => item.optional !== undefined)).toHaveLength(1);
+  });
+
+  it('什麼版本都不收的範圍送空的區間清單；讀不懂的範圍拋，不當成沒寫', () => {
+    const withRange = (range: string) =>
+      kernelManifestOf({ ...echoManifest, consumes: [{ token: 'clock', range }] }).inject;
+    expect(withRange('<0.0.0')).toEqual([{ service: 'clock', range: '<0.0.0', intervals: [] }]);
+    expect(() => withRange('latest')).toThrow('latest');
   });
 
   it('提供的服務逐項取自 manifest 的 provides；沒提供的列不帶那一欄', () => {
@@ -64,6 +88,42 @@ describe('組合行程的期望樹', () => {
       { name: 'greeter', version: '1.2.0' },
     ]);
     expect(kernelManifestOf(echoManifest)).not.toHaveProperty('provides');
+  });
+
+  const nested = (depth: number): unknown[] => (depth === 1 ? [] : [nested(depth - 1)]);
+  it.each<[string, unknown, string]>([
+    ['28 層陣列', { a: nested(28) }, `config.a${'.0'.repeat(27)}`],
+    ['無限大', { a: [0, Number.POSITIVE_INFINITY] }, 'config.a.1'],
+    ['落單的代理對', { a: { b: '\ud800' } }, 'config.a.b'],
+    ['跟內核的列欄位同名的鍵', { manifest: { name: Number.NaN } }, 'config.manifest.name'],
+    [
+      '同名的鍵，inject',
+      { manifest: { inject: [{ service: Number.NaN }] } },
+      'config.manifest.inject.0.service',
+    ],
+    [
+      '同名的鍵，provides',
+      { manifest: { provides: [{ name: Number.NaN }] } },
+      'config.manifest.provides.0.name',
+    ],
+    ['編出來比一框大', { a: 'x'.repeat(1024 * 1024) }, 'config'],
+  ])('設定送不過橋，指名是哪一欄：%s', (_name, config, field) => {
+    expect(unsendableField(kernelRowOf(echoManifest, config, 'echo'))?.field).toBe(field);
+  });
+
+  it('編碼時丟的不是橋的協定錯誤：照原樣拋，不當成設定的錯', () => {
+    const config = {
+      get a(): never {
+        throw new TypeError('讀不出來');
+      },
+    };
+    expect(() => unsendableField(kernelRowOf(echoManifest, config, 'echo'))).toThrow(TypeError);
+  });
+
+  it('27 層陣列、成對的代理對、清單沒寫設定：都送得過', () => {
+    for (const config of [{ a: nested(27) }, { a: '\ud83d\ude00' }, undefined]) {
+      expect(unsendableField(kernelRowOf(echoManifest, config, 'echo'))).toBeUndefined();
+    }
   });
 
   it('檔裡只有宿主提供的服務（名字加版本），列在起來之後由葉子送', () => {

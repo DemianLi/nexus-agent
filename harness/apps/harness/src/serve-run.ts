@@ -183,6 +183,7 @@ import { runDumpConfigSchema } from './config-schema-dump.js';
 import {
   composeDefaultEntries,
   loadDefaultPlugins,
+  mcpDigestsOnDisk,
   prepareJournal,
   renderLayeredConfigDump,
   renderShippedConfigDump,
@@ -200,6 +201,7 @@ import {
 } from './startup-audit.js';
 import { hostActor } from './plugin-change.js';
 import { createFailureRecorder, failedRowsOf } from './plugin-failure-recorder.js';
+import { describeKernelCut } from './plugin-host.js';
 import type { FailureRecorder } from './plugin-failure-recorder.js';
 import { PLUGIN_JOURNAL_FILE_NAME } from './plugin-journal.js';
 import { accountPolicyPlugin } from './settings/account-policy.js';
@@ -1252,6 +1254,11 @@ async function startServer(
   if (options.conversation === undefined) await prepareJournal({ env });
   // **插件自己停用了自己也記一筆**：Loader 自我停用那一格的呼叫點發的事件，由樹轉進來；只記不折，閃動由樹的記憶止住。
   root.tree.onSelfDisable = (event) => failureRecorder.noteSelfDisabled(event);
+  // 對話行程交給前台講（每條對話各有一個行程）；整台只有這個行程的（macOS 原生 `serve`）自己講。
+  root.tree.onKernelCut = (event) => {
+    if (pluginFailureOutbox === undefined) warn(`[清單] ${describeKernelCut(event)}`);
+    else pluginFailureOutbox.noteCut(event);
+  };
   const loaded = await loadDefaultPlugins(
     {
       serve: true,
@@ -1269,7 +1276,7 @@ async function startServer(
   // port。可少掛的掉了先不印，等下面試組那一次補完再合成一段。掉了的列在清單上已標成沒掛，每條 thread 組裝時照樣跳過。
   const audit = { live: invocation.live };
   try {
-    auditStartupEntries(loaded, audit);
+    auditStartupEntries(loaded, { ...audit, serveStartup: true });
   } catch (error) {
     if (error instanceof StartupError) {
       // 啟動沒有「上一次」可比，不帶 newlyDropped（啟動試組不套新規則）。
@@ -1525,6 +1532,12 @@ async function startServer(
     startupSetting(plugins, processModelPlugin),
   );
   const threadPluginList = createThreadPluginList({
+    mcpDigestsOnDisk: () =>
+      mcpDigestsOnDisk({
+        serve: true,
+        env,
+        ...(invocation.patches !== undefined && { patches: invocation.patches }),
+      }),
     load: (warn) =>
       loadDefaultPlugins(
         {
@@ -1558,8 +1571,8 @@ async function startServer(
     ...(options.conversation !== undefined && { liveVersions: {} }),
   });
   // per-thread 的前台：thread 組在對話行程裡，綁著哪幾列由 `front-plugins.ts` 問來、綁進這張表，快照照樣列。
-  options.front?.plugins.bindWith((threadId, bindings) =>
-    threadPluginList.bindElsewhere(threadId, bindings),
+  options.front?.plugins.bindWith((threadId, bindings, ask) =>
+    threadPluginList.bindElsewhere(threadId, bindings, ask),
   );
   if (options.front !== undefined) {
     wireFrontPluginFailures(options.front.pluginFailures, threadPluginList, failureRecorder, warn);
@@ -2746,7 +2759,8 @@ async function startServer(
         join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
       );
       mcpAdminRoutes = createMcpAdminRoutes({
-        authenticate: (headers) => listening.accounts.sessions.authenticate(headers),
+        authenticate: (headers, authOptions) =>
+          listening.accounts.sessions.authenticate(headers, authOptions),
         host: mcpAdminHost,
         servers: () => mcpServerNames(loaded),
         audit: accountAudit,

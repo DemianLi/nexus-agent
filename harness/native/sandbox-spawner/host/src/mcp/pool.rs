@@ -10,7 +10,7 @@
 //! - 開對話用 [`Pool::acquire_or_listed`]：手上有清單就馬上回，不等連線。從沒連上過、正在等下一次重試的，催一次再回（[`Shared::hurry`]）。
 //! - 放棄重連之後，下一次取用在**同一份**上重起監督者、重新起算預算，握著它的綁定跟著恢復。
 //! - 放棄之後只要還有綁定握著（[`Shared::hold`]），[`control_loop`] 每隔 `maxDelayMs`（至少 [`MIN_RETRY_INTERVAL`]）再試一次，每次只連一次。
-//!   試的期間狀態仍是放棄，連上才變；失敗不記日誌。停用、沒開重連、收線確認不了的不試。
+//!   試的期間狀態仍是放棄，連上才變；失敗的原因跟上次不同種時記一行，相同就不記（[`PoolHooks::failed`]）。停用、沒開重連、收線確認不了的不試。
 //! - 呼叫要連線時（[`Shared::reconnected`]）不等退避與定時：下一次嘗試立刻起，離上一次落定至少 [`MIN_RETRY_INTERVAL`]。
 //!   已經在跑的那一次不動，重試次數不歸零；全部的呼叫等的是同一次。
 //! - 工具只在三種情形藏起來（[`Shared::hidden`]）：停用、收線確認不了、沒開重連而監督者停了。
@@ -25,7 +25,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,6 +34,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, Sleep};
 
 use super::config::{Connection, Server};
+use super::failure::{ConnectError, Failure, Reason};
 use super::redact::Redactor;
 use super::supervisor::{self, millis, Exit, Hooks, State, GENERATION_CLOSE_TIMEOUT};
 
@@ -64,7 +65,7 @@ pub trait Connector: Send + Sync + 'static {
         server: &Server,
         secrets: &[String],
         log: &Log,
-    ) -> impl Future<Output = Result<Self::Generation, String>> + Send;
+    ) -> impl Future<Output = Result<Self::Generation, ConnectError>> + Send;
 }
 
 /// 連上的一代。
@@ -267,6 +268,17 @@ pub enum Status {
     Disabled,
 }
 
+/// 放棄（[`Status::GaveUp`]）之後宿主會不會自己再試。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Retry {
+    /// 沒開重連，不會自己再試。
+    Stopped,
+    /// 有人在用，照 [`retry_interval`] 定時再試。
+    Scheduled,
+    /// 沒有人在用，有人用了才再試。
+    OnDemand,
+}
+
 enum Change {
     Keep,
     Start { retry_first: bool },
@@ -295,6 +307,8 @@ struct Control {
     demand: Option<Instant>,
     /// 上一次連線嘗試什麼時候落定。
     settled_at: Option<Instant>,
+    /// 最後一次失敗，給管理者看的；連上就清掉。給取用與試連的錯誤文字是另一份（[`Shared::last_failure`]）。
+    failure: Option<Failure>,
 }
 
 impl Control {
@@ -305,6 +319,11 @@ impl Control {
     /// 還有呼叫在等連線。
     fn demanded(&self) -> bool {
         self.demand.is_some_and(|until| until > Instant::now())
+    }
+
+    /// 放棄之後到了再試的時間要不要試：有綁定握著，或有呼叫在等。
+    fn in_use(&self) -> bool {
+        self.bindings > 0 || self.demanded()
     }
 }
 
@@ -363,6 +382,8 @@ fn count_bindings(control: &watch::Sender<Control>, next: impl FnOnce(usize) -> 
 /// 池裡的一份：依序跑的監督者，與最近一代列出的東西。重連、停用、啟用都作用在同一個物件上，握著它的人不用換手。
 pub struct Shared<G: Generation> {
     pub label: String,
+    /// 池裡第幾個建的。
+    created: u64,
     pub server: Server,
     /// 這一份要遮的值：池的（代理帳密等）與這份設定的。
     redactor: Redactor,
@@ -497,6 +518,26 @@ impl<G: Generation> Shared<G> {
             },
             State::Stopped => Status::GaveUp,
         }
+    }
+
+    /// 放棄之後會不會自己再試；不是放棄就是 `None`。跟真的再試（[`begin_retry`]、[`retry_interval`]）看同一個條件。
+    pub fn retry(&self) -> Option<Retry> {
+        if self.status() != Status::GaveUp {
+            return None;
+        }
+        Some(if retry_interval(&self.server).is_none() {
+            Retry::Stopped
+        } else if self.control.borrow().in_use() {
+            Retry::Scheduled
+        } else {
+            Retry::OnDemand
+        })
+    }
+
+    /// 最後一次失敗的原因與時間；連上之後清掉，停用中不給。
+    pub fn failure(&self) -> Option<Failure> {
+        let control = self.control.borrow();
+        control.failure.filter(|_| control.enabled)
     }
 
     /// 登記一個握著這一份的綁定。試連（`Probe`）不登記。
@@ -716,7 +757,7 @@ pub struct Acquired<G: Generation> {
 }
 
 /// 還沒落定的連線嘗試。監督者丟下它時任務留在這裡，由 [`control_loop`] 收。
-type Attempt<G> = Arc<tokio::sync::Mutex<Option<JoinHandle<Result<G, String>>>>>;
+type Attempt<G> = Arc<tokio::sync::Mutex<Option<JoinHandle<Result<G, ConnectError>>>>>;
 
 /// 監督者的 [`Hooks`]：每一代用池的 [`Connector`] 連。
 struct PoolHooks<C: Connector> {
@@ -725,6 +766,8 @@ struct PoolHooks<C: Connector> {
     epoch: u64,
     /// 再試還沒連上：連線自己寫的日誌（stdio 的 stderr 尾段）不記。連上之後照記。
     quiet: Arc<AtomicBool>,
+    /// 下一次失敗監督者會不會自己記原因：第一次嘗試而且 `retry_first` 是 `false` 的不會。
+    unreported: bool,
     /// 發布過、還沒收的那一代。
     live: Option<Arc<Live<C::Generation>>>,
 }
@@ -782,7 +825,18 @@ async fn linger<C: Connector>(
 const LINGER_GRACE: Duration = Duration::from_secs(1);
 
 impl<C: Connector> PoolHooks<C> {
-    async fn attempt(&mut self, written: &Written) -> Result<C::Generation, String> {
+    /// 記下這一次失敗，回上一次的原因。被換掉的監督者走不到這裡：[`supervise`] 先停掉它，才輪到它落定。
+    fn failed(&self, reason: Reason) -> Option<Reason> {
+        let mut previous = None;
+        self.wiring.control.send_if_modified(|c| {
+            previous = c.failure.map(|failure| failure.reason);
+            c.failure = Some(Failure::now(reason));
+            false
+        });
+        previous
+    }
+
+    async fn attempt(&mut self, written: &Written) -> Result<C::Generation, ConnectError> {
         let wiring = &self.wiring;
         // 靜默要先擋：被它丟掉的不能進 `written`。
         let log = wiring
@@ -808,7 +862,12 @@ impl<C: Connector> PoolHooks<C> {
         }));
         let outcome = task.await;
         slot.take();
-        outcome.unwrap_or_else(|error| Err(format!("連線的任務中斷了：{error}")))
+        outcome.unwrap_or_else(|error| {
+            Err(ConnectError::new(
+                Reason::Other,
+                format!("連線的任務中斷了：{error}"),
+            ))
+        })
     }
 }
 
@@ -818,16 +877,24 @@ impl<C: Connector> Hooks for PoolHooks<C> {
     async fn connect(&mut self) -> Result<C::Generation, String> {
         let written = Written::default();
         let outcome = self.attempt(&written).await;
+        let unreported = std::mem::take(&mut self.unreported);
         if let Err(error) = &outcome {
-            put(&self.wiring.failure, Some(Arc::new(error.clone())));
+            put(&self.wiring.failure, Some(Arc::new(error.message.clone())));
             if let Some(noted) = &self.wiring.noted {
-                noted.note(error, &written);
+                noted.note(&error.message, &written);
+            }
+            let previous = self.failed(error.reason);
+            if unreported && previous.map(Reason::code) != Some(error.reason.code()) {
+                self.report(&format!(
+                    "{}: connection attempt failed: {error}",
+                    self.wiring.server.label()
+                ));
             }
         }
         self.wiring
             .control
             .send_modify(|c| c.settled_at = Some(Instant::now()));
-        outcome
+        outcome.map_err(|error| error.message)
     }
 
     fn adopted(&mut self, generation: u64, gen: &C::Generation) {
@@ -852,6 +919,7 @@ impl<C: Connector> Hooks for PoolHooks<C> {
                 control.hidden = false;
                 control.attempt = 0;
                 control.demand = None;
+                control.failure = None;
                 put(&self.wiring.failure, None);
                 put(&self.wiring.current, Some(live));
                 self.wiring.ready.send_replace(Some(Ok(())));
@@ -869,6 +937,7 @@ impl<C: Connector> Hooks for PoolHooks<C> {
 
     async fn down(&mut self, gen: &C::Generation) {
         gen.down().await;
+        self.failed(Reason::Lost);
     }
 
     async fn close(&mut self, gen: C::Generation) {
@@ -963,6 +1032,9 @@ async fn control_loop<C: Connector>(
         wiring.control.send_modify(|c| {
             c.retrying = false;
             c.unclosed |= unclosed;
+            if unclosed {
+                c.failure = Some(Failure::now(Reason::Unclosed));
+            }
             // 沒被換掉就自己結束了：放棄、沒開重連，或收不乾淨。
             stopped = c.wanted == epoch && !c.closing;
             if unclosed || (stopped && !wiring.server.reconnect.enabled) {
@@ -1013,7 +1085,7 @@ fn begin_retry<C: Connector>(wiring: &Wiring<C>) -> Due {
         if c.unclosed || c.pending() {
             return false;
         }
-        if c.bindings == 0 && !c.demanded() {
+        if !c.in_use() {
             outcome = Due::Unused;
             return false;
         }
@@ -1039,6 +1111,7 @@ async fn supervise<C: Connector>(
         wiring: Arc::clone(wiring),
         epoch,
         quiet: Arc::new(AtomicBool::new(retrying)),
+        unreported: !retry_first,
         live: None,
     };
     // 被換掉的監督者的第一次結果不寫進 `ready`：那時等的人要的是新的那一個。
@@ -1134,6 +1207,8 @@ pub struct Pool<C: Connector> {
     opened: Mutex<Vec<Arc<Shared<C::Generation>>>>,
     closed: Mutex<bool>,
     failures: Arc<Failures>,
+    /// 建過幾份。
+    created: AtomicU64,
 }
 
 impl<C: Connector> Pool<C> {
@@ -1153,6 +1228,7 @@ impl<C: Connector> Pool<C> {
             opened: Mutex::default(),
             closed: Mutex::new(false),
             failures: Arc::default(),
+            created: AtomicU64::new(0),
         }
     }
 
@@ -1303,12 +1379,15 @@ impl<C: Connector> Pool<C> {
         Ok(Acquired { shared, error })
     }
 
-    /// 表裡現在的每一份，給查狀態與控制用。
+    /// 表裡現在的每一份，照建立順序，給查狀態與控制用。
     pub fn connections(&self) -> Vec<Arc<Shared<C::Generation>>> {
-        self.entries
+        let mut all: Vec<_> = self
+            .entries
             .lock()
             .map(|entries| entries.values().cloned().collect())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        all.sort_by_key(|shared: &Arc<Shared<C::Generation>>| shared.created);
+        all
     }
 
     /// 收掉池裡每一份（含被取代的、還在連第一次的），同時收，最多等 [`POOL_CLOSE_TIMEOUT`]。冪等。
@@ -1358,6 +1437,7 @@ impl<C: Connector> Pool<C> {
             closing: false,
             demand: None,
             settled_at: None,
+            failure: None,
         });
         let mut secrets = self.secrets.clone();
         secrets.extend(server.secrets());
@@ -1389,6 +1469,7 @@ impl<C: Connector> Pool<C> {
         });
         let shared = Arc::new(Shared {
             label,
+            created: self.created.fetch_add(1, Ordering::Relaxed),
             server: server.clone(),
             redactor: Redactor::new(secrets),
             current,

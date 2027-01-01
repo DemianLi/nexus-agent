@@ -1,0 +1,6 @@
+# 壞樣本：一條條文同時撤回又在範圍外，schema 必須紅。
+[[clause]]
+id = "C-1"
+desc = "兩種去向"
+withdrawn = "理由"
+out_of_scope = "理由"

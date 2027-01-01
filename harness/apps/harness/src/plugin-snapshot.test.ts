@@ -127,6 +127,77 @@ describe('組合模式下的 MCP 列（#4181）', () => {
     expect({ on: sync(true), off: sync(false) }).toEqual({ on, off });
   });
 
+  const twin = (
+    first: { url?: string; disabled?: boolean },
+    second: { serverName?: string; disabled?: boolean } = {},
+  ): string =>
+    [
+      '- insert:',
+      '    - id: mcp',
+      "      name: '@nexus/plugin-mcp'",
+      `      disabled: ${String(first.disabled === true)}`,
+      `      config: { serverName: notes, connection: { transport: http, url: '${first.url ?? A}' } }`,
+      '    - id: mcp2',
+      "      name: '@nexus/plugin-mcp'",
+      `      disabled: ${String(second.disabled === true)}`,
+      `      config: { serverName: ${second.serverName ?? 'notes'}, connection: { transport: http, url: '${B}' } }`,
+      '',
+    ].join('\n');
+
+  it.each<[string, string, string, string, boolean?]>([
+    ['停用同名的第一列：接手的列待重啟', twin({}), twin({ disabled: true }), 'restart'],
+    ['停用又啟用回來', twin({}), twin({}), 'same'],
+    [
+      '第一列改了 serverName：接手的列待重啟',
+      twin({}),
+      twin({}).replace('serverName: notes', 'serverName: renamed'),
+      'restart',
+    ],
+    ['重啟之後', twin({ disabled: true }), twin({ disabled: true }), 'same'],
+    [
+      '啟動時第一列就停用，之後啟用又停用',
+      twin({ disabled: true }),
+      twin({ disabled: true }),
+      'same',
+    ],
+    [
+      '沒有同名的列',
+      twin({}, { serverName: 'other' }),
+      twin({ disabled: true }, { serverName: 'other' }),
+      'same',
+    ],
+    ['關著組合模式', twin({}), twin({ disabled: true }), 'same', false],
+  ])('同名兩列，%s', async (_name, before, after, expected, composition = true) => {
+    const snapshot = buildPluginSnapshot({
+      running: sourceOf(await load(before)),
+      saved: sourceOf(await load(after)),
+      generatedAt: AT,
+      composition,
+    });
+    expect(snapshot.rows.find((candidate) => candidate.id === 'mcp2')?.sync).toBe(expected);
+  });
+
+  it('--patch 只寫 disabled 停用同名的第一列：照疊完的值判，mcp2 待重啟', async () => {
+    const dir = tmp();
+    seedHomePatch(dir, twin({}));
+    const patch = join(tmp(), 'off.patch.yml');
+    writeFileSync(patch, '- id: mcp\n  disabled: true\n');
+    const read = (patches: string[]): Promise<LoadedPluginConfig> =>
+      loadDefaultPlugins({
+        serve: true,
+        env: { [HARNESS_HOME_ENV]: dir },
+        patches,
+        warn: () => {},
+      });
+    const snapshot = buildPluginSnapshot({
+      running: sourceOf(await read([])),
+      saved: sourceOf(await read([patch])),
+      generatedAt: AT,
+      composition: true,
+    });
+    expect(snapshot.rows.find((candidate) => candidate.id === 'mcp2')?.sync).toBe('restart');
+  });
+
   it.each<[string, string, string]>([
     ['沒改', 'https://h.test/mcp?t=1', 'same'],
     ['只改 host', 'https://other.test/mcp?t=1', 'restart'],

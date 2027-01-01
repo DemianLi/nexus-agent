@@ -27,20 +27,23 @@ use rmcp::model::{
     InitializeRequestParams, JsonRpcMessage, ListToolsRequest, ListToolsResult,
     PaginatedRequestParams, ProtocolVersion, RequestId, RequestMetaObject, ServerResult, Tool,
 };
-use rmcp::service::{Peer, PeerRequestOptions, QuitReason, RoleClient, ServiceError};
+use rmcp::service::{
+    ClientInitializeError, Peer, PeerRequestOptions, QuitReason, RoleClient, ServiceError,
+};
 use rmcp::transport::common::client_side_sse::{BoxedSseResponse, NeverRetry};
 use rmcp::transport::streamable_http_client::{
     SseError, StreamableHttpClient, StreamableHttpClientTransportConfig, StreamableHttpError,
     StreamableHttpPostResponse,
 };
-use rmcp::transport::StreamableHttpClientTransport;
+use rmcp::transport::{DynamicTransportError, StreamableHttpClientTransport};
 use rmcp::{ClientLifecycleMode, ClientServiceExt};
 use tokio::sync::{watch, Notify};
 
 use super::config::{Connection, Server, Stdio};
+use super::failure::{ConnectError, Reason};
 use super::pool;
 use super::pool::Log;
-use super::redact::scrub;
+use super::redact::{scrub, Redactor};
 use super::stderr_tail::{StderrTail, DRAIN_WAIT};
 use super::stdio;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
@@ -159,6 +162,7 @@ struct OversizeRecordingClient {
     http: reqwest::Client,
     oversized: Oversized,
     abandoned: Abandoned,
+    redactor: Arc<Redactor>,
 }
 
 /// 嘗試放棄了就結束，連同裡面那條回應一起放掉。
@@ -219,12 +223,192 @@ fn after_redirect(
         _ => false,
     };
     if uncertain {
-        return StreamableHttpError::Io(std::io::Error::other(format!(
-            "failed after following a redirect: {}",
-            describe(&err)
-        )));
+        return StreamableHttpError::Io(std::io::Error::other(AfterRedirect(err)));
     }
     err
+}
+
+/// rmcp 3.9.0 解不開 2xx 的 JSON 主體時，只把主體的前 256 個位元組放進錯誤，切在字元邊界上，所以最少留 253 個。
+const CUT_BODY_MIN_BYTES: usize = 253;
+
+/// rmcp 3.9.0 解不開 2xx 的 JSON 主體時，[`StreamableHttpError::UnexpectedServerResponse`] 的開頭。
+/// 整句是 `could not parse JSON response as <型別>: <serde 的錯誤>: <主體>`。
+pub const UNPARSABLE: &str = "could not parse JSON response";
+
+/// 這一句帶的主體可能被 rmcp 截過。serde 的錯誤裡若也有 `: `，量到的比主體長，多封不會少封。
+fn body_may_be_cut(text: &str) -> bool {
+    text.strip_prefix(UNPARSABLE)
+        .and_then(|rest| rest.splitn(3, ": ").nth(2))
+        .is_some_and(|body| body.len() >= CUT_BODY_MIN_BYTES)
+}
+
+/// 主體被 rmcp 截短的錯誤，切口上可能是半個憑證值。這裡是切口還在文字結尾的最後一處：再往外，別的字會接上去。
+fn seal_cut_body(
+    err: StreamableHttpError<reqwest::Error>,
+    redactor: &Redactor,
+) -> StreamableHttpError<reqwest::Error> {
+    match err {
+        StreamableHttpError::UnexpectedServerResponse(text) if body_may_be_cut(&text) => {
+            StreamableHttpError::UnexpectedServerResponse(redactor.seal_cut(&text).into())
+        }
+        err => err,
+    }
+}
+
+/// [`after_redirect`] 換掉的那個錯，原本的留在 source 裡給 [`reason_of`] 看。
+#[derive(Debug)]
+struct AfterRedirect(StreamableHttpError<reqwest::Error>);
+
+impl std::fmt::Display for AfterRedirect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "failed after following a redirect: {}",
+            describe(&self.0)
+        )
+    }
+}
+
+impl std::error::Error for AfterRedirect {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+/// 握手失敗是哪一種。新舊協定都失敗時看退回舊協定那一次：前一次只說明對方不懂新協定。
+fn handshake_reason(err: &ClientInitializeError) -> Reason {
+    use ClientInitializeError as E;
+    match err {
+        E::LegacyFallbackFailed { fallback, .. } => handshake_reason(fallback),
+        E::TransportError { error, .. } => transport_reason(error),
+        E::ConnectionClosed(_) => Reason::Closed,
+        E::ExpectedInitResponse(_)
+        | E::ExpectedInitResult(_)
+        | E::ConflictInitResponseId(..)
+        | E::UncorrelatedErrorResponse { .. }
+        | E::JsonRpcError(_)
+        | E::NoCompatibleProtocolVersion { .. } => Reason::Protocol,
+        _ => Reason::Other,
+    }
+}
+
+/// 握手之後列工具失敗是哪一種。
+fn request_reason(err: &ServiceError) -> Reason {
+    match err {
+        ServiceError::McpError(_) | ServiceError::UnexpectedResponse => Reason::Protocol,
+        ServiceError::TransportSend(error) => transport_reason(error),
+        ServiceError::TransportClosed => Reason::Closed,
+        ServiceError::Timeout { .. } => Reason::Timeout,
+        _ => Reason::Other,
+    }
+}
+
+fn transport_reason(err: &DynamicTransportError) -> Reason {
+    let err: &(dyn std::error::Error + 'static) = err.error.as_ref();
+    if let Some(http) = err.downcast_ref::<StreamableHttpError<reqwest::Error>>() {
+        return http_reason(http);
+    }
+    // stdio 的 transport：寫不進對方的 stdin。
+    match err.downcast_ref::<std::io::Error>() {
+        Some(_) => Reason::Closed,
+        None => Reason::Other,
+    }
+}
+
+/// 認 rmcp 3.9.0 的型別。沒帶 `WWW-Authenticate` 的 401、403 與多數 4xx 只剩文字，狀態碼從 [`leading_status`] 取。
+fn http_reason(err: &StreamableHttpError<reqwest::Error>) -> Reason {
+    use StreamableHttpError as E;
+    match err {
+        E::Client(err) => client_reason(err),
+        E::HttpStatus(status) => Reason::of_status(status.status),
+        E::AuthRequired(_) => Reason::Auth(Some(401)),
+        E::InsufficientScope(_) => Reason::Auth(Some(403)),
+        E::SessionExpired => Reason::Http(Some(404)),
+        E::UnexpectedServerResponse(text) if *text == BAD_CHALLENGE => Reason::Auth(None),
+        E::UnexpectedServerResponse(text) => {
+            leading_status(text).map_or(Reason::Protocol, Reason::of_status)
+        }
+        // 2xx 的主體有自己的上限；其餘是錯誤回應的主體太長，rmcp 沒留狀態碼。
+        E::ResponseBodyTooLarge { max_size } if *max_size != MAX_RESPONSE_BYTES => {
+            Reason::Http(None)
+        }
+        E::ResponseBodyTooLarge { .. }
+        | E::UnexpectedContentType(_)
+        | E::Deserialize(_)
+        | E::MissingSessionIdInResponse
+        | E::ServerDoesNotSupportSse
+        | E::ReinitializationFailed(_) => Reason::Protocol,
+        E::Sse(_) | E::UnexpectedEndOfStream | E::TransportChannelClosed => Reason::Closed,
+        E::ControlRequestTimeout | E::SessionRecoveryTimeout => Reason::Timeout,
+        E::Io(err) => err
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<AfterRedirect>())
+            .map_or(Reason::Closed, |redirected| http_reason(&redirected.0)),
+        _ => Reason::Other,
+    }
+}
+
+fn client_reason(err: &reqwest::Error) -> Reason {
+    if err.is_timeout() {
+        return Reason::Timeout;
+    }
+    let caused_by = |matches: fn(&(dyn std::error::Error + 'static)) -> bool| {
+        std::iter::successors(std::error::Error::source(err), |cause| cause.source()).any(matches)
+    };
+    if err.is_connect() {
+        let refused = caused_by(|cause| {
+            cause
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|io| io.kind() == std::io::ErrorKind::ConnectionRefused)
+        });
+        return if refused {
+            Reason::Refused
+        } else {
+            Reason::Unreachable
+        };
+    }
+    // hyper 的錯誤型別沒有轉出來，只認它固定的開頭：對方回的不是 HTTP。
+    let not_http = || caused_by(|cause| cause.to_string().starts_with("invalid HTTP"));
+    if err.is_redirect() || not_http() {
+        return Reason::Protocol;
+    }
+    // 主體讀到一半斷線時 reqwest 說是 decode。
+    if err.is_request() || err.is_body() || err.is_decode() {
+        return Reason::Closed;
+    }
+    Reason::Other
+}
+
+/// rmcp 3.9.0 在 401、403 的 `WWW-Authenticate` 不是可讀的文字時給的整句。
+const BAD_CHALLENGE: &str = "invalid www-authenticate header value";
+
+/// rmcp 3.9.0 的 `HTTP <狀態碼> <說明>: <主體>`：只看固定的開頭，後面是 server 寫的，不搜。
+fn leading_status(text: &str) -> Option<u16> {
+    let (digits, rest) = text.strip_prefix("HTTP ")?.split_at_checked(3)?;
+    if !digits.bytes().all(|b| b.is_ascii_digit()) || !rest.starts_with([' ', ':']) {
+        return None;
+    }
+    digits.parse().ok().filter(|status| *status >= 100)
+}
+
+/// `nexus-sandbox-spawner` 包著起的 server，exec 失敗在它裡面：宿主只看到握手前斷線，原因是它寫在 stderr 的最後一行。
+const WRAPPED_EXEC_FAILED: &str = "nexus-sandbox-spawner: exec：";
+
+fn wrapped_spawn_reason(stderr: &str) -> Option<Reason> {
+    let why = stderr.lines().last()?.strip_prefix(WRAPPED_EXEC_FAILED)?;
+    let missing = std::io::Error::from_raw_os_error(libc::ENOENT).to_string();
+    Some(if why == missing {
+        Reason::CommandNotFound
+    } else {
+        Reason::SpawnFailed
+    })
+}
+
+fn spawn_reason(err: &std::io::Error) -> Reason {
+    match err.kind() {
+        std::io::ErrorKind::NotFound => Reason::CommandNotFound,
+        _ => Reason::SpawnFailed,
+    }
 }
 
 /// 兩個 `_with_max_sse_event_size` 一定要自己實作：trait 的預設會丟掉上限。
@@ -270,7 +454,8 @@ impl StreamableHttpClient for OversizeRecordingClient {
             () = self.abandoned.wait() => return Err(StreamableHttpError::TransportChannelClosed),
             sent = watch_redirects(post) => sent,
         };
-        let response = response.map_err(|err| after_redirect(err, redirected))?;
+        let response = response
+            .map_err(|err| seal_cut_body(after_redirect(err, redirected), &self.redactor))?;
         Ok(match response {
             StreamableHttpPostResponse::Sse(inner, session) => {
                 let inner: BoxedSseResponse = Box::pin(AbandonableStream {
@@ -520,7 +705,7 @@ impl pool::Connector for Http {
         server: &Server,
         secrets: &[String],
         log: &Log,
-    ) -> impl Future<Output = Result<Generation, String>> + Send {
+    ) -> impl Future<Output = Result<Generation, ConnectError>> + Send {
         connect(server, &self.clients, secrets, log)
     }
 }
@@ -558,16 +743,18 @@ pub async fn connect(
     http: &HttpClients,
     secrets: &[String],
     log: &Log,
-) -> Result<Generation, String> {
+) -> Result<Generation, ConnectError> {
     match &server.connection {
         Connection::Http { url, headers, .. } => {
             // 逾時把那個 future 丟掉：transport 隨它收掉，握手完的由 [`CancelOnDrop`] 收。
-            let client = http.client(server.dial_timeout())?;
+            let client = http
+                .client(server.dial_timeout())
+                .map_err(|message| ConnectError::new(Reason::Other, message))?;
             let attempt = connect_http(server, url, headers, &client, secrets);
             tokio::time::timeout(server.connect_timeout, attempt)
                 .await
                 .unwrap_or_else(|_| {
-                    Err(scrub(
+                    Err(ConnectError::new(Reason::Timeout, scrub(
                         &format!(
                             "Failed to connect to streamable HTTP server \"{}, url: {}\" in auto mode: timed out after {:?}",
                             server.name,
@@ -575,25 +762,28 @@ pub async fn connect(
                             server.connect_timeout
                         ),
                         secrets,
-                    ))
+                    )))
                 })
         }
         Connection::Stdio(spec) => {
             // 尾段放在計時的 future 外面：逾時把那個 future 丟掉時，子行程被殺，尾段還留在這裡。
             let tail = StderrTail::for_spec(spec);
             let attempt = connect_stdio(server, spec, secrets, &tail, log);
-            let result = match tokio::time::timeout(spec.startup_timeout, attempt).await {
+            let mut result = match tokio::time::timeout(spec.startup_timeout, attempt).await {
                 Ok(result) => result,
-                Err(_) => Err(scrub(
+                Err(_) => Err(ConnectError::new(Reason::Timeout, scrub(
                     &format!(
                         "Failed to connect to stdio server \"{}\" in auto mode: timed out after {:?}",
                         server.name, spec.startup_timeout
                     ),
                     secrets,
-                )),
+                ))),
             };
-            if let Err(message) = &result {
+            if let Err(ConnectError { message, reason }) = &mut result {
                 tail.settled(DRAIN_WAIT).await;
+                if *reason == Reason::Closed {
+                    *reason = wrapped_spawn_reason(&tail.text()).unwrap_or(Reason::Closed);
+                }
                 if let Some(shown) = tail.shown() {
                     (log.error)(&format!("{message}；stderr 尾段（遮過）：{shown}"));
                 }
@@ -609,8 +799,7 @@ async fn connect_http(
     headers: &[(HeaderName, HeaderValue)],
     http: &reqwest::Client,
     secrets: &[String],
-) -> Result<Generation, String> {
-    let fail = |what: String| scrub(&what, secrets);
+) -> Result<Generation, ConnectError> {
     let mut config = StreamableHttpClientTransportConfig::with_uri(url.as_str());
     config.retry_config = Arc::new(NeverRetry::default());
     config.reinit_on_expired_session = false;
@@ -622,22 +811,24 @@ async fn connect_http(
         http: http.clone(),
         oversized: Arc::clone(&oversized),
         abandoned,
+        redactor: Arc::new(Redactor::new(secrets.iter().cloned())),
     };
     let transport = StreamableHttpClientTransport::with_client(client, config);
     let running = client_info()
         .serve_with_lifecycle(transport, lifecycle())
         .await
         .map_err(|err| {
-            fail(format!(
+            let message = format!(
                 "Failed to connect to streamable HTTP server \"{}, url: {}\" in auto mode: {}",
                 server.name,
                 server.shown_url(),
                 describe(&err)
-            ))
+            );
+            ConnectError::new(handshake_reason(&err), scrub(&message, secrets))
         })?;
     let mut generation = assemble(running, None);
     generation.caller.oversized = oversized;
-    let generation = fill(server, generation).await.map_err(fail)?;
+    let generation = fill(server, generation, secrets).await?;
     attempt.keep();
     Ok(generation)
 }
@@ -648,17 +839,17 @@ async fn connect_stdio(
     secrets: &[String],
     tail: &StderrTail,
     log: &Log,
-) -> Result<Generation, String> {
-    let fail = |what: String| scrub(&what, secrets);
-    let failed = |err: &dyn std::error::Error| {
-        fail(format!(
+) -> Result<Generation, ConnectError> {
+    let failed = |reason: Reason, err: &dyn std::error::Error| {
+        let message = format!(
             "Failed to connect to stdio server \"{}\" in auto mode: {}",
             server.name,
             describe(err)
-        ))
+        );
+        ConnectError::new(reason, scrub(&message, secrets))
     };
     let stdio::Spawned { child, transport } =
-        stdio::spawn(spec, tail).map_err(|err| failed(&err))?;
+        stdio::spawn(spec, tail).map_err(|err| failed(spawn_reason(&err), &err))?;
     // `child` 在 guard 裡：這個 future 在任何一個 await 被丟下，子行程都會被殺並收掉。
     let running = match client_info()
         .serve_with_lifecycle(transport, lifecycle())
@@ -667,7 +858,7 @@ async fn connect_stdio(
         Ok(running) => running,
         Err(err) => {
             stdio::reap(child).await;
-            return Err(failed(&err));
+            return Err(failed(handshake_reason(&err), &err));
         }
     };
     let died = Died {
@@ -675,9 +866,7 @@ async fn connect_stdio(
         tail: tail.clone(),
         log: log.clone(),
     };
-    fill(server, assemble(running, Some((child, died))))
-        .await
-        .map_err(fail)
+    fill(server, assemble(running, Some((child, died))), secrets).await
 }
 
 struct Died {
@@ -742,20 +931,32 @@ fn assemble(
     }
 }
 
-/// 列工具、查指引，填進這一代；失敗就先把它收掉。
-async fn fill(server: &Server, mut generation: Generation) -> Result<Generation, String> {
+/// 列工具、查指引，填進這一代；失敗就先把它收掉。錯誤字串裡的 `secrets` 換掉。
+async fn fill(
+    server: &Server,
+    mut generation: Generation,
+    secrets: &[String],
+) -> Result<Generation, ConnectError> {
     let listed = match list_all_tools(&generation.caller).await {
-        Err(err) => Err(format!(
-            "Failed to load tools from server \"{}\": {err}",
-            server.name
+        Err(err) => Err(ConnectError::new(
+            err.reason,
+            scrub(
+                &format!(
+                    "Failed to load tools from server \"{}\": {err}",
+                    server.name
+                ),
+                secrets,
+            ),
         )),
         Ok(tools) => {
             let peer = &generation.caller.peer;
             let raw = peer.peer_info().and_then(|info| info.instructions.clone());
-            instructions_of(raw.as_deref(), server).map(|instructions| Listed {
-                tools,
-                instructions,
-            })
+            instructions_of(raw.as_deref(), server)
+                .map(|instructions| Listed {
+                    tools,
+                    instructions,
+                })
+                .map_err(|message| ConnectError::new(Reason::Protocol, scrub(&message, secrets)))
         }
     };
     match listed {
@@ -763,15 +964,15 @@ async fn fill(server: &Server, mut generation: Generation) -> Result<Generation,
             generation.listed = listed;
             Ok(generation)
         }
-        Err(message) => {
+        Err(error) => {
             pool::Generation::close(generation).await;
-            Err(message)
+            Err(error)
         }
     }
 }
 
 /// `tools/list` 分頁走完：同一個 cursor 再出現就停，沒有名字的略過。
-pub async fn list_all_tools(caller: &Caller) -> Result<Vec<Tool>, String> {
+pub async fn list_all_tools(caller: &Caller) -> Result<Vec<Tool>, ConnectError> {
     let mut tools = Vec::new();
     let mut seen = HashSet::new();
     let mut cursor: Option<String> = None;
@@ -787,7 +988,11 @@ pub async fn list_all_tools(caller: &Caller) -> Result<Vec<Tool>, String> {
 }
 
 /// 不用 `Peer::list_tools`：它不交出請求編號，失敗時分不出超限的是這一頁還是前一頁。
-async fn list_page(caller: &Caller, cursor: Option<String>) -> Result<ListToolsResult, String> {
+async fn list_page(
+    caller: &Caller,
+    cursor: Option<String>,
+) -> Result<ListToolsResult, ConnectError> {
+    let failed = |err: &ServiceError| ConnectError::new(request_reason(err), describe(err));
     let request = ClientRequest::ListToolsRequest(ListToolsRequest {
         params: cursor.map(|c| PaginatedRequestParams::default().with_cursor(Some(c))),
         ..Default::default()
@@ -796,13 +1001,15 @@ async fn list_page(caller: &Caller, cursor: Option<String>) -> Result<ListToolsR
         .peer
         .send_request_with_option(request, PeerRequestOptions::no_options())
         .await
-        .map_err(|e| describe(&e))?;
+        .map_err(|err| failed(&err))?;
     let id = handle.id.clone();
     match handle.await_response().await {
         Ok(ServerResult::ListToolsResult(page)) => Ok(page),
-        Ok(_) => Err(describe(&ServiceError::UnexpectedResponse)),
-        Err(ServiceError::TransportClosed) if caller.closed_for_size(&id) => Err(too_large()),
-        Err(err) => Err(describe(&err)),
+        Ok(_) => Err(failed(&ServiceError::UnexpectedResponse)),
+        Err(ServiceError::TransportClosed) if caller.closed_for_size(&id) => {
+            Err(ConnectError::new(Reason::Protocol, too_large()))
+        }
+        Err(err) => Err(failed(&err)),
     }
 }
 
@@ -824,7 +1031,10 @@ pub fn instructions_of(raw: Option<&str>, server: &Server) -> Result<String, Str
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_counted_id, AbandonOnDrop, AbandonableStream, MAX_RESUMES};
+    use super::{
+        http_reason, leading_status, parse_counted_id, AbandonOnDrop, AbandonableStream, Reason,
+        StreamableHttpError, BAD_CHALLENGE, MAX_RESPONSE_BYTES, MAX_RESUMES,
+    };
     use futures_core::Stream as _;
     use std::task::{Context, Poll, Waker};
 
@@ -871,5 +1081,50 @@ mod tests {
         assert_eq!(parse_counted_id(Some("2:")), (2, None));
         // 次數讀不出來當作用完，不重開。
         assert_eq!(parse_counted_id(Some("x:a")), (MAX_RESUMES, id("a")));
+    }
+
+    #[test]
+    fn 狀態碼只認固定的開頭() {
+        for (text, status) in [
+            ("HTTP 401 Unauthorized: no", Some(401)),
+            ("HTTP 418: HTTP 401 Unauthorized", Some(418)),
+            ("HTTP 4011 x", None),
+            ("HTTP 099 x", None),
+            ("HTTP 40", None),
+            ("HTTP 4é x", None),
+            ("HTTP abc x", None),
+            (" HTTP 401 x", None),
+            ("could not parse JSON response: HTTP 401 Unauthorized", None),
+        ] {
+            assert_eq!(leading_status(text), status, "{text}");
+        }
+    }
+
+    #[test]
+    fn http_錯誤的型別對到原因() {
+        use StreamableHttpError as E;
+        let text = |text: &'static str| E::UnexpectedServerResponse(text.into());
+        let cases: [(E<reqwest::Error>, Reason); 9] = [
+            (text(BAD_CHALLENGE), Reason::Auth(None)),
+            (text("HTTP 403 Forbidden: x"), Reason::Auth(Some(403))),
+            (text("could not parse JSON response"), Reason::Protocol),
+            (E::SessionExpired, Reason::Http(Some(404))),
+            (
+                E::ResponseBodyTooLarge {
+                    max_size: MAX_RESPONSE_BYTES,
+                },
+                Reason::Protocol,
+            ),
+            (
+                E::ResponseBodyTooLarge { max_size: 65536 },
+                Reason::Http(None),
+            ),
+            (E::UnexpectedEndOfStream, Reason::Closed),
+            (E::ControlRequestTimeout, Reason::Timeout),
+            (E::ReservedHeaderConflict("x".into()), Reason::Other),
+        ];
+        for (err, reason) in cases {
+            assert_eq!(http_reason(&err), reason, "{err}");
+        }
     }
 }

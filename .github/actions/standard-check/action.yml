@@ -1,0 +1,35 @@
+name: 護欄規範的形式化檢查
+description: >-
+  跑 `tools/standard-check`（docs/development/guardrails.md）：先跑它自己的壞樣本（cargo test，證明每一項檢查會紅），再檢查規範模型。
+  每項檢查的發現數只准下降。過期的計畫護欄寫進這一輪的摘要，不影響結果。
+  Rust 版本沿用 `harness/native/sandbox-spawner/rust-toolchain.toml`，不另釘一份。
+
+runs:
+  using: composite
+  steps:
+    - name: 安裝釘住的 Rust
+      shell: bash
+      run: |
+        channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' harness/native/sandbox-spawner/rust-toolchain.toml)"
+        rustup toolchain install "$channel" --profile minimal --component clippy --component rustfmt
+        echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
+    - uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cargo/registry
+          tools/standard-check/target
+        key: standard-check-${{ runner.os }}-${{ hashFiles('tools/standard-check/Cargo.lock', 'harness/native/sandbox-spawner/rust-toolchain.toml') }}
+    - name: Format 與 clippy（警告即錯）
+      shell: bash
+      working-directory: tools/standard-check
+      run: |
+        cargo fmt --check
+        cargo clippy --locked --all-targets -- -D warnings
+    - name: 壞樣本（證明每一項檢查會紅）
+      shell: bash
+      working-directory: tools/standard-check
+      run: cargo test --locked
+    - name: 規範模型
+      shell: bash
+      working-directory: tools/standard-check
+      run: cargo run --locked -- --ratchet ratchet.toml --summary "$GITHUB_STEP_SUMMARY" model/nexus-core.toml

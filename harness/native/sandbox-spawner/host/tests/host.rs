@@ -10,7 +10,7 @@ mod common;
 #[path = "common/mod.rs"]
 mod tls_common;
 
-use common::host::{example, unregistered, violation, HostProc, GRANTED};
+use common::host::{example, ignores_sigchld, unregistered, violation, HostProc, GRANTED};
 use common::{me, temp_dir};
 use nexus_host::host_protocol::{
     decode_host_message, encode_client_message, hello, HostMessage, RejectCode,
@@ -551,7 +551,7 @@ fn the_host_raises_its_open_file_soft_limit_to_the_hard_limit() {
         .arg(dir.join("host.sock"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
-    // SAFETY：fork 之後只做 getrlimit／setrlimit 兩個系統呼叫，不配置記憶體、不拿鎖。
+    // SAFETY: 閉包在 fork 之後只做 `getrlimit`、`setrlimit` 兩個系統呼叫，不配置記憶體、不拿鎖；`rlimit` 只有整數欄位，全零是合法的值。
     unsafe {
         cmd.pre_exec(|| {
             let mut limit: libc::rlimit = std::mem::zeroed();
@@ -584,7 +584,7 @@ fn the_host_raises_its_open_file_soft_limit_to_the_hard_limit() {
 
 /// 測試行程要開上千條連線：軟上限拉到硬上限（宿主自己會拉）。
 fn raise_fd_limit() {
-    // SAFETY：rlimit 是純資料，全零合法；只改自己的 RLIMIT_NOFILE。
+    // SAFETY: `rlimit` 只有整數欄位，全零是合法的值；`limit` 活過兩個呼叫，改的是這個行程自己的上限。
     unsafe {
         let mut limit: libc::rlimit = std::mem::zeroed();
         assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit), 0);
@@ -2075,6 +2075,53 @@ mod calls {
         }
 
         #[test]
+        fn 憑證太短_與同一個_header_寫兩次_照訊息改就連得上() {
+            let fake = fake(&["a"]);
+            let creds = credentials_file(
+                "advice",
+                "version: 1\nrefs:\n  SHORT: FAKE123\n  FAKE_TOKEN: token-0123456789\n",
+            );
+            let row = |headers: Value| {
+                let mut row = named_row(fake.port);
+                row["server"]["connection"]["headers"] = headers;
+                row
+            };
+            let reference = |name: &str| json!({ "credential": name, "prefix": "Bearer " });
+            let (_host, socket) = composition_only_host_with(
+                "mcp-names-advice",
+                Role::Composition,
+                json!({
+                    "servers": {
+                        "short": row(json!({ "Authorization": reference("SHORT") })),
+                        "twice": row(json!({
+                            "Authorization": reference("FAKE_TOKEN"),
+                            "authorization": reference("FAKE_TOKEN"),
+                        })),
+                        "fixed": row(json!({ "Authorization": reference("FAKE_TOKEN") })),
+                    },
+                    "credentials": creds,
+                }),
+            );
+            let mut stream = connect(&socket);
+            for (call, name, expect) in [
+                (1, "short", "請換成較長的憑證。"),
+                (2, "twice", "是同一個 header 寫了兩次"),
+            ] {
+                let refused = open_refused(&mut stream, call, &open_name(name));
+                assert_eq!(refused.code, ErrorCode::ServiceError, "{refused:?}");
+                assert!(refused.message.contains(expect), "{refused:?}");
+                for absent in ["字面值", "credentialHeaders", "FAKE123", "token-0123456789"] {
+                    assert!(!refused.message.contains(absent), "{refused:?}");
+                }
+            }
+            assert!(fake.log.lock().unwrap().is_empty(), "被拒的列不該連線");
+            assert_eq!(
+                open_with(&mut stream, 3, &open_name("fixed"))["tools"][0]["name"],
+                "a"
+            );
+        }
+
+        #[test]
         fn 授權_header_寫成字串的列開不起來_照訊息改成憑證引用就連得上() {
             for header in ["Authorization", "Proxy-Authorization"] {
                 let fake = fake(&["a"]);
@@ -2157,34 +2204,45 @@ mod calls {
             );
         }
 
+        /// 第一條連線每次叫不同的方法名；後兩條各反覆叫同一個真的方法，中間穿插新連線的 `after-N`，回報才認得出是第幾次。
+        /// 宿主先回客戶端再送回報，所以讀到回覆時回報可能還沒到：要的逐則等，沒有多出來的靠最後那條壞框的 `violation` 排在所有回報後面來驗。
         #[test]
         fn 同一條連線反覆被拒_稽核只寫第_1_2_4_8_16_次_每次都照樣回_denied() {
-            let fake = fake(&["a"]);
-            let (mut host, socket) = composition_only_host("mcp-denied-cap", Role::Conversation);
-            let mut stream = connect(&socket);
-            for id in 1..=20 {
-                let refused = open_refused(&mut stream, id, &server(fake.port));
-                assert_eq!(refused.code, ErrorCode::Denied, "第 {id} 次：{refused:?}");
+            fn denied(stream: &mut UnixStream, id: u64, method: &str) {
+                call_to(stream, id, SERVICE, method, "{}");
+                let (pieces, outcome) = read_pieces(stream, id, |_| false);
+                assert!(pieces.is_empty(), "{method}：{pieces:?}");
+                let refused = outcome.expect("要收尾").expect_err("要被拒");
+                assert_eq!(refused.code, ErrorCode::Denied, "{method}：{refused:?}");
             }
-            std::thread::sleep(Duration::from_millis(300));
-            let reports = host.reports_so_far();
-            assert_eq!(
-                reports.len(),
-                5,
-                "20 次只該有第 1、2、4、8、16 次的回報：{reports:?}"
-            );
-            assert!(reports
-                .iter()
-                .all(|r| matches!(r, HostReport::Denied { .. })));
-            let mut second = connect(&socket);
-            let again = open_refused(&mut second, 1, &server(fake.port));
-            assert_eq!(again.code, ErrorCode::Denied);
-            std::thread::sleep(Duration::from_millis(300));
-            assert_eq!(
-                host.reports_so_far().len(),
-                1,
-                "新的一條連線從 1 重算，第一次照報"
-            );
+            let (mut host, socket) = composition_only_host("mcp-denied-cap", Role::Conversation);
+            let mut first = connect(&socket);
+            for id in 1..=20 {
+                denied(&mut first, id, &format!("first-{id}"));
+            }
+            for method in ["open", "call"] {
+                let mut again = connect(&socket);
+                for id in 1..=20 {
+                    denied(&mut again, id, method);
+                    if [2, 3, 4, 7, 8, 15, 16].contains(&id) {
+                        denied(&mut connect(&socket), 1, &format!("after-{id}"));
+                    }
+                }
+            }
+            let mut expected = vec!["first-1", "first-2", "first-4", "first-8", "first-16"];
+            for method in ["open", "call"] {
+                expected.extend([method, method, "after-2", "after-3", method, "after-4"]);
+                expected.extend(["after-7", method, "after-8", "after-15", method, "after-16"]);
+            }
+            for expected in expected {
+                match host.report() {
+                    Some(HostReport::Denied { method, .. }) => {
+                        assert_eq!(String::from_utf8_lossy(&method), expected);
+                    }
+                    other => panic!("要 {expected} 的 denied，收到 {other:?}"),
+                }
+            }
+            assert_nothing_reported_before_a_bad_frame(&socket, &mut host, 9);
         }
 
         #[test]
@@ -3222,6 +3280,108 @@ done
             assert_eq!(parent_of(pid), host.child.id(), "server 要是宿主的子行程");
         }
 
+        /// `/proc/<pid>/stat` 的狀態字母；行程不在了回 `None`。
+        fn state_of(pid: i32) -> Option<char> {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+            stat[stat.rfind(')')? + 1..].trim_start().chars().next()
+        }
+
+        /// 不在了，或只剩殭屍：孤兒的收屍者在容器裡可能不收。
+        fn is_gone(pid: i32) -> bool {
+            matches!(state_of(pid), None | Some('Z'))
+        }
+
+        fn wait_gone(pid: i32) -> bool {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !is_gone(pid) {
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            true
+        }
+
+        #[derive(Debug, PartialEq)]
+        struct Reaping {
+            /// 領頭被殺之後的狀態，與再過 500 ms 的狀態。
+            leader: [Option<char>; 2],
+            host_ignores_sigchld: bool,
+            /// 宿主關掉之後，server 起的子行程收掉了。
+            child_gone: bool,
+        }
+
+        /// 真宿主行程裡沒有人替 server 收屍（`src/mcp/stdio.rs`「領頭不先收屍」的前提）：領頭被殺後一直是殭屍，關宿主時整組收得掉。
+        /// server 的子行程握著 stdout，宿主看不到斷線，不會自己先把領頭收了；所以殭屍不見就是別人收的。
+        #[cfg(target_os = "linux")]
+        fn assert_leader_stays_a_zombie(tag: &str, start: impl FnOnce(&Path, &Path) -> HostProc) {
+            let dir = temp_dir("nhost", tag);
+            let plugins = dir.join("host-plugins.json");
+            std::fs::write(&plugins, r#"[{"name":"mcp","config":{}}]"#).unwrap();
+            let socket = dir.join("host.sock");
+            let mut host = start(&socket, &plugins);
+            host.grant(me(), TOKEN, Role::Conversation, "a");
+
+            let pid_file = dir.join("server.pid");
+            let mut payload: Value = serde_json::from_str(&stdio_server(&pid_file)).unwrap();
+            payload["server"]["connection"]["args"][1] = json!(format!(
+                "sleep 600 &\necho $! > \"$PIDFILE.child\"\n{STDIO_SERVER}"
+            ));
+            let mut stream = connect(&socket);
+            open_with(&mut stream, 1, &payload.to_string());
+            let read_pid = |path: &Path| -> i32 {
+                let text = std::fs::read_to_string(path).expect("server 寫了 pid");
+                text.trim().parse().expect("pid")
+            };
+            let leader = read_pid(&pid_file);
+            let child = read_pid(&dir.join("server.pid.child"));
+            assert_eq!(parent_of(leader as u32), host.child.id());
+            assert!(!is_gone(child), "關宿主之前子行程要活著");
+
+            // SAFETY: `kill` 不碰記憶體；`leader` 是宿主還沒收屍的子行程，pid 不會被別人拿去用。
+            assert_eq!(unsafe { libc::kill(leader, libc::SIGKILL) }, 0);
+            assert!(wait_gone(leader), "領頭沒被殺掉");
+            let killed = state_of(leader);
+            std::thread::sleep(Duration::from_millis(500));
+            let later = state_of(leader);
+            let status =
+                std::fs::read_to_string(format!("/proc/{}/status", host.child.id())).unwrap();
+            host.close_stdin();
+            assert!(host.wait().success(), "{}", host.stderr());
+            let child_gone = wait_gone(child);
+            if !child_gone {
+                // SAFETY: `kill` 不碰記憶體；`child` 是這條測試起的行程，剛看過還活著。
+                unsafe { libc::kill(child, libc::SIGKILL) };
+            }
+            assert_eq!(
+                Reaping {
+                    leader: [killed, later],
+                    host_ignores_sigchld: ignores_sigchld(&status),
+                    child_gone,
+                },
+                Reaping {
+                    leader: [Some('Z'); 2],
+                    host_ignores_sigchld: false,
+                    child_gone: true,
+                }
+            );
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn 領頭被殺後一直是殭屍_關宿主時整組收掉() {
+            assert_leader_stays_a_zombie("mcp-zombie", HostProc::start_with_plugins);
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn 起宿主的行程忽略_sigchld_領頭被殺後照樣一直是殭屍_關宿主時整組收掉() {
+            assert_leader_stays_a_zombie(
+                "mcp-zombie-ignored",
+                HostProc::start_with_plugins_ignoring_sigchld,
+            );
+        }
+
         /// 啟動時 stderr 上根憑證的警告行。
         fn root_warnings(host: &HostProc) -> Vec<String> {
             host.stderr()
@@ -3406,6 +3566,360 @@ done
                 refused.message
             );
             assert!(!proxy.seen().is_empty(), "請求要送到代理");
+        }
+
+        /// 等宿主的 stderr 出現 `needle`，回到那時為止的全文。
+        fn stderr_until(host: &HostProc, needle: &str) -> String {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let text = host.stderr();
+                if text.contains(needle) {
+                    return text;
+                }
+                assert!(Instant::now() < deadline, "stderr 沒有 {needle}：{text}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        /// 代理的帳密只寫在插件清單的 `proxy`，由插件交給遮蔽器。代理把帳號與密碼（解碼後與原樣）寫進 403 的主體：
+        /// 取用的原因、取用的錯誤、試連、呼叫的錯誤與日誌都要遮掉。
+        #[test]
+        fn 代理回顯自己的帳密_每一條出口都遮() {
+            const RAW: [&str; 2] = ["nexus%40FAKE-user", "FAKE%2Fproxy-pass"];
+            const DECODED: [&str; 2] = ["nexus@FAKE-user", "FAKE/proxy-pass"];
+            // `nexus@FAKE-user:FAKE/proxy-pass`。
+            const BASIC: &str = "Basic bmV4dXNARkFLRS11c2VyOkZBS0UvcHJveHktcGFzcw==";
+            let base = handler(FakeMcp::with_tools(true, &["a"]), Arc::default());
+            let proxy = PlainServer::start(Arc::new(move |request: &Request| {
+                assert_eq!(request.header("proxy-authorization"), Some(BASIC));
+                let message: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+                let up = request.path.contains("up.nexus.test");
+                if up && message["method"] != "tools/call" {
+                    return base(request);
+                }
+                let body = format!("denied {} {} {} {}", RAW[0], RAW[1], DECODED[0], DECODED[1]);
+                Response::new(403, "text/plain", body)
+            }));
+            let row = |name: &str, strict: bool| {
+                json!({ "server": {
+                    "serverName": name,
+                    "connection": { "transport": "http", "url": format!("http://{name}.nexus.test/mcp") },
+                    "reconnect": { "enabled": false },
+                    "failOnStartupError": strict,
+                } })
+            };
+            let dir = temp_dir("nhost", "mcp-proxy-echo");
+            let plugins = dir.join("host-plugins.json");
+            let list = json!([{ "name": "mcp", "config": {
+                "proxy": {
+                    "httpProxy": format!("http://{}:{}@127.0.0.1:{}", RAW[0], RAW[1], proxy.port),
+                    "noProxy": "",
+                },
+                "servers": { "up": row("up", false), "down": row("down", false), "strict": row("strict", true) },
+            } }]);
+            std::fs::write(&plugins, list.to_string()).unwrap();
+            let socket = dir.join("host.sock");
+            let mut host = HostProc::start_with_plugins(&socket, &plugins);
+            host.grant(me(), TOKEN, Role::Front, "");
+            let mut stream = connect(&socket);
+
+            // 連不上的綁定之後還會送工具藏起來的通知，各用各的連線。
+            let down = open_with(&mut connect(&socket), 1, &open_name("down"));
+            let strict = open_refused(&mut stream, 2, &open_name("strict"));
+            let tried = probe(&mut stream, 3, "down").expect("沒寫 failOnStartupError：照樣回");
+            let tried_strict =
+                probe(&mut stream, 4, "strict").expect_err("寫了 failOnStartupError");
+            assert_eq!(
+                open_with(&mut stream, 5, &open_name("up"))["warning"],
+                Value::Null
+            );
+            call_tool(&mut stream, 6, 5, "a", json!({}));
+            let (_, called) = read_pieces(&mut stream, 6, |_| false);
+            let called = called.expect("要收尾").expect_err("代理回 403");
+            let log = stderr_until(&host, "connection attempt failed");
+            for (exit, text) in [
+                ("取用的原因", down["warning"].as_str().expect("有原因")),
+                ("取用的錯誤", strict.message.as_str()),
+                ("試連的原因", tried["warning"].as_str().expect("有原因")),
+                ("試連的錯誤", tried_strict.message.as_str()),
+                ("呼叫的錯誤", called.message.as_str()),
+                ("日誌", log.as_str()),
+            ] {
+                assert!(
+                    text.contains("denied [redacted] [redacted] [redacted] [redacted]"),
+                    "{exit}：{text}"
+                );
+                assert!(!text.contains("FAKE"), "{exit}：{text}");
+            }
+        }
+
+        /// 代理把帳密寫在 rmcp 截短主體的切口上，逐一試每個位置：切口的遮蔽也要認得代理的帳密，不只 server 自己的值。
+        #[test]
+        fn 代理帳密落在截短的切口上_不露出任何一段() {
+            // rmcp 留下主體的前幾個位元組。
+            const KEPT: usize = 256;
+            const SHOWN: [&str; 4] = [
+                "nexus%40FAKE-user",
+                "FAKE%2Fproxy-pass",
+                "nexus@FAKE-user",
+                "FAKE/proxy-pass",
+            ];
+            let base = handler(FakeMcp::with_tools(true, &["a"]), Arc::default());
+            let proxy = PlainServer::start(Arc::new(move |request: &Request| {
+                let message: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+                if message["method"] != "tools/call" {
+                    return base(request);
+                }
+                let body = message["params"]["arguments"]["body"]
+                    .as_str()
+                    .expect("主體");
+                Response::new(200, "application/json", body)
+            }));
+            let config = json!({ "proxy": {
+                "httpProxy": format!("http://{}:{}@127.0.0.1:{}", SHOWN[0], SHOWN[1], proxy.port),
+                "noProxy": "",
+            } });
+            let (_host, socket) = host_with("mcp-proxy-cut", config);
+            let mut stream = connect(&socket);
+            open_with(&mut stream, 1, &at("http://up.nexus.test/mcp", json!({})));
+            let mut id = 1;
+            for shown in SHOWN {
+                for seen in 1..=shown.len() {
+                    id += 1;
+                    let pad = ".".repeat(KEPT - seen);
+                    let body = format!("{pad}{shown}{}", ".".repeat(50));
+                    call_tool(&mut stream, id, 1, "a", json!({ "body": body }));
+                    let (_, outcome) = read_pieces(&mut stream, id, |_| false);
+                    let summary = outcome.expect("要收尾").expect("以摘要收尾");
+                    let text = summary["failure"]["message"].as_str().expect("有原因");
+                    assert!(
+                        text.ends_with(&format!(": {pad}[redacted]")),
+                        "{shown}，切口之內有 {seen} 個位元組：{text}"
+                    );
+                }
+            }
+        }
+
+        /// `control`、`probe` 的參數不合，與不是物件的酬載：只講欄位與規則。
+        #[test]
+        fn control_與_probe_的參數不合_不帶請求裡的值() {
+            let (_host, socket) = host_as("mcp-control-fixed", Role::Front);
+            let mut stream = connect(&socket);
+            for (id, method, payload, needle) in [
+                (
+                    1,
+                    "control",
+                    json!({ "server": ["FAKE-server"] }),
+                    "server 要是字串",
+                ),
+                (
+                    2,
+                    "control",
+                    json!({ "server": "x", "action": "FAKE-action" }),
+                    "action 要是",
+                ),
+                (
+                    3,
+                    "control",
+                    json!({ "server": "x", "extra": "FAKE-extra" }),
+                    "不認得的欄位 extra",
+                ),
+                (
+                    4,
+                    "probe",
+                    json!({ "elicitation": "FAKE-flag" }),
+                    "elicitation 要是布林",
+                ),
+                (
+                    5,
+                    "probe",
+                    json!({ "extra": "FAKE-extra" }),
+                    "不認得的欄位 extra",
+                ),
+                (6, "probe", json!({}), "缺少 name"),
+                (
+                    7,
+                    "probe",
+                    json!({ "name": ["FAKE-name"] }),
+                    "name 要是字串",
+                ),
+                (8, "probe", json!(["FAKE-list"]), "payload 要是物件"),
+            ] {
+                call_to(&mut stream, id, SERVICE, method, &payload.to_string());
+                let (_, outcome) = read_pieces(&mut stream, id, |_| false);
+                let refused = outcome.expect("要收尾").expect_err(needle);
+                assert!(refused.message.contains(needle), "{refused:?}");
+                assert!(!refused.message.contains("FAKE-"), "{refused:?}");
+            }
+        }
+
+        /// 宿主自己組的句子只講欄位、名字、路徑與編號：設定裡、憑證檔裡與請求裡的假憑證（都含 `FAKE-`）一個都不出現。
+        #[test]
+        fn 宿主自己組的句子不帶憑證值() {
+            let http = |headers: Value| {
+                json!({
+                    "serverName": "x",
+                    "connection": { "transport": "http", "url": "http://127.0.0.1:1/mcp", "headers": headers },
+                })
+            };
+            let stdio = |env: Value| {
+                json!({
+                    "serverName": "x",
+                    "connection": { "transport": "stdio", "command": "/bin/sh", "args": ["-c", "FAKE-arg-0001"], "env": env },
+                })
+            };
+            let creds = credentials_file(
+                "fixed-sentences",
+                "version: 1\nrefs:\n  SHORT: FAKE-1\n  LONG: FAKE-token-0001\n",
+            );
+            let servers = json!({
+                "literal": { "server": http(json!({ "Authorization": "Bearer FAKE-literal-0001" })) },
+                "newline": { "server": http(json!({ "X-Key": "FAKE-line\nbreak" })) },
+                "number": { "server": stdio(json!({ "KEY": ["FAKE-list-0001"] })) },
+                "userinfo": { "server": {
+                    "serverName": "x",
+                    "connection": { "transport": "http", "url": "http://u:FAKE-pass-0001@127.0.0.1:1/mcp" },
+                } },
+                "query": { "server": {
+                    "serverName": "x",
+                    "connection": { "transport": "http", "url": "FAKE-not-a-url?key=FAKE-query-0001" },
+                } },
+                "short": { "server": http(json!({ "X-Key": { "credential": "SHORT" } })) },
+                "missing": { "server": http(json!({ "X-Key": { "credential": "NOPE", "prefix": "FAKE-prefix-" } })) },
+                "wrapped": { "server": stdio(json!({ "KEY": { "credential": "LONG" } })), "wrap": "sandbox", "sandbox": { "readable": ["/no/such/dir"] } },
+            });
+            let names: Vec<String> = servers.as_object().expect("物件").keys().cloned().collect();
+            let config = json!({
+                "proxy": { "httpsProxy": "http://u:FAKE-proxy-0001@127.0.0.1:1", "noProxy": "" },
+                "servers": servers,
+                "credentials": creds,
+                "stdioHost": {
+                    "spawner": spawner(), "serveHome": "/no/home", "userHomes": [],
+                    "systemReadable": [], "parentEnv": { "HTTP_PROXY": "http://u:FAKE-parent-0001@h" },
+                },
+            });
+            let (host, socket) = host_with("mcp-fixed-sentences", config);
+            let mut stream = connect(&socket);
+            let mut said: Vec<String> = Vec::new();
+            let mut id = 0;
+            for name in &names {
+                id += 1;
+                let refused = open_refused(&mut stream, id, &open_name(name));
+                assert!(refused.message.contains(name.as_str()), "{refused:?}");
+                said.push(refused.message);
+            }
+            let bad = [
+                (
+                    "open",
+                    json!({ "server": { "serverName": "x", "connection": { "transport": "FAKE-transport" } } }),
+                    "connection.transport",
+                ),
+                (
+                    "open",
+                    json!({ "server": at_row(json!({ "reconnect": { "maxAttempts": "FAKE-count" } })) }),
+                    "maxAttempts",
+                ),
+                (
+                    "open",
+                    json!({ "server": at_row(json!({ "toolCallTimeoutMs": "FAKE-ms" })) }),
+                    "toolCallTimeoutMs",
+                ),
+                ("open", json!({ "name": ["FAKE-name"] }), "name 要是字串"),
+                (
+                    "open",
+                    json!({ "name": "literal", "elicitation": "FAKE-flag" }),
+                    "elicitation 要是布林",
+                ),
+                ("call", json!({ "open": "FAKE-open" }), "open 要是非負整數"),
+                (
+                    "call",
+                    json!({ "open": 99, "method": "tools/call", "params": "{\"a\":FAKE-json" }),
+                    "params 解不開",
+                ),
+                (
+                    "call",
+                    json!({ "open": 99, "method": "tools/call", "params": "{}", "wait": "FAKE-wait" }),
+                    "wait 要是",
+                ),
+                (
+                    "call",
+                    json!({ "open": 99, "method": "tools/call", "params": "{\"a\":\"FAKE-params\"}" }),
+                    "沒有已經 ready 的綁定 99",
+                ),
+            ];
+            for (method, payload, needle) in bad {
+                id += 1;
+                call_to(&mut stream, id, SERVICE, method, &payload.to_string());
+                let (_, outcome) = read_pieces(&mut stream, id, |_| false);
+                let refused = outcome.expect("要收尾").expect_err(needle);
+                assert!(refused.message.contains(needle), "{refused:?}");
+                said.push(refused.message);
+            }
+            // 憑證檔改壞：回呼叫端的錯與日誌都只講位置與原因。
+            std::fs::write(&creds, "version: 1\nrefs:\n  LONG: [FAKE-broken-0001]\n").unwrap();
+            let refused = open_refused(&mut stream, id + 1, &open_name("missing"));
+            said.push(refused.message);
+            said.push(stderr_until(&host, "servers.userinfo 不能用"));
+            for text in &said {
+                assert!(!text.contains("FAKE-"), "{text}");
+            }
+        }
+
+        fn at_row(extra: Value) -> Value {
+            let payload: Value =
+                serde_json::from_str(&at("http://127.0.0.1:1/mcp", extra)).expect("JSON");
+            payload["server"].clone()
+        }
+
+        /// 插件設定被拒、插件清單檔壞掉：日誌與送監督行程的原因都不帶檔裡的值。
+        #[test]
+        fn 插件設定被拒與清單檔壞掉_日誌與回報都不帶檔裡的值() {
+            for (tag, config, needle) in [
+                (
+                    "proxy",
+                    json!({ "proxy": { "httpsProxy": "ftp://u:FAKE-pass@h" } }),
+                    "proxy.httpsProxy",
+                ),
+                (
+                    "servers",
+                    json!({ "servers": ["FAKE-row"] }),
+                    "servers 要是物件",
+                ),
+                (
+                    "facts",
+                    json!({ "stdioHost": { "spawner": "FAKE-spawner" } }),
+                    "stdioHost.spawner",
+                ),
+                (
+                    "roots",
+                    json!({ "roots": { "path": "FAKE-roots" } }),
+                    "roots",
+                ),
+            ] {
+                let (host, _socket) = host_with(&format!("mcp-rejected-{tag}"), config);
+                let log = stderr_until(&host, "插件 mcp 沒掛");
+                assert!(log.contains(needle), "{log}");
+                assert!(!log.contains("FAKE-"), "{log}");
+            }
+
+            let dir = temp_dir("nhost", "mcp-broken-list");
+            let plugins = dir.join("host-plugins.json");
+            for broken in [
+                r#"[{"name":"mcp","config":{"proxy":{"httpsProxy":"http://u:FAKE-pass@h" FAKE-"#,
+                r#"[{"name":"mcp"},"FAKE-row"]"#,
+                r#"[{"name":"mcp","disabled":"FAKE-flag"}]"#,
+            ] {
+                std::fs::write(&plugins, broken).unwrap();
+                let mut host = HostProc::spawn_with_plugins(&dir.join("host.sock"), &plugins);
+                host.hello_only();
+                let reason = match host.report() {
+                    Some(HostReport::ConfigBroken { reason }) => String::from_utf8(reason).unwrap(),
+                    other => panic!("{broken}：要 config-broken，收到 {other:?}"),
+                };
+                let log = stderr_until(&host, "插件清單壞了");
+                assert!(log.contains(&reason), "{log}");
+                assert!(!log.contains("FAKE-"), "{log}");
+            }
         }
     }
 }

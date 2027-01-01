@@ -35,12 +35,27 @@ export const MCP_CONNECTION_STATUSES = [
 
 export type McpConnectionStatus = (typeof MCP_CONNECTION_STATUSES)[number];
 
+/** 放棄重連（`gave-up`）之後宿主會不會自己再試：不會、有人在用所以定時再試、有人用了才再試。 */
+export const MCP_CONNECTION_RETRIES = ['stopped', 'scheduled', 'on-demand'] as const;
+
+/** 最後一次失敗。`code` 是宿主定的代碼（`refused`、`auth`…），收字串：宿主比較新時會有這裡不認得的。`at` 是 epoch 毫秒。 */
+const McpConnectionFailureSchema = z
+  .object({
+    code: z.string(),
+    httpStatus: z.number().int().min(100).max(599).optional().catch(undefined),
+    at: z.number().int().nonnegative(),
+  })
+  .readonly();
+
+/** `retry`、`failure` 讀不懂時當作沒有：宿主可能比前台舊或新，不能讓整份狀態讀不出來。 */
 export const McpConnectionSchema = z
   .object({
     label: z.string(),
     status: z.enum(MCP_CONNECTION_STATUSES),
     attempt: z.number().int().nonnegative().nullable(),
     maxAttempts: z.number().int().nonnegative(),
+    retry: z.enum(MCP_CONNECTION_RETRIES).optional().catch(undefined),
+    failure: McpConnectionFailureSchema.optional().catch(undefined),
   })
   .readonly();
 

@@ -11,7 +11,7 @@
  * @module
  */
 
-import { hostHeaders } from '@nexus/mcp-pool';
+import { authorizationReferenceAdvice, hostHeaders } from '@nexus/mcp-pool';
 
 import type { ResolvedCredential } from './credentials.js';
 import { assertUsableMcpCredential } from './mcp-credential.js';
@@ -62,7 +62,7 @@ export function hostHttpConnection(input: McpHostHttpInput): McpHostHttpConnecti
       );
     } catch {
       throw new Error(
-        `connection.headers.${name} 直接寫成字串的授權 header 含有 HTTP header 放不下的字元（換行、NUL 等控制字元，或 U+00FF 之後的字元）；請改用憑證引用，或換成合規的值`,
+        `connection.headers.${name} 直接寫成字串的授權 header 含有 HTTP header 放不下的字元（換行、NUL 等控制字元，或 U+00FF 之後的字元）。請換成合規的 token。${authorizationReferenceAdvice(name)}`,
       );
     }
   }

@@ -166,3 +166,43 @@ describe('consumes 的 provider 欄', () => {
     ).toThrow(ManifestError);
   });
 });
+
+describe('跨服務名的規則與契約版本', () => {
+  const issuesOf = (extra: Loose) =>
+    rejection({ ...widgetManifest(), ...extra }, 'row-1').invalid.map(({ field }) => field);
+
+  it.each(['1.x', '^1.0.0 || ^2.0.0', '>=1.2.3 <1.5.0', '1.2 - 2.0', '*', ''])(
+    'range 收 npm 的寫法，原字串留著：%j',
+    (range) => {
+      const raw = { ...widgetManifest(), consumes: [{ token: 'x', range }] };
+      expect(validateManifest(raw, 'row-1').consumes[0]?.range).toBe(range);
+    },
+  );
+
+  it.each(['1.0.0-beta', 'v1.0.0', '1.0.0\n'])('provides 的版本 %j：指名那一欄', (version) => {
+    expect(
+      issuesOf({
+        provides: [
+          { token: 'a', version: '1.0.0' },
+          { token: 'x', version },
+        ],
+      }),
+    ).toEqual(['provides.1.version']);
+  });
+
+  it('插件自己的 version 照舊收預發版本', () => {
+    const raw = { ...widgetManifest(), version: '1.0.0-beta' };
+    expect(validateManifest(raw, 'row-1').version).toBe('1.0.0-beta');
+  });
+
+  it('provides 或 consumes 重複寫同一個服務：指名重複的那一項', () => {
+    const provide = { token: 'x', version: '1.0.0' };
+    expect(issuesOf({ provides: [provide, { ...provide, token: 'y' }, provide] })).toEqual([
+      'provides.2.token',
+    ]);
+    const consume = { token: 'x', range: '^1.0.0' };
+    expect(issuesOf({ consumes: [consume, { ...consume, optional: true }] })).toEqual([
+      'consumes.1.token',
+    ]);
+  });
+});

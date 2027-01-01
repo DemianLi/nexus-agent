@@ -601,6 +601,39 @@ fn the_thirty_third_binding_is_refused_as_busy_the_thirty_second_is_let_through(
     assert_eq!(outcome.expect_err("太多綁定").code, ErrorCode::Busy);
 }
 
+/// 核准檔壞掉、或內容跟檔名對不上：起不來，寫到標準錯誤的那一句不帶檔裡的值。
+#[test]
+fn a_broken_approval_file_is_reported_without_its_contents() {
+    let run = |file: &Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_nexus-composition"))
+            .arg("--mcp-approval")
+            .arg(file)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let dir = std::env::temp_dir().join(format!("ncomp-approval-broken-{}", me()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (text, needle) in [
+        (format!("{{\"docs\": {SECRET}"), "解不開"),
+        (format!("[\"{SECRET}\"]"), "要是 server 名對設定的物件"),
+        (
+            format!("{{\"docs\":{{\"default\":\"{SECRET}\"}}}}"),
+            "docs 形狀不對",
+        ),
+    ] {
+        let said = run(&approval_file(&dir, &text));
+        assert!(said.contains(needle), "{said}");
+        assert!(!said.contains(SECRET), "{said}");
+    }
+    let file = approval_file(&dir, "{}");
+    std::fs::write(&file, format!("{{\"{SECRET}\":1}}")).unwrap();
+    let said = run(&file);
+    assert!(said.contains("雜湊對不上"), "{said}");
+    assert!(!said.contains(SECRET), "{said}");
+}
+
 const APPROVAL: &str = r#"{"docs":{"exempt":["search"]},"free":{"default":"allow"}}"#;
 const LOG_HEADER: &str = "{\"type\":\"session\",\"version\":57,\"id\":\"t\",\"createdAt\":1}\n";
 const WRITE: &str = "mcp__docs__write";

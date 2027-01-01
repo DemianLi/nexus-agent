@@ -3,13 +3,16 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import plan_ci
-from testsupport import commit, git
+from testsupport import commit, git, write
 from project_paths import actual, canonical, tracked, unknown_source
 
 PAIRS = [
@@ -46,6 +49,9 @@ class CanonicalTest(unittest.TestCase):
         self.assertFalse(unknown_source('harness/packages/nexus-core/src/a.ts'))
         self.assertFalse(unknown_source('web/src/a.tsx'))
         self.assertFalse(unknown_source('docs/a.md'))
+        self.assertFalse(unknown_source('tools/standard-check/src/lib.rs'))
+        self.assertTrue(unknown_source('tools/other/a.ts'))
+        self.assertTrue(unknown_source('tools/standard-check-2/a.rs'))
 
 
 class PlanShapesTest(unittest.TestCase):
@@ -92,6 +98,15 @@ class PlanShapesTest(unittest.TestCase):
     def test_known_source_path_in_a_feature_pr_stays_light(self) -> None:
         for path in ('harness/packages/nexus-core/src/a.ts', 'packages/nexus-core/src/a.ts', 'web/src/a.tsx'):
             self.assertEqual(self.plan([path])['mode'], 'light', path)
+
+
+class StandardCheckPlanTest(unittest.TestCase):
+    def test_the_standard_checker_is_a_known_root_that_stays_light(self) -> None:
+        # tools/standard-check 的檢查在 plan 那一步跑（GuardrailsCheck），不必為它全跑，也不編沙箱的 Rust。
+        self.assertEqual(
+            plan_ci.plan(['tools/standard-check/src/lib.rs'], 'pull_request', 'develop'),
+            {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'},
+        )
 
 
 class LightShapesTest(unittest.TestCase):
@@ -721,6 +736,128 @@ class ImportGraphTest(unittest.TestCase):
         for name in TSCONFIGS:
             with self.subTest(name=name):
                 self.assertTrue(plan_ci.tsconfig_paths(plan_ci.ROOT, name))
+
+
+class PackageTestPresenceTest(unittest.TestCase):
+    """在臨時的 repo 裡真的執行 `plan_ci.py light`，看結束碼與印出的目錄。"""
+
+    PKG = 'harness/packages/nexus-a'
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        scripts = self.root / '.github/scripts'
+        scripts.mkdir(parents=True)
+        for name in ('plan_ci.py', 'project_paths.py'):
+            shutil.copy(Path(plan_ci.__file__).with_name(name), scripts / name)
+        paths = json.dumps({'compilerOptions': {'paths': {'@nexus/a': ['./a.ts']}}})
+        write(self.root, {f: paths for f in ('tsconfig.runtime.json', 'tsconfig.base.json', 'web/tsconfig.json')})
+        git(self.root, 'init', '-q')
+
+    def package(self, directory: str, *files: str) -> None:
+        write(self.root, {f'{directory}/package.json': json.dumps({'name': f'@nexus/{Path(directory).name}'})})
+        write(self.root, {f'{directory}/{f}': '' for f in files})
+
+    def run_light(self, *changed: str) -> subprocess.CompletedProcess[str]:
+        write(self.root, {'changed.txt': ''.join(f'{p}\n' for p in changed)})
+        return self.light()
+
+    def light(self) -> subprocess.CompletedProcess[str]:
+        env = {k: v for k, v in os.environ.items() if k not in ('GITHUB_OUTPUT', 'RUST')}
+        return subprocess.run(
+            [sys.executable, '.github/scripts/plan_ci.py', 'light', 'out'],
+            cwd=self.root, env=env, capture_output=True, text=True,
+        )
+
+    def assert_red(self, run: subprocess.CompletedProcess[str], *directories: str) -> None:
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertEqual(re.findall(r'^  (\S+?)：至少補一個 \*\.test\.ts 或 \*\.test\.tsx$', run.stderr, re.M), list(directories))
+        self.assertFalse((self.root / 'out').exists())
+
+    def assert_green(self, run: subprocess.CompletedProcess[str]) -> None:
+        self.assertEqual((run.returncode, run.stderr), (0, ''))
+        self.assertTrue((self.root / 'out/tests.tsv').is_file())
+
+    def test_each_kind_of_project_is_red_until_it_has_a_test(self) -> None:
+        for directory, test in (
+            (self.PKG, 'src/b.test.ts'),
+            ('harness/apps/harness', 'src/deep/b.test.ts'),
+            ('web', 'src/lib/B.test.tsx'),
+        ):
+            with self.subTest(directory):
+                self.package(directory, 'src/a.ts')
+                self.assert_red(self.run_light(f'{directory}/src/a.ts'), directory)
+                self.package(directory, test)
+                self.assert_green(self.run_light(f'{directory}/src/a.ts'))
+                shutil.rmtree(self.root / 'out')
+
+    def test_a_readme_only_change_still_checks_the_package(self) -> None:
+        self.package(self.PKG, 'README.md')
+        self.assert_red(self.run_light(f'{self.PKG}/README.md'), self.PKG)
+
+    def test_deleting_the_last_test_is_red_and_deleting_one_of_two_is_not(self) -> None:
+        self.package(self.PKG, 'src/a.ts')
+        self.assert_red(self.run_light(f'{self.PKG}/src/a.test.ts'), self.PKG)
+        self.package(self.PKG, 'src/b.test.ts')
+        self.assert_green(self.run_light(f'{self.PKG}/src/a.test.ts'))
+
+    def test_deleting_the_only_test_is_red_when_git_quotes_its_name(self) -> None:
+        for name in ('品牌.test.ts', 'a b.test.ts', 'a"b.test.ts', 'a\\b.test.ts', 'a\tb.test.ts'):
+            with self.subTest(name):
+                self.package(self.PKG, 'src/a.ts')
+                test = f'{self.PKG}/src/{name}'
+                commit(self.root, {test: ''})
+                commit(self.root, {test: None})
+                # 跟 .github/actions/plan-checks/action.yml 產生 changed.txt 的指令一樣。
+                write(self.root, {'changed.txt': git(self.root, 'diff', '--no-renames', '--name-only', 'HEAD^...HEAD') + '\n'})
+                self.assert_red(self.light(), self.PKG)
+
+    def test_changed_paths_are_read_as_their_real_names(self) -> None:
+        names = ['品牌.ts', 'a b.ts', 'a"b.ts', 'a\\b.ts', 'a\tb.ts', 'a\\303.ts', 'plain.ts']
+        commit(self.root, {})
+        commit(self.root, {name: '' for name in names})
+        write(self.root, {'changed.txt': git(self.root, 'diff', '--no-renames', '--name-only', 'HEAD^...HEAD') + '\n'})
+        self.assertEqual(sorted(plan_ci.read_changed(str(self.root / 'changed.txt'))), sorted(names))
+
+    def test_deleting_the_whole_package_is_not_red(self) -> None:
+        write(self.root, {f'{self.PKG}/node_modules/left.js': ''})
+        self.assert_green(self.run_light(f'{self.PKG}/package.json', f'{self.PKG}/src/a.test.ts'))
+
+    def test_dependencies_build_output_and_browser_guards_do_not_count(self) -> None:
+        for directory, test in (
+            (self.PKG, 'node_modules/x/a.test.ts'),
+            (self.PKG, 'src/node_modules/x/a.test.ts'),
+            (self.PKG, 'src/dist/a.test.ts'),
+            (self.PKG, 'src/dist-mock/a.test.ts'),
+            (self.PKG, 'src/build/a.test.ts'),
+            (self.PKG, 'src/coverage/a.test.ts'),
+            (self.PKG, 'lib/a.test.ts'),
+            (self.PKG, 'dist/a.test.ts'),
+            (self.PKG, 'build/a.test.ts'),
+            (self.PKG, 'coverage/a.test.ts'),
+            ('web', 'dist-mock/a.test.ts'),
+            ('web', 'guard/a.test.ts'),
+        ):
+            with self.subTest(test):
+                self.package(directory, 'src/a.ts', test)
+                self.assert_red(self.run_light(f'{directory}/src/a.ts'), directory)
+                shutil.rmtree(self.root / directory / test.split('/')[0])
+
+    def test_only_test_file_names_count(self) -> None:
+        self.package(self.PKG, 'src/a.ts', 'src/test.ts', 'src/a.test.js', 'src/a.test.ts.snap', 'src/a.test.helper.ts')
+        self.assert_red(self.run_light(f'{self.PKG}/src/a.ts'), self.PKG)
+
+    def test_untouched_packages_vendor_and_documents_are_not_checked(self) -> None:
+        self.package(self.PKG, 'src/a.ts')
+        self.package('harness/vendor/cordis', 'src/a.ts')
+        self.package('harness/packages/nexus-b', 'src/b.test.ts')
+        self.assert_green(self.run_light('harness/packages/nexus-b/src/b.test.ts', 'harness/vendor/cordis/src/a.ts', 'docs/a.md'))
+
+    def test_every_untested_package_is_listed(self) -> None:
+        self.package('web', 'src/a.ts')
+        self.package(self.PKG, 'src/a.ts')
+        self.assert_red(self.run_light('web/src/a.ts', f'{self.PKG}/src/a.ts'), self.PKG, 'web')
 
 
 class RelatedTestFilterTest(unittest.TestCase):

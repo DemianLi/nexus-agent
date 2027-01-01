@@ -30,6 +30,7 @@ import {
   checkModelRow,
   checkpointThread,
   isFunctionPluginModule,
+  isKernelRow,
   isModelRow,
   snapshotOfVerdicts,
   treeId,
@@ -39,6 +40,7 @@ import type {
   FunctionPluginHost,
   HostRegistries,
   RowVerdict,
+  KernelCutEvent,
   SelfDisableEvent,
   TreeInput,
   TreeRowInput,
@@ -74,6 +76,13 @@ export interface KernelSink {
 export type KernelRowOutcome =
   | { readonly kind: 'active' }
   | { readonly kind: 'dropped'; readonly stage: 'requires' | 'apply'; readonly message: string };
+
+/** `tree` 回覆的 `cuts` 的一項；欄位的意思見 {@link KernelCutEvent}。 */
+export interface KernelCut {
+  readonly row: string;
+  readonly service: string;
+  readonly cycle: readonly string[];
+}
 
 export interface LeafTreeOptions {
   readonly channel?: ApprovalChannel;
@@ -122,6 +131,8 @@ export class LeafTree implements FunctionPluginHost {
   readonly #subscriptions = new RowSubscriptions();
   #chain: Promise<unknown> = Promise.resolve();
   onSelfDisable?: (event: SelfDisableEvent) => void;
+  onKernelCut?: (event: KernelCutEvent) => void;
+  readonly #toldCuts = new Set<string>();
   onKernelMemorySource?: (path: string) => void;
 
   constructor(options: LeafTreeOptions = {}) {
@@ -149,6 +160,17 @@ export class LeafTree implements FunctionPluginHost {
    */
   bindKernelSink(sink: KernelSink): void {
     this.#kernelSink = sink;
+  }
+
+  /** 組合行程每次成功的回覆都帶整份沒接上的選配依賴，這裡只往外講沒講過的。 */
+  noteKernelCuts(cuts: readonly KernelCut[]): void {
+    for (const { row, service, cycle } of cuts) {
+      const key = JSON.stringify([service, cycle]);
+      if (this.#toldCuts.has(key)) continue;
+      this.#toldCuts.add(key);
+      const module = this.#modules.get(treeId(row)) ?? row;
+      this.onKernelCut?.({ id: row, module, service, cycle });
+    }
   }
 
   /**
@@ -473,9 +495,8 @@ export class LeafTree implements FunctionPluginHost {
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
     this.#subscriptions.sync(input);
     this.#durable = input.durable === true;
-    const toKernel = (row: TreeRowInput): boolean => row.contract === 'v2' && !isModelRow(row);
     await this.#commitKernel(
-      input.rows.filter(toKernel),
+      input.rows.filter(isKernelRow),
       this.#durable ? KERNEL_DURABLE_HOST_SERVICES : [],
     );
     this.#modelRowServices.clear();
@@ -507,7 +528,7 @@ export class LeafTree implements FunctionPluginHost {
       },
       adopted: this.#kernelServices,
       ...(this.awaitingKernel && {
-        rowsAwaitingKernel: new Set(input.rows.filter(toKernel).map((row) => row.id)),
+        rowsAwaitingKernel: new Set(input.rows.filter(isKernelRow).map((row) => row.id)),
       }),
     });
   }
@@ -542,9 +563,11 @@ export class LeafTree implements FunctionPluginHost {
       stage: 'apply' as const,
       message: `組合行程沒有交回 ${row.id} 的結果`,
     };
-    const fatal = restrictsTools(row.manifest) && { fatal: true as const };
-    if (outcome.kind === 'dropped') return { ...outcome, ...fatal };
-    return { ...this.#active(treeId(row.id)), ...fatal };
+    if (outcome.kind === 'dropped') return outcome;
+    return {
+      ...this.#active(treeId(row.id)),
+      ...(restrictsTools(row.manifest) && { fatal: true as const }),
+    };
   }
 
   /**
@@ -619,7 +642,7 @@ export class LeafTree implements FunctionPluginHost {
     const providers = new Map<string, { readonly rowId: string; readonly plugin: string }>();
     for (const row of rows) {
       if (row.disabled) continue;
-      const checked = checkKernelRow(row);
+      const checked = checkKernelRow(row, this.#durable);
       if ('rejected' in checked) {
         this.#kernelRejected.set(row.id, checked.rejected);
         continue;

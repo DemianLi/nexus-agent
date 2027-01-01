@@ -1,0 +1,10 @@
+# 壞樣本：要求與條文用了同一個編號，schema 必須紅。
+[[requirement]]
+id = "X-1"
+desc = "要求"
+enforced_by = "審查"
+
+[[clause]]
+id = "X-1"
+desc = "條文"
+withdrawn = "理由"

@@ -13,15 +13,16 @@
 //!
 //! 樹上同一層的列用名字加「第幾個同名的」對上：
 //!
-//! - 設定與插件都沒變的列不動。例外有兩種：失敗或自我停用的，提交再要這一列，就建候選頂替它；直接或間接綁著這次換掉的提供者的
-//!   （選配依賴也算），切換後本來就要重掛，所以同一次就建候選，用新的提供者試掛。
+//! - 設定與插件都沒變的列不動。例外有三種：失敗或自我停用的，提交再要這一列，就建候選頂替它；直接或間接綁著這次換掉的提供者的
+//!   （選配依賴也算），切換後本來就要重掛，所以同一次就建候選，用新的提供者試掛；要切的選配依賴（[`super::cuts`]）跟著這棵樹變了的，
+//!   同樣建候選，等不到必要依賴就停在等待、不擋切換。
 //!   切換後會停在等待的列不建候選、原地不動：必要依賴被拿掉（沒有列頂替），或替代宣告的版本不在它要的範圍；
 //!   它提供的服務對下游也算拿掉，一層一層推到不再變。
 //! - 變了的列建一個候選 fiber，跟舊 fiber 並存，各自照平常的規則 apply。候選提供的服務先暫存：讀得到，但名字表仍指著舊提供者，
 //!   同一次提交的其他候選看得到它。舊 fiber 在候選健康之前一個狀態都不動。
 //!   正在換掉的舊提供者，在有同一個主體的候選宣告提供同一個名字（[`Spec::provides`]）時，綁得到它的其他候選等替代 ACTIVE 才解析這個名字。
 //!   選配依賴也等：這次有別的候選會提供它（頂替舊的或新加的），就等它起來才 apply。沒有別的事會再發生、它還是沒來
-//!   （停在等待、起來了卻沒提供、互相在等），才不帶它 apply，切換之前不再改。
+//!   （停在等待、起來了卻沒提供），才不帶它 apply，切換之前不再改。繞成一圈而切掉的選配依賴（[`super::cuts`]）一開始就不等。
 //!   這次要收掉的提供者，候選一律不綁；沒有在提交裡的 fiber 照舊綁到切換。
 //! - 新的列建候選；樹上沒有了、或被停用的列，要到切換才收。
 //! - group 持有的列逐層比，改到哪一列就只動那一列。
@@ -45,11 +46,12 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::binding::{may_bind, Subject};
+use super::cuts::{cut_cycles, CutEdge};
 use super::fiber::{Entry, Fiber, Placement};
 use super::service::Impl;
 use super::{
-    ConfigError, FiberId, FiberReport, Health, Kernel, KernelError, KernelEvent, Plugin, Reject,
-    Rejected, Row, Spec, State, StuckReason, Version,
+    ConfigError, FiberId, FiberReport, Health, Kernel, KernelError, KernelEvent, Plugin, Range,
+    Reject, Rejected, Row, Spec, State, StuckReason, Version,
 };
 use crate::json::Value;
 
@@ -120,7 +122,7 @@ struct Kept {
 struct Plan {
     adds: Vec<(FiberId, u32, Fresh)>,
     replaces: Vec<(FiberId, u32, Fresh)>,
-    /// `replaces` 裡因為提供者換掉才跟著重建的。
+    /// `replaces` 裡宣告與設定沒變的：提供者換掉才跟著重建的，與要切的選配依賴變了的。
     rebuilt: HashSet<FiberId>,
     /// 切換後會停在等待的列。
     waiting: HashSet<FiberId>,
@@ -169,6 +171,7 @@ pub(crate) struct Commit {
     kept_rows: Vec<(FiberId, u32)>,
     groups: Vec<(FiberId, Vec<Row>)>,
     levels: Vec<(FiberId, Vec<Row>)>,
+    cuts: Vec<CutEdge>,
     pub staged: HashMap<(&'static str, Subject), u64>,
 }
 
@@ -223,7 +226,8 @@ impl Kernel {
         let root = self.root;
         self.can_register(root).map_err(|_| CommitError::Closed)?;
         let mut plan = Plan::default();
-        self.plan_level(root, &tree.rows, "", &mut plan)?;
+        let (rows, cuts) = cut_cycles(&tree.rows, &Subject::root());
+        self.plan_level(root, &rows, "", &mut plan)?;
         for old in &plan.removes {
             if let Some(name) = self.required_under(*old) {
                 return Err(CommitError::MissingRequired {
@@ -266,6 +270,7 @@ impl Kernel {
             kept_rows: plan.kept_rows.iter().map(|k| (k.id, k.row)).collect(),
             groups: plan.groups,
             levels: plan.levels,
+            cuts,
             staged: HashMap::new(),
         });
         Ok(CommitId(id))
@@ -323,6 +328,9 @@ impl Kernel {
                         }
                         Some(old) => {
                             used.insert(old);
+                            if self.only_cuts_changed(old, &spec, config) {
+                                plan.rebuilt.insert(old);
+                            }
                             plan.replaces.push((old, index, fresh));
                         }
                         None => plan.adds.push((parent, index, fresh)),
@@ -445,18 +453,23 @@ impl Kernel {
     fn loses_required(&self, id: FiberId, gone: &HashSet<u64>, incoming: &[Incoming]) -> bool {
         self.fiber(id).is_some_and(|f| {
             f.committed.iter().any(|(name, uid)| {
-                !f.optional(name) && (gone.contains(uid) || self.outranged(f, name, *uid, incoming))
+                let range = f.inject.iter().find(|(n, _)| n == name);
+                let range = range.and_then(|(_, range)| range.as_ref());
+                !f.optional(name)
+                    && (gone.contains(uid) || self.outranged(range, name, *uid, incoming))
             })
         })
     }
 
-    fn outranged(&self, f: &Fiber, name: &str, uid: u64, incoming: &[Incoming]) -> bool {
-        let range = f
-            .inject
-            .iter()
-            .find(|(n, _)| n == name)
-            .and_then(|(_, range)| range.as_ref());
-        let (Some((range, _)), Some(old)) = (range, self.store.get(uid)) else {
+    /// `uid` 的替代宣告的版本都不在 `range` 裡；沒有替代回 `false`。
+    fn outranged(
+        &self,
+        range: Option<&Range>,
+        name: &str,
+        uid: u64,
+        incoming: &[Incoming],
+    ) -> bool {
+        let (Some(range), Some(old)) = (range, self.store.get(uid)) else {
             return false;
         };
         let mut next = incoming
@@ -466,19 +479,21 @@ impl Kernel {
         next.peek().is_some() && !next.any(|version| range.satisfies(version))
     }
 
-    /// 這次新掛的列起不來、只會等：有一項必要依賴，留下來的與這次新掛的都沒有人提供。
+    /// 這次新掛的列起不來、只會等：有一項必要依賴，留下來的（換掉的看替代的版本）沒有人提供，這次新掛的沒有人宣告它要的版本。
     fn starts_waiting(&self, row: &Incoming, gone: &HashSet<u64>, incoming: &[Incoming]) -> bool {
         row.spec.inject.iter().filter(|i| !i.optional).any(|i| {
             let stays = self.store.published(&i.name).into_iter().any(|uid| {
                 !gone.contains(&uid)
+                    && !self.outranged(i.range.as_ref(), &i.name, uid, incoming)
                     && self
                         .store
                         .get(uid)
                         .is_some_and(|imp| may_bind(&row.subject, &imp.subject, imp.share.as_ref()))
             });
-            let comes = incoming
-                .iter()
-                .any(|next| next.offers(&i.name, &row.subject).is_some());
+            let comes = incoming.iter().any(|next| {
+                let takes = |v| i.range.as_ref().is_none_or(|range| range.satisfies(v));
+                next.offers(&i.name, &row.subject).is_some_and(takes)
+            });
             !stays && !comes
         })
     }
@@ -637,6 +652,18 @@ impl Kernel {
         })
     }
 
+    /// 只有要切的選配依賴變了，宣告與設定沒變。
+    fn only_cuts_changed(&self, id: FiberId, spec: &Spec, config: &Value) -> bool {
+        let current = self.fiber(id).and_then(|f| f.spec.as_ref());
+        current.is_some_and(|current| {
+            let mut same = spec.clone();
+            for (new, old) in same.inject.to_mut().iter_mut().zip(current.inject.iter()) {
+                new.cut = old.cut;
+            }
+            self.unchanged(id, &same, config)
+        })
+    }
+
     fn required_under(&self, root: FiberId) -> Option<String> {
         self.subtree(root)
             .into_iter()
@@ -778,7 +805,7 @@ impl Kernel {
     }
 
     /// 只因為這次拿掉了提供者而在等依賴的候選，連同各自缺的服務。從拿掉的服務往外推：缺的服務由已經放行的候選宣告提供的，
-    /// 也放行；互相在等的候選推不到，不放行。必掛的列不放行。跟著提供者重建的列設定沒變，等什麼都放行（必掛的也是）：
+    /// 也放行；必要依賴互相在等的候選推不到，不放行。必掛的列不放行。跟著提供者重建的列設定沒變，等什麼都放行（必掛的也是）：
     /// 不重建的話它也是停在等待。要在提交不忙了之後才算。
     fn orphaned(&self, members: &[FiberId]) -> Vec<(FiberId, Vec<String>)> {
         let mut waiting: Vec<(FiberId, Vec<String>)> = Vec::new();
@@ -877,7 +904,7 @@ impl Kernel {
             .iter()
             .filter(|(name, _)| name == service)
             .filter_map(|(_, range)| range.as_ref())
-            .all(|(range, _)| version.is_some_and(|v| range.satisfies(v)))
+            .all(|range| version.is_some_and(|v| range.satisfies(v)))
     }
 
     /// `consumer` 這次提交裡不再等 `service` 了。
@@ -889,7 +916,7 @@ impl Kernel {
         })
     }
 
-    /// 沒有別的事會再發生、還有候選在等選配依賴時，放行一個，讓它不帶那個依賴 apply。一次只放一個：
+    /// 沒有別的事會再發生、還有候選在等選配依賴時：宣告了會提供的沒有來，放行一個，讓它不帶那個依賴 apply。一次只放一個：
     /// 先放沿著「在等誰」走得到的等待者最少的那一個，它等的不會再因為別人被放行而起來；
     /// 其他等它的，就等得到它最後的樣子。
     fn give_up_waiting(&mut self, members: &[FiberId]) -> bool {
@@ -1080,6 +1107,10 @@ impl Kernel {
         }
         for (parent, rows) in &commit.levels {
             self.refresh_rejected(*parent, rows);
+        }
+        if commit.cuts != self.cuts {
+            self.log_cuts(&commit.cuts);
+            self.cuts = commit.cuts;
         }
         for name in names {
             self.notify_name(name);

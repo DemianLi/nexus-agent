@@ -7,14 +7,15 @@
 
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { threadTitlePlugin } from './settings/thread-title.js';
-import { seedHomePatch, writeJournalText } from './plugin-journal.fixture.js';
+import { appendRaw, seedHomePatch, writeJournalText } from './plugin-journal.fixture.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
-import { loadDefaultPlugins } from './plugin-config.js';
+import { LeafTree } from './leaf-tree.js';
+import { loadDefaultPlugins, mcpDigestsOnDisk } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
 import { createLiveVersionTable, liveBindingsOf } from './plugin-live-versions.js';
 import { buildPluginSnapshot } from './plugin-snapshot.js';
@@ -468,5 +469,258 @@ describe('ThreadPluginReader.bindThread', () => {
     expect(added.filter((line) => line.startsWith('[清單] 有未稽核的覆蓋層'))).toHaveLength(1);
     expect(published).toHaveLength(4);
     expect(published.at(-1)?.rows.every((row) => !('live' in row))).toBe(true);
+  });
+});
+
+describe('組合模式的 MCP 列：前台讀到真的網址，對話行程讀到占位值（#4674）', () => {
+  const sign = (signature: string): string => hmacHashOf(signature, KEY);
+  const NAME = '@nexus/plugin-mcp';
+  const A = 'https://a.test/mcp?token=SECRET-A';
+  const B = 'https://b.test/mcp?token=SECRET-B';
+  const config = (url: string, serverName = 'notes'): Record<string, unknown> => ({
+    serverName,
+    connection: { transport: 'http', url },
+  });
+  const seed = (value: Record<string, unknown>): string =>
+    `- insert:\n    - id: mcp\n      name: '${NAME}'\n      config: ${JSON.stringify(value)}\n`;
+  type Live = PluginSnapshot['rows'][number]['live'];
+
+  /** `mount` 是 MCP 列寫在哪一層；`put` 改它的設定。 */
+  async function composition(mount: 'journal' | '--patch', first = config(A)) {
+    const dir = temps.tempDir('nexus-live-mcp-', { mode: 0o700 });
+    const overlay = join(dir, 'mcp.patch.yml');
+    const writeOverlay = (text: string) => writeFileSync(overlay, text, { mode: 0o600 });
+    writeOverlay(mount === '--patch' ? seed(first) : '[]\n');
+    if (mount === 'journal') seedHomePatch(dir, seed(first));
+    const put = async (after: Record<string, unknown>): Promise<void> => {
+      if (mount === '--patch') writeOverlay(seed(after));
+      else await appendRaw(dir, { op: 'config-set', id: 'mcp', name: NAME, before: null, after });
+    };
+    const sources = {
+      serve: true,
+      env: { [HARNESS_HOME_ENV]: dir },
+      patches: [OPTIONAL_ROWS_PATCH, overlay],
+      warn: () => {},
+    };
+    const published: PluginSnapshot[] = [];
+    /** 起一個行程的讀取器；每次叫都是新起的。 */
+    const start = async (tree?: LeafTree, beforeLoad?: () => Promise<void>, on = true) => {
+      const load = () => loadDefaultPlugins(sources, tree === undefined ? {} : { tree });
+      return createThreadPluginList({
+        load: async () => {
+          await beforeLoad?.();
+          return load();
+        },
+        startup: await load(),
+        trialDropped: [],
+        audit: { live: false },
+        startupRead: [],
+        log: () => {},
+        now: () => AT,
+        composition: on,
+        mcpDigestsOnDisk: () => mcpDigestsOnDisk(sources),
+        publishSnapshot: (snapshot) => {
+          published.push(snapshot);
+        },
+        liveVersions: { sign },
+      });
+    };
+    const leafTree = (): LeafTree => {
+      const tree = new LeafTree();
+      tree.bindKernelSink({
+        commit: async (rows) =>
+          new Map(rows.map((row) => [row.manifest.name, { kind: 'active' as const }])),
+      });
+      return tree;
+    };
+    /** 這一刻讀到的清單。不走 `read()`：假的內核掛不上必掛的列，會被當成起不來。 */
+    const listNow = async (tree?: LeafTree) => {
+      const loaded = await loadDefaultPlugins(sources, tree === undefined ? {} : { tree });
+      return { loaded, plugins: loaded.plugins, optionalEntries: new Set<never>() };
+    };
+    /** 一個對話行程這一刻組裝一條 thread；回前台問它的那一支。 */
+    const leaf = async (threadId: string) => {
+      const tree = leafTree();
+      const reader = await start(tree);
+      await reader.bindThread(threadId, await listNow(tree), []);
+      return () => Promise.resolve(reader.liveBindings(threadId));
+    };
+    const live = (): Live => published.at(-1)?.rows.find((row) => row.id === 'mcp')?.live;
+    const breakOverlay = () => writeOverlay('{ 壞掉');
+    return { start, leafTree, listNow, leaf, put, live, published, writeOverlay, breakOverlay };
+  }
+  type World = Awaited<ReturnType<typeof composition>>;
+  type Front = Awaited<ReturnType<World['start']>>;
+
+  async function open(world: World, front: Front, threadId: string) {
+    const ask = await world.leaf(threadId);
+    return front.bindElsewhere(threadId, (await ask()) ?? [], ask);
+  }
+  const currentOf = (live: Live): Record<string, boolean> =>
+    Object.fromEntries(
+      (live ?? []).flatMap(({ threads, current }) => threads.map((id) => [id, current])),
+    );
+
+  describe.each(['journal', '--patch'] as const)('寫在 %s', (mount) => {
+    it.each([
+      ['只改網址', config(B)],
+      ['改別的欄位', config(A, 'other')],
+    ])('%s：沒改過是 current；改了舊的不是、新的是；改回來又是同一版', async (_, after) => {
+      const world = await composition(mount);
+      const front = await world.start();
+      await open(world, front, 'old');
+      expect(world.live()).toMatchObject([{ current: true, threads: ['old'] }]);
+      const original = world.live()?.[0]?.version;
+      await world.put(after);
+      await open(world, front, 'new');
+      expect(world.live()).toMatchObject([
+        { current: false, threads: ['old'], version: original },
+        { current: true, threads: ['new'] },
+      ]);
+      // 換一個鍵順序寫回去，仍是同一份。
+      const { connection, serverName } = config(A);
+      await world.put({ connection, serverName });
+      await open(world, front, 'back');
+      expect(world.live()).toMatchObject([
+        { current: true, threads: ['back', 'old'], version: original },
+        { current: false, threads: ['new'] },
+      ]);
+    });
+
+    it('改了之後前台才重起：舊 thread 不是 current；設定改回來又認得', async () => {
+      const world = await composition(mount);
+      const ask = await world.leaf('old');
+      await world.put(config(B));
+      const front = await world.start();
+      await front.bindElsewhere('old', (await ask()) ?? [], ask);
+      await open(world, front, 'new');
+      expect(currentOf(world.live())).toEqual({ old: false, new: true });
+      await world.put(config(A));
+      await open(world, front, 'back');
+      expect(currentOf(world.live())).toEqual({ old: true, new: false, back: true });
+      expect(world.live()).toHaveLength(2);
+    });
+
+    it('沒改過而前台重起：舊 thread 仍是 current', async () => {
+      const world = await composition(mount);
+      const ask = await world.leaf('old');
+      const front = await world.start();
+      await front.bindElsewhere('old', (await ask()) ?? [], ask);
+      expect(currentOf(world.live())).toEqual({ old: true });
+    });
+  });
+
+  it('兩列互換設定、前台重起：舊 thread 兩列都不是 current', async () => {
+    const world = await composition('--patch');
+    const two = (first: string, second: string): string =>
+      seed(config(first)).replace('id: mcp', 'id: m1') +
+      seed(config(second)).replace('id: mcp', 'id: m2');
+    world.writeOverlay(two(A, B));
+    const ask = await world.leaf('old');
+    world.writeOverlay(two(B, A));
+    const front = await world.start();
+    await front.bindElsewhere('old', (await ask()) ?? [], ask);
+    for (const id of ['m1', 'm2']) {
+      expect(world.published.at(-1)?.rows.find((row) => row.id === id)?.live).toMatchObject([
+        { current: false, threads: ['old'] },
+      ]);
+    }
+  });
+
+  it('前台問完、還沒讀磁碟時設定改了：不把舊 thread 認成新的那一份', async () => {
+    const world = await composition('--patch');
+    const ask = await world.leaf('old');
+    let changed = false;
+    const front = await world.start(undefined, async () => {
+      if (!changed) await world.put(config(B));
+      changed = true;
+    });
+    await front.bindElsewhere('old', (await ask()) ?? [], ask);
+    expect(currentOf(world.live())).toEqual({ old: false });
+  });
+
+  it('認不出來的 thread 放掉之後不再問，也不會又冒出來', async () => {
+    const world = await composition('--patch');
+    const ask = await world.leaf('old');
+    await world.put(config(B));
+    const front = await world.start();
+    let asked = 0;
+    let onAsk = (): void => {};
+    const release = await front.bindElsewhere('old', (await ask()) ?? [], () => {
+      asked += 1;
+      onAsk();
+      return ask();
+    });
+    // 正在問的時候放掉。
+    let released: Promise<void> | undefined;
+    onAsk = () => void (released ??= release());
+    await open(world, front, 'new');
+    await released;
+    expect(currentOf(world.live())).toEqual({ new: true });
+    const before = asked;
+    await open(world, front, 'later');
+    expect(asked).toBe(before);
+    expect(currentOf(world.live())).toEqual({ new: true, later: true });
+  });
+
+  it('問不到、或磁碟讀不起來：不是 current，也不拋', async () => {
+    const world = await composition('--patch');
+    const ask = await world.leaf('old');
+    const front = await world.start();
+    await front.bindElsewhere('old', (await ask()) ?? [], () => Promise.resolve(undefined));
+    expect(currentOf(world.live())).toEqual({ old: false });
+    world.breakOverlay();
+    const answer = await ask();
+    expect(answer?.find(({ id }) => id === 'mcp')?.onDisk).toBe(false);
+    await front.bindElsewhere('old', answer ?? [], ask);
+    expect(currentOf(world.live())).toEqual({ old: false });
+  });
+
+  it('同一個行程自己組裝（macOS）：一樣判得出來', async () => {
+    const world = await composition('--patch');
+    const tree = world.leafTree();
+    const serve = await world.start(tree);
+    await serve.bindThread('old', await world.listNow(tree), []);
+    expect(currentOf(world.live())).toEqual({ old: true });
+    await world.put(config(B));
+    const release = await serve.bindThread('new', await world.listNow(tree), []);
+    expect(currentOf(world.live())).toEqual({ old: false, new: true });
+    release();
+    expect(serve.liveBindings('new')).toBeUndefined();
+  });
+
+  it('對話行程的回答與快照都沒有網址，也沒有它的摘要', async () => {
+    const world = await composition('--patch');
+    const front = await world.start();
+    const ask = await world.leaf('t1');
+    const answer = await ask();
+    await front.bindElsewhere('t1', answer ?? [], ask);
+    expect(answer?.find(({ id }) => id === 'mcp')).toEqual({
+      id: 'mcp',
+      signature: declarationSignature('mcp', NAME, config('https://url-held-by-the-host.invalid/')),
+      onDisk: true,
+    });
+    const other = await composition('--patch', config(B));
+    const otherAnswer = await (await other.leaf('t1'))();
+    // 網址不同，回答完全相同：裡面沒有任何隨網址變的東西。
+    expect(otherAnswer).toEqual(answer);
+    // 同一份設定換一個前台代號就不同：`version` 不是從設定算得出來的。
+    const again = await world.start();
+    const first = world.live()?.[0]?.version;
+    await again.bindElsewhere('t1', answer ?? [], ask);
+    expect(world.live()?.[0]?.version).not.toBe(first);
+    const written = JSON.stringify([answer, world.published]);
+    for (const piece of ['a.test', 'SECRET', 'digest']) expect(written).not.toContain(piece);
+  });
+
+  it('不在組合模式：MCP 列的簽章就是宣告本身，照樣判得出 current', async () => {
+    const world = await composition('--patch');
+    const reader = await world.start(undefined, undefined, false);
+    await reader.bindThread('t1', await world.listNow(), []);
+    expect(currentOf(world.live())).toEqual({ t1: true });
+    expect(reader.liveBindings('t1')?.find(({ id }) => id === 'mcp')).toEqual({
+      id: 'mcp',
+      signature: declarationSignature('mcp', NAME, config(A)),
+    });
   });
 });

@@ -154,7 +154,7 @@ impl Rig {
             .and_then(|text| text.lines().find(|line| line.starts_with("VmHWM:")))
             .unwrap_or("VmHWM: 讀不到");
         let line = format!("nexus-composition {when}：{peak}\n");
-        // SAFETY：寫 line 的內容到 fd 2。
+        // SAFETY: 指標與長度出自同一個 `line`，`write` 只讀它。
         unsafe { libc::write(2, line.as_ptr().cast(), line.len()) };
     }
 }
@@ -539,7 +539,7 @@ fn stdin_eof_exits_0_and_removes_both_sockets() {
 #[test]
 fn sigterm_exits_0() {
     let (mut rig, _leaf) = Rig::ready("sigterm");
-    // SAFETY：對自己起的子行程送訊號。
+    // SAFETY: `kill` 只收整數。`rig.child` 是這條測試自己起的，還沒收屍，pid 不會被重用。
     unsafe { libc::kill(rig.child.id() as libc::pid_t, libc::SIGTERM) };
     assert_eq!(rig.exit(), Some(0));
 }
@@ -585,7 +585,7 @@ fn a_reader_that_stops_holds_the_writer_back() {
             Ok(n) => written += n,
             Err(err) if err.kind() == ErrorKind::WouldBlock => {
                 let mut pfd = pollfd(std::os::fd::AsRawFd::as_raw_fd(&front), libc::POLLOUT);
-                // SAFETY：一個 pollfd。
+                // SAFETY: `pfd` 是這個 frame 上的一個 `pollfd`，個數是 1。
                 if unsafe { libc::poll(&mut pfd, 1, 2_000) } == 0 {
                     break;
                 }
@@ -633,11 +633,11 @@ impl Stopped {
     #[allow(clippy::disallowed_methods)]
     fn stop(rig: &Rig) -> Stopped {
         let pid = rig.child.id() as libc::pid_t;
-        // SAFETY：對自己起的子行程送訊號。
+        // SAFETY: `kill` 只收整數。`pid` 是 `rig` 起的子行程，還沒收屍，不會被重用。
         assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0);
         let stopped = Stopped(pid);
         let mut status = 0;
-        // SAFETY：等自己的子行程；`WUNTRACED` 讓它停住時也回來，停住的不會被收掉。
+        // SAFETY: `status` 是這個 frame 上可寫的 `c_int`。`pid` 是自己的子行程；`WUNTRACED` 讓它停住時也回來，停住的不會被收掉。
         let waited = unsafe { libc::waitpid(pid, &mut status, libc::WUNTRACED) };
         assert_eq!(waited, pid);
         assert!(libc::WIFSTOPPED(status), "組合行程沒有停住：{status:#x}");
@@ -647,7 +647,7 @@ impl Stopped {
 
 impl Drop for Stopped {
     fn drop(&mut self) {
-        // SAFETY：對自己起的子行程送訊號。
+        // SAFETY: `kill` 只收整數。這個 pid 是 `rig` 起的子行程；測試只在 `Stopped` 還在時讓它停著，由 `Rig` 收屍。
         unsafe { libc::kill(self.0, libc::SIGCONT) };
     }
 }
@@ -666,7 +666,7 @@ fn a_response_from_a_leaf_that_never_read_the_request_arrives_whole() {
     // 葉子這一端可讀就表示請求已經轉到。故意不讀：帶著沒讀的資料關，Linux 讓對端收到 `ECONNRESET`（`POLLERR`），
     // 不只是 `POLLHUP`。
     let mut pfd = pollfd(std::os::fd::AsRawFd::as_raw_fd(&behind), libc::POLLIN);
-    // SAFETY：一個 pollfd。
+    // SAFETY: `pfd` 是這個 frame 上的一個 `pollfd`，個數是 1。
     let ready = unsafe { libc::poll(&mut pfd, 1, GUARD.as_millis() as libc::c_int) };
     assert_eq!(ready, 1, "請求一直沒轉到葉子");
 

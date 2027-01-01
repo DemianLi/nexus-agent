@@ -20,7 +20,7 @@ use super::{
 };
 use crate::json::Value;
 
-pub(crate) type InjectDecl = (String, Option<(Range, String)>);
+pub(crate) type InjectDecl = (String, Option<Range>);
 
 pub(crate) enum Entry {
     Child(FiberId),
@@ -155,9 +155,14 @@ impl Fiber {
     }
 
     pub fn optional(&self, name: &str) -> bool {
+        self.spec.as_ref().is_some_and(|spec| spec.optional(name))
+    }
+
+    /// 這一項選配依賴接上會繞成一圈，不接（[`super::cuts`]）。
+    pub fn cut(&self, name: &str) -> bool {
         self.spec
             .as_ref()
-            .is_some_and(|spec| spec.inject.iter().any(|i| i.optional && i.name == name))
+            .is_some_and(|spec| spec.inject.iter().any(|i| i.cut && i.name == name))
     }
 
     pub fn provisions(&self) -> impl Iterator<Item = u64> + '_ {
@@ -295,7 +300,8 @@ impl Kernel {
         };
         f.inject
             .iter()
-            .filter(|(name, _)| f.optional(name) && self.awaits_candidate(id, name))
+            .filter(|(name, _)| f.optional(name) && !f.cut(name))
+            .filter(|(name, _)| self.awaits_candidate(id, name))
             .filter(|decl| matches!(self.resolve(id, decl), Resolve::Missing))
             .map(|(name, _)| name.clone())
             .collect()
@@ -379,7 +385,7 @@ impl Kernel {
         if imp.owner == id || !self.serving(imp.owner) {
             return Resolve::Missing;
         }
-        if let Some((range, _)) = range {
+        if let Some(range) = range {
             if !imp.version.is_some_and(|v| range.satisfies(v)) {
                 return Resolve::Mismatch(uid);
             }
@@ -440,8 +446,9 @@ impl Kernel {
         let decls = f.inject.clone();
         let mut missing = false;
         for decl in &decls {
-            let required = !self.fiber(id)?.optional(&decl.0);
-            if !required && self.given_up(id, &decl.0) {
+            let f = self.fiber(id)?;
+            let required = !f.optional(&decl.0);
+            if f.cut(&decl.0) || (!required && self.given_up(id, &decl.0)) {
                 continue;
             }
             match self.resolve(id, decl) {
@@ -522,7 +529,7 @@ impl Kernel {
         let name = f.name.clone();
         let range = range
             .as_ref()
-            .map_or_else(String::new, |(_, text)| text.to_string());
+            .map_or_else(String::new, |range| range.text.to_string());
         self.push_event(KernelEvent::ContractMismatch {
             fiber: id,
             name,

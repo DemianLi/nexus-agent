@@ -31,9 +31,11 @@ use tokio::time::Instant;
 
 use super::config::Server;
 use super::connection::{
-    call_meta, describe, too_large, Generation, Http, MAX_RESPONSE_BYTES, TOO_LARGE,
+    call_meta, describe, too_large, Generation, Http, MAX_RESPONSE_BYTES, TOO_LARGE, UNPARSABLE,
 };
-use super::pool::{InUse, Live, Log, Pool, Shared, Status, FIRST_CONNECT_WAIT, POOL_CLOSE_TIMEOUT};
+use super::pool::{
+    InUse, Live, Log, Pool, Retry, Shared, Status, FIRST_CONNECT_WAIT, POOL_CLOSE_TIMEOUT,
+};
 use super::stdio::REAP_BUDGET;
 use super::supervisor::GENERATION_CLOSE_TIMEOUT;
 use super::wait::{Budget, Spent, Wait};
@@ -80,7 +82,7 @@ pub enum Command {
     },
     /// 取消一次還在跑的請求：它照樣交一則 `Done`（`Err("cancelled")`）；已經結束的不理。
     Cancel { id: u64 },
-    /// 對池裡叫 `server` 這個名字的每一份做 `action`，交一則 `Done`：成功是 `[{"label","status","attempt","maxAttempts"}]` 的 JSON 文字。
+    /// 對池裡叫 `server` 這個名字的每一份做 `action`，交一則 `Done`：成功是 `[{"label","status","attempt","maxAttempts","retry"?,"failure"?}]` 的 JSON 文字，照建立順序；原因只有代碼、HTTP 狀態碼與時間，沒有錯誤原文。
     /// `mcp/client` 的 `control` 送它，宿主只放行前台（`crate::host::calls::FRONT_ONLY`）。
     Control {
         id: u64,
@@ -581,12 +583,27 @@ fn control(pool: &Pool<Http>, server: &str, action: Action) -> Result<String, St
                 Status::Unclosed => ("unclosed", None),
                 Status::Disabled => ("disabled", None),
             };
-            serde_json::json!({
+            let mut entry = serde_json::json!({
                 "label": shared.label,
                 "status": status,
                 "attempt": attempt,
                 "maxAttempts": shared.server.reconnect.max_attempts,
-            })
+            });
+            if let Some(retry) = shared.retry() {
+                entry["retry"] = Value::from(match retry {
+                    Retry::Stopped => "stopped",
+                    Retry::Scheduled => "scheduled",
+                    Retry::OnDemand => "on-demand",
+                });
+            }
+            if let Some(failure) = shared.failure() {
+                entry["failure"] =
+                    serde_json::json!({ "code": failure.reason.code(), "at": failure.at });
+                if let Some(status) = failure.reason.http_status() {
+                    entry["failure"]["httpStatus"] = Value::from(status);
+                }
+            }
+            entry
         })
         .collect();
     serde_json::to_string(&report).map_err(|e| e.to_string())
@@ -762,9 +779,6 @@ fn http_verdict(err: &StreamableHttpError<reqwest::Error>) -> Verdict {
         _ => Verdict::Interrupted,
     }
 }
-
-/// rmcp 3.9.0 解不開 2xx 的 JSON 主體時，[`StreamableHttpError::UnexpectedServerResponse`] 的開頭。
-const UNPARSABLE: &str = "could not parse JSON response";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Verdict {

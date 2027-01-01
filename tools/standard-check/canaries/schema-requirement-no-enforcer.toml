@@ -1,0 +1,5 @@
+# 壞樣本：要求沒有寫由誰執行，schema 必須紅。
+[[requirement]]
+id = "REQ-1"
+desc = "沒人執行"
+enforced_by = " "
