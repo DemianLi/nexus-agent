@@ -1,0 +1,1347 @@
+//! 結果不明的 MCP 呼叫：從會話日誌算出送出去了、卻不知道做完沒有的那幾筆，只寫進 stderr，不擋任何呼叫。
+//!
+//! 一筆是同一份日誌裡同一個 `callId` 從第一行 `tool/call` 到它的結果，編號是日誌 id 加那一行的 `seq`；`callId` 會被供應商重用，不當編號。
+//! 收到新的一批與重讀磁碟都走 [`Ledger::apply`]。判過就定案。
+//!
+//! - **沒有結果的什麼時候判**：這份日誌遇到 `session/end-seed` 或不是 `resume` 的 `turn/start`；子代理的日誌另外看自己的
+//!   `turn/end`、`turn/failed`；前景子代理等主對話裡派它的那次呼叫收掉；沒有打開的子代理日誌在載入時讀到檔尾就判。
+//! - **前景子代理的核准記在主對話那一份**，兩份日誌之間沒有先後可比，所以要看核准的都留到那一步派出的全收掉才判，逐行餵和整份重讀才會一樣。
+//! - 錯誤碼怎麼算寫在 `session-log-outcome-codes.json`，漏列的碼 TS 那一側的測試會紅。
+//! - 主對話的同一步裡 MCP 工具一次只跑一支（`tool-barrier.ts`），只有同時派出的前景子代理之間會有兩筆搶同一顆核准；分不清就算不明。
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+use std::sync::OnceLock;
+
+use serde_json::Value;
+
+use crate::session_log::{read_log, trace_event, CallResult, Decision, Layout, Text, TraceEvent};
+
+const CODES: &str = include_str!("../../../session-log-outcome-codes.json");
+/// 載入時最多列幾筆，列最後面的。
+const LISTED: usize = 20;
+/// 印出來的每個字串最多幾個字元。
+const SHOWN: usize = 160;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Class {
+    Unknown,
+    NoResult,
+    NotSent,
+    Done,
+}
+
+fn classify(result: &CallResult) -> Class {
+    static CLASSES: OnceLock<HashMap<String, Class>> = OnceLock::new();
+    let classes = CLASSES.get_or_init(|| {
+        let table: BTreeMap<String, Vec<String>> =
+            serde_json::from_str(CODES).expect("session-log-outcome-codes.json 的形狀");
+        let class = |name: &str| match name {
+            "noResult" => Class::NoResult,
+            "notSent" => Class::NotSent,
+            "done" => Class::Done,
+            _ => Class::Unknown,
+        };
+        table
+            .into_iter()
+            .flat_map(|(name, codes)| codes.into_iter().map(move |code| (code, class(&name))))
+            .collect()
+    });
+    match result {
+        CallResult::Ok => Class::Done,
+        CallResult::Error(None) => Class::NotSent,
+        CallResult::Error(Some(code)) => std::str::from_utf8(code)
+            .ok()
+            .and_then(|code| classes.get(code))
+            .copied()
+            .unwrap_or(Class::Unknown),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unknown {
+    pub log: String,
+    pub seq: u64,
+    pub call: Text,
+    pub tool: Text,
+    /// 結果的錯誤碼，沒帶碼是 `Some(None)`；沒有結果是 `None`。
+    pub code: Option<Option<Text>>,
+}
+
+impl std::fmt::Display for Unknown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "日誌 {} seq {} callId {} 工具 {}，",
+            shown(self.log.as_bytes()),
+            self.seq,
+            shown(&self.call),
+            shown(&self.tool)
+        )?;
+        match &self.code {
+            None => write!(f, "沒有結果"),
+            Some(None) => write!(f, "錯誤沒帶碼"),
+            Some(Some(code)) => write!(f, "錯誤碼 {}", shown(code)),
+        }
+    }
+}
+
+fn shown(text: &[u8]) -> String {
+    let text = String::from_utf8_lossy(text);
+    let mut escaped = text.escape_debug();
+    let mut out: String = escaped.by_ref().take(SHOWN).collect();
+    if escaped.next().is_some() {
+        out.push('…');
+    }
+    format!("\"{out}\"")
+}
+
+#[derive(Debug)]
+struct Entry {
+    seq: u64,
+    call: Text,
+    tool: Text,
+    /// `tool/call` 有幾行：接回一次多一行。
+    lines: u64,
+}
+
+/// 已經有了下場、等著判的一筆。
+#[derive(Debug)]
+struct Settled {
+    entry: Entry,
+    until: u64,
+    result: Option<CallResult>,
+}
+
+struct Ask {
+    seq: u64,
+    id: Text,
+    call: Option<Text>,
+    tool: Text,
+    decision: Option<Decision>,
+}
+
+/// 主對話裡派出前景子代理的那次呼叫，從哪一行到哪一行。
+#[derive(Debug, Clone)]
+struct Dispatch {
+    parent: String,
+    call: Text,
+    from: u64,
+    to: Option<u64>,
+}
+
+impl Dispatch {
+    fn overlaps(&self, other: &Dispatch) -> bool {
+        self.from < other.to.unwrap_or(u64::MAX) && other.from < self.to.unwrap_or(u64::MAX)
+    }
+}
+
+#[derive(Default)]
+enum Scope {
+    /// 主對話、背景子代理：只看自己這一份。
+    #[default]
+    Own,
+    /// 子代理，還沒讀到主對話的 `subagent/catalog`。
+    Unlinked,
+    Foreground(Dispatch),
+}
+
+#[derive(Default)]
+struct Log {
+    subagent: bool,
+    scope: Scope,
+    open: Vec<Entry>,
+    waiting: Vec<Settled>,
+    asks: Vec<Ask>,
+    raised: Vec<(u64, Text)>,
+    /// 子代理才記：同一個 `callId` 加工具名有幾筆、`tool/call` 共幾行。
+    tally: HashMap<(Text, Text), (u64, u64)>,
+    /// 派出去的前景子代理。
+    foreground: Vec<String>,
+    /// 磁碟上的那一份算不出來。
+    unreadable: bool,
+}
+
+impl Log {
+    fn asks_about<'a>(
+        &'a self,
+        entry: &'a Entry,
+        from: u64,
+        to: u64,
+    ) -> impl Iterator<Item = &'a Ask> + 'a {
+        let first = self.asks.partition_point(|ask| ask.seq <= from);
+        self.asks[first..]
+            .iter()
+            .take_while(move |ask| ask.seq < to)
+            .filter(|ask| ask.call.as_ref() == Some(&entry.call) && ask.tool == entry.tool)
+    }
+
+    /// 人回答過、呼叫因此接回的那幾次。閘門自己記的那一對 `id` 是新產的，沒有同 `id` 的中斷，也不會多一行 `tool/call`。
+    fn asked_a_person(&self, ask: &Ask) -> bool {
+        self.raised.iter().any(|(_, id)| *id == ask.id)
+    }
+
+    fn raised_for_something_else(&self, from: u64, to: u64) -> bool {
+        self.raised
+            .iter()
+            .any(|(seq, id)| (from..to).contains(seq) && !self.asks.iter().any(|ask| ask.id == *id))
+    }
+}
+
+#[derive(Default)]
+pub struct Ledger {
+    handles: HashMap<u64, String>,
+    logs: HashMap<String, Log>,
+    found: Vec<Unknown>,
+}
+
+impl Ledger {
+    /// 一份日誌打開了。`header` 是新會話的 header 行；接著寫的是 `None`，從磁碟讀。
+    pub fn opened(&mut self, handle: u64, layout: &Layout, id: &str, header: Option<&str>) {
+        self.handles.insert(handle, id.to_owned());
+        if let Some(header) = header {
+            let subagent = parent_of(header.as_bytes()).is_some();
+            self.logs
+                .entry(id.to_owned())
+                .or_insert_with(|| Log::new(subagent));
+            return;
+        }
+        if self
+            .logs
+            .get(id)
+            .is_some_and(|log| log.subagent && !log.unreadable)
+        {
+            return;
+        }
+        for line in self.load(layout, id) {
+            say!("{line}");
+        }
+    }
+
+    pub fn append(&mut self, handle: u64, batch: &[u8]) {
+        let Some(id) = self.handles.get(&handle).cloned() else {
+            return;
+        };
+        for line in batch.split(|&byte| byte == b'\n') {
+            if let Some((seq, event)) = trace_event(line) {
+                self.apply(&id, seq, event);
+            }
+        }
+        for unknown in self.found.drain(..) {
+            say!("MCP 呼叫結果不明：{unknown}");
+        }
+    }
+
+    pub fn closed(&mut self, handle: u64) {
+        self.handles.remove(&handle);
+    }
+
+    /// 讀一份接著寫的日誌；主對話的連它派出的子代理一起讀。回要印的行。
+    fn load(&mut self, layout: &Layout, id: &str) -> Vec<String> {
+        let Ok(bytes) = std::fs::read(&layout.log) else {
+            self.logs.insert(id.to_owned(), Log::default());
+            return vec![format!(
+                "MCP 呼叫有沒有結果不明的，日誌 {} 這份算不出來：剛打開就讀不到",
+                shown(id.as_bytes())
+            )];
+        };
+        let mut lines = bytes.split(|&byte| byte == b'\n');
+        let parent = lines.next().and_then(parent_of);
+        let events: Vec<(u64, TraceEvent)> = lines.filter_map(trace_event).collect();
+        if parent.is_some() {
+            let scope = self.logs.remove(id).map(|log| log.scope);
+            let mut log = Log::new(true);
+            log.scope = scope.unwrap_or(Scope::Unlinked);
+            self.logs.insert(id.to_owned(), log);
+            self.feed(id, events);
+            return Vec::new();
+        }
+        let mut said = self.load_conversation(layout, id, events);
+        let found = std::mem::take(&mut self.found);
+        if !found.is_empty() {
+            let listed = found.len().min(LISTED);
+            let rest = match found.len() - listed {
+                0 => String::new(),
+                _ => format!("，列最後 {listed} 筆"),
+            };
+            said.push(format!(
+                "MCP 呼叫結果不明：對話 {} 接回時共 {} 筆{rest}",
+                shown(id.as_bytes()),
+                found.len()
+            ));
+            said.extend(
+                found[found.len() - listed..]
+                    .iter()
+                    .map(|unknown| format!("MCP 呼叫結果不明：{unknown}")),
+            );
+        }
+        said
+    }
+
+    fn load_conversation(
+        &mut self,
+        layout: &Layout,
+        id: &str,
+        events: Vec<(u64, TraceEvent)>,
+    ) -> Vec<String> {
+        let end = events.last().map_or(0, |(seq, _)| seq + 1);
+        let mut said = Vec::new();
+        let mut loaded = Vec::new();
+        for child in children_of(&events) {
+            if self.logs.contains_key(child) {
+                continue;
+            }
+            let mut log = Log::new(true);
+            match read_child(layout, child, id) {
+                Ok(body) => {
+                    self.logs.insert(child.to_owned(), log);
+                    let events = body.split(|&byte| byte == b'\n').filter_map(trace_event);
+                    self.feed(child, events);
+                    loaded.push(child.to_owned());
+                }
+                Err(why) => {
+                    log.unreadable = true;
+                    self.logs.insert(child.to_owned(), log);
+                    said.push(format!(
+                        "MCP 呼叫有沒有結果不明的，子代理日誌 {} 這份算不出來：{}",
+                        shown(child.as_bytes()),
+                        shown(why.as_bytes())
+                    ));
+                }
+            }
+        }
+        self.logs.insert(id.to_owned(), Log::default());
+        self.feed(id, events);
+        self.close_dispatches(id, end, None);
+        for child in loaded {
+            if matches!(self.logs[&child].scope, Scope::Own) {
+                self.finish(&child);
+            }
+        }
+        said
+    }
+
+    fn feed(&mut self, id: &str, events: impl IntoIterator<Item = (u64, TraceEvent)>) {
+        for (seq, event) in events {
+            self.apply(id, seq, event);
+        }
+    }
+
+    fn apply(&mut self, id: &str, seq: u64, event: TraceEvent) {
+        let Some(log) = self.logs.get_mut(id) else {
+            return;
+        };
+        match event {
+            TraceEvent::Call { call, tool } => {
+                if log.subagent && is_mcp(&tool) {
+                    let same = log.open.iter().any(|e| e.call == call && e.tool == tool);
+                    let tally = log.tally.entry((call.clone(), tool.clone())).or_default();
+                    tally.0 += u64::from(!same);
+                    tally.1 += 1;
+                }
+                let replaced = match log.open.iter().position(|entry| entry.call == call) {
+                    Some(at) if log.open[at].tool == tool => {
+                        log.open[at].lines += 1;
+                        return;
+                    }
+                    Some(at) => Some(log.open.remove(at)),
+                    None => None,
+                };
+                log.open.push(Entry {
+                    seq,
+                    call,
+                    tool,
+                    lines: 1,
+                });
+                if let Some(entry) = replaced {
+                    self.settle(id, entry, seq, None);
+                }
+            }
+            TraceEvent::Result { call, result } => {
+                if let Some(at) = log.open.iter().position(|entry| entry.call == call) {
+                    let entry = log.open.remove(at);
+                    self.settle(id, entry, seq, Some(result));
+                    self.close_dispatches(id, seq, Some(&call));
+                }
+            }
+            TraceEvent::Asked { id, call, tool } => log.asks.push(Ask {
+                seq,
+                id,
+                call,
+                tool,
+                decision: None,
+            }),
+            TraceEvent::Decided { id, decision } => {
+                if let Some(ask) = log.asks.iter_mut().rev().find(|ask| ask.id == id) {
+                    ask.decision = Some(decision);
+                }
+            }
+            TraceEvent::Raised { id } => log.raised.push((seq, id)),
+            TraceEvent::TurnStart { resume: true } => {}
+            TraceEvent::TurnStart { resume: false } | TraceEvent::EndSeed { .. } => {
+                self.settle_open(id, seq);
+                self.close_dispatches(id, seq, None);
+            }
+            TraceEvent::TurnClosed => {
+                if log.subagent {
+                    self.settle_open(id, seq);
+                }
+            }
+            TraceEvent::Catalog {
+                child,
+                call,
+                foreground,
+            } => {
+                let from = log
+                    .open
+                    .iter()
+                    .find(|entry| entry.call == call)
+                    .map_or(seq, |entry| entry.seq);
+                self.link(id, child, foreground.then_some((call, from)));
+            }
+        }
+    }
+
+    /// 主對話的 `subagent/catalog`：背景的沒有 `dispatch`。
+    fn link(&mut self, parent: &str, child: String, dispatch: Option<(Text, u64)>) {
+        let log = self
+            .logs
+            .entry(child.clone())
+            .or_insert_with(|| Log::new(true));
+        if !matches!(log.scope, Scope::Unlinked) {
+            return;
+        }
+        match dispatch {
+            None => {
+                log.scope = Scope::Own;
+                self.judge_waiting(&child);
+            }
+            Some((call, from)) => {
+                log.scope = Scope::Foreground(Dispatch {
+                    parent: parent.to_owned(),
+                    call,
+                    from,
+                    to: None,
+                });
+                if let Some(parent) = self.logs.get_mut(parent) {
+                    parent.foreground.push(child);
+                }
+            }
+        }
+    }
+
+    /// `call` 派出的前景子代理收掉了；`None` 是全部。同時派出的都收掉才一起判：先收的那一份還可能跟沒收的搶同一顆核准。
+    fn close_dispatches(&mut self, parent: &str, seq: u64, call: Option<&Text>) {
+        let Some(log) = self.logs.get(parent) else {
+            return;
+        };
+        let children = log.foreground.clone();
+        let mut running = false;
+        for child in &children {
+            let Some(log) = self.logs.get_mut(child) else {
+                continue;
+            };
+            if let Scope::Foreground(dispatch) = &mut log.scope {
+                if dispatch.to.is_none() && call.is_none_or(|call| dispatch.call == *call) {
+                    dispatch.to = Some(seq);
+                }
+                running |= dispatch.to.is_none();
+            }
+        }
+        if !running {
+            for child in &children {
+                self.finish(child);
+            }
+        }
+    }
+
+    /// 這份子代理日誌不會再有結果了。
+    fn finish(&mut self, child: &str) {
+        self.settle_open(child, u64::MAX);
+        self.judge_waiting(child);
+    }
+
+    fn settle_open(&mut self, id: &str, seq: u64) {
+        let Some(log) = self.logs.get_mut(id) else {
+            return;
+        };
+        for entry in std::mem::take(&mut log.open) {
+            self.settle(id, entry, seq, None);
+        }
+    }
+
+    fn settle(&mut self, id: &str, entry: Entry, until: u64, result: Option<CallResult>) {
+        if !is_mcp(&entry.tool) {
+            return;
+        }
+        let settled = Settled {
+            entry,
+            until,
+            result,
+        };
+        let waits = !matches!(
+            settled.result.as_ref().map(classify),
+            Some(Class::Done | Class::Unknown)
+        );
+        match self.logs.get_mut(id) {
+            Some(log) if waits && !matches!(log.scope, Scope::Own) => log.waiting.push(settled),
+            _ => self.judge(id, settled),
+        }
+    }
+
+    fn judge_waiting(&mut self, id: &str) {
+        let Some(log) = self.logs.get_mut(id) else {
+            return;
+        };
+        for settled in std::mem::take(&mut log.waiting) {
+            self.judge(id, settled);
+        }
+    }
+
+    fn judge(&mut self, id: &str, settled: Settled) {
+        let class = settled.result.as_ref().map_or(Class::NoResult, classify);
+        let unknown = match class {
+            Class::Done => false,
+            Class::Unknown => true,
+            Class::NoResult => self.evidence(id, &settled).may_have_run(),
+            Class::NotSent => self.evidence(id, &settled).sent_before,
+        };
+        if unknown {
+            self.found.push(Unknown {
+                log: id.to_owned(),
+                seq: settled.entry.seq,
+                call: settled.entry.call,
+                tool: settled.entry.tool,
+                code: match (class, settled.result) {
+                    (Class::NoResult, _) | (_, None | Some(CallResult::Ok)) => None,
+                    (_, Some(CallResult::Error(code))) => Some(code),
+                },
+            });
+        }
+    }
+
+    fn evidence(&self, id: &str, settled: &Settled) -> Evidence {
+        let (entry, until) = (&settled.entry, settled.until);
+        let Some(log) = self.logs.get(id) else {
+            return Evidence::default();
+        };
+        let mut last = None;
+        let mut people = 0;
+        let (mut entries, mut lines, mut blind) = (1, entry.lines, false);
+        if let Scope::Foreground(dispatch) = &log.scope {
+            if let Some(parent) = self.logs.get(&dispatch.parent) {
+                let to = dispatch.to.unwrap_or(u64::MAX);
+                for ask in parent.asks_about(entry, dispatch.from, to) {
+                    last = Some(ask.decision);
+                    people += u64::from(parent.asked_a_person(ask));
+                }
+                (entries, lines) = (0, 0);
+                for other in &parent.foreground {
+                    let Some(other) = self.logs.get(other) else {
+                        continue;
+                    };
+                    let Scope::Foreground(theirs) = &other.scope else {
+                        continue;
+                    };
+                    if theirs.overlaps(dispatch) {
+                        let key = (entry.call.clone(), entry.tool.clone());
+                        let tally = other.tally.get(&key).copied().unwrap_or_default();
+                        entries += tally.0;
+                        lines += tally.1;
+                        blind |= other.unreadable;
+                    }
+                }
+            }
+        }
+        for ask in log.asks_about(entry, entry.seq, until) {
+            last = Some(ask.decision);
+            people += u64::from(log.asked_a_person(ask));
+        }
+        if blind {
+            people = 0;
+        }
+        Evidence {
+            last_ask: last,
+            ambiguous: entries > 1 || blind,
+            sent_before: lines > people + entries
+                || log.raised_for_something_else(entry.seq, until),
+        }
+    }
+}
+
+/// 一筆呼叫送出過沒有的跡象。
+#[derive(Default)]
+struct Evidence {
+    /// 最後一次核准；問了還沒答是 `Some(None)`。
+    last_ask: Option<Option<Decision>>,
+    /// 核准可能是別筆的。
+    ambiguous: bool,
+    /// 停下來問過核准以外的事，或接回的次數比核准多：前面那一次已經送出去了。
+    sent_before: bool,
+}
+
+impl Evidence {
+    /// 沒有結果的這一筆可能執行了。反問過之後才被閘門拒絕的也算：前面那一次已經送出去了。
+    fn may_have_run(&self) -> bool {
+        match self.last_ask {
+            _ if self.ambiguous => true,
+            None | Some(Some(Decision::Allowed)) => true,
+            Some(None | Some(Decision::Cancelled)) => false,
+            Some(Some(Decision::Refused)) => self.sent_before,
+        }
+    }
+}
+
+impl Log {
+    fn new(subagent: bool) -> Log {
+        Log {
+            subagent,
+            scope: if subagent {
+                Scope::Unlinked
+            } else {
+                Scope::Own
+            },
+            ..Log::default()
+        }
+    }
+}
+
+fn is_mcp(tool: &[u8]) -> bool {
+    tool.starts_with(b"mcp__")
+}
+
+/// header 說這是誰的子代理。分叉出去的對話也帶 `parentSession`，另外標了 `isSeeded`。
+fn parent_of(header: &[u8]) -> Option<String> {
+    let header: Value = serde_json::from_slice(header).ok()?;
+    if header["isSeeded"] == true {
+        return None;
+    }
+    header["parentSession"].as_str().map(str::to_owned)
+}
+
+/// 這條對話自己派出的子代理。分叉帶來的那一段是原對話派的。
+fn children_of(events: &[(u64, TraceEvent)]) -> Vec<&str> {
+    let own = events
+        .iter()
+        .rposition(|(_, event)| *event == TraceEvent::EndSeed { inherited: true })
+        .map_or(0, |at| at + 1);
+    events[own..]
+        .iter()
+        .filter_map(|(_, event)| match event {
+            TraceEvent::Catalog { child, .. } => Some(child.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 唯讀讀一份子代理日誌的本文，header 要說它是 `parent` 派的。錯誤訊息不帶路徑。
+fn read_child(layout: &Layout, child: &str, parent: &str) -> Result<Vec<u8>, String> {
+    let name = layout.log.file_name().ok_or("主對話的日誌沒有檔名")?;
+    let directory = layout.store_dir.join(directory_name(child));
+    let path = directory.join(name);
+    let kind = |path: &Path| std::fs::symlink_metadata(path).map(|found| found.file_type());
+    if !kind(&directory)
+        .map_err(|error| format!("讀不到目錄：{error}"))?
+        .is_dir()
+    {
+        return Err("不是目錄".into());
+    }
+    match kind(&path) {
+        Ok(kind) if kind.is_file() => {}
+        Ok(_) => return Err("不是一般的檔".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && has_a_log(&directory) => {
+            return Err("是別版的格式".into());
+        }
+        Err(error) => return Err(format!("讀不到：{error}")),
+    }
+    let (header, prefix) = read_log(&path, child).map_err(|error| error.to_string())?;
+    let bytes = std::fs::read(&path).map_err(|error| format!("讀不到：{error}"))?;
+    let (header, body) = bytes
+        .split_at_checked(header as usize)
+        .ok_or("讀的時候變短了")?;
+    if parent_of(header).as_deref() != Some(parent) {
+        return Err("header 說它不是這條對話派的".into());
+    }
+    let (body, tail) = body
+        .split_at_checked(prefix.valid_bytes as usize)
+        .ok_or("讀的時候變短了")?;
+    if tail.contains(&b'\n') {
+        return Err("中間有讀不懂的行".into());
+    }
+    Ok(body.to_vec())
+}
+
+fn has_a_log(directory: &Path) -> bool {
+    std::fs::read_dir(directory).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("session.") && name.ends_with(".jsonl")
+        })
+    })
+}
+
+/// 會話目錄名，同 `session-filename.ts` 的 `sessionDirectoryName`，兩邊對 `session-directory-vectors.json`。
+fn directory_name(id: &str) -> String {
+    const LONGEST: usize = 120;
+    const KEPT: usize = 96;
+    const DIGEST: usize = 12;
+    let encoded = match id {
+        "" => return "~".into(),
+        "." => "~002E".into(),
+        ".." => "~002E~002E".into(),
+        _ => id.encode_utf16().fold(String::new(), |mut out, unit| {
+            match u8::try_from(unit).map(char::from) {
+                Ok(plain) if plain.is_ascii_alphanumeric() || "._-".contains(plain) => {
+                    out.push(plain);
+                }
+                _ => out.push_str(&format!("~{unit:04X}")),
+            }
+            out
+        }),
+    };
+    if encoded.len() <= LONGEST {
+        return encoded;
+    }
+    let digest = ring::digest::digest(&ring::digest::SHA256, id.as_bytes());
+    let hex: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    format!("{}-{}", &encoded[..KEPT], &hex[..DIGEST])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::session_log::format_version;
+
+    const TOOL: &str = "mcp__crm__send";
+
+    /// 一條對話的日誌，一步一行：`<日誌> <動作> <參數…>`。`R` 是主對話，其他字母是它的子代理。
+    struct Script {
+        lines: Vec<(String, String)>,
+        counts: HashMap<String, u64>,
+    }
+
+    fn id_of(log: &str) -> String {
+        match log {
+            "R" => "thread".into(),
+            child => format!("thread/tools:{child}"),
+        }
+    }
+
+    impl Script {
+        fn new(script: &str) -> Script {
+            let mut made = Script {
+                lines: Vec::new(),
+                counts: HashMap::new(),
+            };
+            for step in script
+                .lines()
+                .map(str::trim)
+                .filter(|step| !step.is_empty())
+            {
+                made.step(step);
+            }
+            made
+        }
+
+        fn step(&mut self, step: &str) {
+            let words: Vec<&str> = step.split_whitespace().collect();
+            let (log, action) = (words[0], words[1]);
+            let word = |at: usize| words.get(at).copied().unwrap_or(TOOL);
+            let asked = |id: &str| json!({ "id": id, "toolName": word(4), "callId": word(3) });
+            let decided = |outcome: &str| {
+                (
+                    "approval/decided",
+                    json!({ "id": word(2), "outcome": outcome }),
+                )
+            };
+            let catalog = |mode: &str| {
+                let child = id_of(word(2));
+                (
+                    "subagent/catalog",
+                    json!({ "childId": child, "callId": word(3), "mode": mode }),
+                )
+            };
+            let (kind, data) = match action {
+                "call" => (
+                    "tool/call",
+                    json!({ "callId": word(2), "name": word(3), "arguments": "{\"x\":\"SECRET\"}" }),
+                ),
+                "ok" => (
+                    "tool/result",
+                    json!({ "callId": word(2), "isError": false }),
+                ),
+                "err" => {
+                    let mut data = json!({
+                        "callId": word(2), "isError": true, "message": { "data": "SECRET" }
+                    });
+                    if let Some(code) = words.get(3) {
+                        data["error"] = json!({ "name": "SECRET", "code": code });
+                    }
+                    ("tool/result", data)
+                }
+                // 人那條路：同一個 id 先記中斷再記問題。
+                "ask" => {
+                    self.push(log, "interrupt/raised", &json!({ "interruptId": word(2) }));
+                    ("approval/asked", asked(word(2)))
+                }
+                // 閘門自己記的那一對。
+                "audit" => {
+                    self.push(log, "approval/asked", &asked(word(2)));
+                    decided("rejected")
+                }
+                "allow" => decided("allowed-once"),
+                "reject" => decided("rejected"),
+                "cancel" => decided("cancelled"),
+                "raise" => ("interrupt/raised", json!({ "interruptId": word(2) })),
+                "turn" => ("turn/start", json!({ "kind": "message", "text": "SECRET" })),
+                "resume" => ("turn/start", json!({ "kind": "resume" })),
+                "end" => ("turn/end", json!({})),
+                "fail" => ("turn/failed", json!({ "message": "SECRET" })),
+                "seed" => ("session/end-seed", json!({})),
+                "fork" => ("session/end-seed", json!({ "inherited": true })),
+                "fg" => catalog("one-shot"),
+                "bg" => catalog("continuable"),
+                other => panic!("不認得 {other}"),
+            };
+            self.push(log, kind, &data);
+        }
+
+        fn push(&mut self, log: &str, kind: &str, data: &Value) {
+            let seq = self.counts.entry(log.into()).or_default();
+            let line = json!({ "type": kind, "seq": *seq, "time": 1, "data": data });
+            *seq += 1;
+            self.lines.push((log.into(), format!("{line}\n")));
+        }
+
+        fn logs(&self) -> Vec<&str> {
+            let mut logs: Vec<&str> = self.counts.keys().map(String::as_str).collect();
+            logs.sort_unstable();
+            logs
+        }
+
+        fn text(&self, log: &str) -> String {
+            let mine = self.lines.iter().filter(|(owner, _)| owner == log);
+            mine.map(|(_, line)| line.as_str()).collect()
+        }
+    }
+
+    fn header(log: &str) -> String {
+        let mut header = json!({
+            "type": "session", "version": format_version(), "id": id_of(log), "createdAt": 1
+        });
+        if log != "R" {
+            header["parentSession"] = json!("thread");
+        }
+        format!("{header}\n")
+    }
+
+    struct Disk(PathBuf);
+
+    impl Drop for Disk {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    impl Disk {
+        fn new() -> Disk {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let name = format!(
+                "unknown-calls-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            );
+            Disk(std::env::temp_dir().join(name))
+        }
+
+        fn of(script: &Script) -> Disk {
+            let disk = Disk::new();
+            for log in script.logs() {
+                disk.write(log, &(header(log) + &script.text(log)));
+            }
+            disk
+        }
+
+        fn layout(&self, log: &str) -> Layout {
+            let session_dir = self.0.join(directory_name(&id_of(log)));
+            Layout {
+                store_dir: self.0.clone(),
+                log: session_dir.join(format!("session.v{}.jsonl", format_version())),
+                tombstone: self.0.join("tombstone"),
+                session_dir,
+            }
+        }
+
+        fn write(&self, log: &str, text: &str) {
+            let layout = self.layout(log);
+            std::fs::create_dir_all(&layout.session_dir).unwrap();
+            std::fs::write(&layout.log, text).unwrap();
+        }
+
+        fn load(&self) -> (Ledger, Vec<String>) {
+            let mut ledger = Ledger::default();
+            let said = ledger.load(&self.layout("R"), "thread");
+            (ledger, said)
+        }
+    }
+
+    /// `<日誌> <seq>`，照名字排。
+    fn names(found: &[Unknown]) -> Vec<String> {
+        let mut names: Vec<String> = found
+            .iter()
+            .map(|unknown| {
+                let log = unknown.log.strip_prefix("thread/tools:").unwrap_or("R");
+                format!("{log} {}", unknown.seq)
+            })
+            .collect();
+        names.sort_unstable();
+        names
+    }
+
+    fn live(script: &Script) -> Vec<Unknown> {
+        let mut ledger = Ledger::default();
+        let layout = Disk::new().layout("R");
+        for (handle, log) in script.logs().into_iter().enumerate() {
+            ledger.opened(handle as u64, &layout, &id_of(log), Some(&header(log)));
+        }
+        feed(&mut ledger, &script.lines);
+        std::mem::take(&mut ledger.found)
+    }
+
+    fn feed(ledger: &mut Ledger, lines: &[(String, String)]) {
+        for (log, line) in lines {
+            let (seq, event) = trace_event(line.trim_end().as_bytes()).unwrap();
+            ledger.apply(&id_of(log), seq, event);
+        }
+    }
+
+    fn reread(script: &Script) -> Vec<Unknown> {
+        let disk = Disk::of(script);
+        let mut ledger = Ledger::default();
+        let events = |text: String| -> Vec<(u64, TraceEvent)> {
+            text.lines()
+                .filter_map(|line| trace_event(line.as_bytes()))
+                .collect()
+        };
+        let said = ledger.load_conversation(&disk.layout("R"), "thread", events(script.text("R")));
+        assert_eq!(said, Vec::<String>::new());
+        std::mem::take(&mut ledger.found)
+    }
+
+    /// 每一段都收乾淨的劇本：逐行餵、整份重讀、從中間任何一行接回，清單都一樣。
+    #[test]
+    fn feeding_line_by_line_and_rereading_agree() {
+        let cases: &[(&str, &str, &[&str])] = &[
+        ("成功的不算", "R turn\nR call c\nR ok c\nR turn", &[]),
+        ("重啟時還沒有結果", "R turn\nR call c\nR seed", &["R 1"]),
+        ("人說了下一句", "R turn\nR call c\nR turn", &["R 1"]),
+        ("接回不收", "R turn\nR call c\nR end\nR resume\nR ok c\nR turn", &[]),
+        ("主對話的收尾不收", "R turn\nR call c\nR end\nR resume\nR call c\nR ok c", &[]),
+        ("別的工具不看", "R turn\nR call c write_file\nR seed", &[]),
+        (
+            "Node 補的那一句當作沒有結果",
+            "R turn\nR call c\nR err c TOOL_OUTCOME_UNKNOWN\nR end\nR seed\nR turn",
+            &["R 1"],
+        ),
+        (
+            "補的那一句接在已經判過的後面，不算第二次",
+            "R turn\nR call c\nR seed\nR err c TOOL_OUTCOME_UNKNOWN",
+            &["R 1"],
+        ),
+        ("停在核准就重啟", "R turn\nR call c\nR ask i c\nR end\nR seed", &[]),
+        (
+            "停在核准按停止",
+            "R turn\nR call c\nR ask i c\nR end\nR resume\nR cancel i\nR err c ABORTED_BEFORE_DISPATCH\nR end",
+            &[],
+        ),
+        (
+            "核准之後當掉",
+            "R turn\nR call c\nR ask i c\nR end\nR resume\nR allow i\nR call c\nR seed",
+            &["R 1"],
+        ),
+        (
+            "人拒絕，結果還沒記就當掉",
+            "R turn\nR call c\nR ask i c\nR end\nR resume\nR reject i\nR call c\nR seed",
+            &[],
+        ),
+        (
+            "人拒絕",
+            "R turn\nR call c\nR ask i c\nR end\nR resume\nR reject i\nR call c\nR err c APPROVAL_REJECTED_BY_USER",
+            &[],
+        ),
+        (
+            "核准以後政策改成不問，沒有送出",
+            "R turn\nR call c\nR ask i c\nR end\nR resume\nR allow i\nR call c\nR audit j c\nR err c APPROVAL_POLICY_NEVER",
+            &[],
+        ),
+        (
+            "反問到一半按停止",
+            "R turn\nR call c\nR raise q\nR end\nR resume\nR err c ABORTED_BEFORE_DISPATCH",
+            &["R 1"],
+        ),
+        (
+            "反問到一半重啟",
+            "R turn\nR call c\nR ask i c\nR end\nR resume\nR allow i\nR call c\nR raise q\nR end\nR seed",
+            &["R 1"],
+        ),
+        (
+            "回答反問之後連不上",
+            "R turn\nR call c\nR raise q\nR end\nR resume\nR call c\nR err c MCP_UNREACHABLE",
+            &["R 1"],
+        ),
+        (
+            "回答反問之後被組合行程拒絕",
+            "R turn\nR call c\nR raise q\nR end\nR resume\nR call c\nR err c",
+            &["R 1"],
+        ),
+        (
+            "反問過之後才被閘門拒絕，還沒記結果就當掉",
+            "R turn\nR call c\nR ask i c\nR end\nR resume\nR allow i\nR call c\nR raise q\nR end\nR resume\nR call c\nR audit j c\nR seed",
+            &["R 1"],
+        ),
+        (
+            "前一次呼叫的反問不算在這一筆",
+            "R turn\nR call b\nR raise q\nR end\nR resume\nR call b\nR ok b\nR call c\nR err c MCP_UNREACHABLE",
+            &[],
+        ),
+        (
+            "同一個 callId 重用：舊的還在，新的另外算",
+            "R turn\nR call c\nR seed\nR turn\nR call c\nR ok c\nR turn\nR call c\nR err c MCP_TIMEOUT",
+            &["R 1", "R 7"],
+        ),
+        (
+            "重用的 callId 只看自己那一段的核准",
+            "R turn\nR call c\nR ask i c\nR end\nR seed\nR turn\nR call c\nR seed",
+            &["R 7"],
+        ),
+        (
+            "核准對的是 callId 加工具名",
+            "R turn\nR call c\nR ask i c mcp__crm__other\nR end\nR seed",
+            &["R 1"],
+        ),
+        (
+            "同一個 callId 換了工具，舊的那筆照判",
+            "R turn\nR call c\nR call c write_file\nR ok c",
+            &["R 1"],
+        ),
+        (
+            "前景子代理停在核准就重啟",
+            "R turn\nR call d task\nR fg A d\nA call c\nR ask i c\nR end\nR seed",
+            &[],
+        ),
+        (
+            "前景子代理核准之後當掉",
+            "R turn\nR call d task\nR fg A d\nA call c\nR ask i c\nR end\nR resume\nR allow i\nA call c\nR err d TOOL_OUTCOME_UNKNOWN",
+            &["A 0"],
+        ),
+        (
+            "前景子代理核准過、做完",
+            "R turn\nR call d task\nR fg A d\nA call c\nR ask i c\nR end\nR resume\nR allow i\nR call d task\nA call c\nA ok c\nR ok d",
+            &[],
+        ),
+        (
+            "前景子代理被人拒絕",
+            "R turn\nR call d task\nR fg A d\nA call c\nR ask i c\nR end\nR resume\nR reject i\nA call c\nA err c APPROVAL_REJECTED_BY_USER\nR ok d",
+            &[],
+        ),
+        (
+            "前景子代理反問之後政策改成不問",
+            "R turn\nR call d task\nR fg A d\nA call c\nR ask i c\nR end\nR resume\nR allow i\nA call c\nR raise q\nR end\nR resume\nA call c\nA audit j c\nA err c APPROVAL_POLICY_NEVER\nR ok d",
+            &["A 0"],
+        ),
+        (
+            "前景子代理自己的閘門拒絕",
+            "R turn\nR call d task\nR fg A d\nA call c\nA audit j c\nR turn",
+            &[],
+        ),
+        (
+            "派出之前的核准不算給子代理",
+            "R turn\nR call c\nR ask i c\nR end\nR resume\nR reject i\nR call c\nR err c APPROVAL_REJECTED_BY_USER\nR call d task\nR fg A d\nA call c\nR turn",
+            &["A 0"],
+        ),
+        (
+            "子代理收掉之後的核准不算給它",
+            "R turn\nR call d task\nR fg A d\nA call c\nR ok d\nR call c\nR ask i c\nR end\nR seed",
+            &["A 0"],
+        ),
+        (
+            "兩個前景子代理同時用同一個 callId，分不清就算不明",
+            "R turn\nR call d task\nR call e task\nR fg A d\nR fg B e\nA call c\nB call c\nR ask i c\nR ask j c\nR end\nR resume\nR allow i\nR reject j\nA call c\nR seed",
+            &["A 0", "B 0"],
+        ),
+        (
+            "先收掉的那一個等另一個收掉才判",
+            "R turn\nR call d task\nR call e task\nR fg A d\nR fg B e\nA call c\nR ask i c\nR end\nR resume\nR reject i\nR err d\nB call c\nR turn",
+            &["A 0", "B 0"],
+        ),
+        (
+            "兩個前景子代理各被拒絕一次",
+            "R turn\nR call d task\nR call e task\nR fg A d\nR fg B e\nA call c\nB call c\nR ask i c\nR ask j c\nR end\nR resume\nR reject i\nR reject j\nA call c\nB call c\nA err c APPROVAL_REJECTED_BY_USER\nB err c APPROVAL_REJECTED_BY_USER\nR ok d\nR ok e",
+            &[],
+        ),
+        (
+            "不同時候派的前景子代理互不影響",
+            "R turn\nR call d task\nR fg A d\nA call c\nA ok c\nR ok d\nR call e task\nR fg B e\nB call c\nR ask i c\nR end\nR seed",
+            &[],
+        ),
+        (
+            "背景子代理還在跑，主對話有人說話",
+            "R turn\nR call d subagent\nR bg A d\nR ok d\nA turn\nA call c\nR end\nR turn\nA ok c\nA end",
+            &[],
+        ),
+        (
+            "背景子代理那一輪失敗",
+            "R turn\nR call d subagent\nR bg A d\nR ok d\nA turn\nA call c\nA fail",
+            &["A 1"],
+        ),
+        (
+            "背景子代理被自動拒絕",
+            "R turn\nR call d subagent\nR bg A d\nA turn\nA call c\nA audit j c\nA err c APPROVAL_POLICY_NEVER\nA end",
+            &[],
+        ),
+        (
+            "目錄比子代理的行晚到",
+            "R turn\nR call d subagent\nA turn\nA call c\nA fail\nR bg A d",
+            &["A 1"],
+        ),
+        (
+            "分叉帶來的那一段只帶主對話的",
+            "R turn\nR call c\nR call d task\nR fg A d\nR fork",
+            &["R 1"],
+        ),
+    ];
+        for (name, text, expected) in cases {
+            let script = Script::new(text);
+            assert_eq!(names(&live(&script)), *expected, "{name}：逐行餵");
+            assert_eq!(names(&reread(&script)), *expected, "{name}：整份重讀");
+            if script.logs() == ["R"] {
+                for cut in 0..script.lines.len() {
+                    let mut head = Script::new("");
+                    head.lines = script.lines[..cut].to_vec();
+                    head.counts = HashMap::from([("R".to_owned(), cut as u64)]);
+                    let disk = Disk::of(&head);
+                    let mut ledger = Ledger::default();
+                    let events = head.lines.iter();
+                    let events =
+                        events.filter_map(|(_, line)| trace_event(line.trim_end().as_bytes()));
+                    ledger.load_conversation(&disk.layout("R"), "thread", events.collect());
+                    feed(&mut ledger, &script.lines[cut..]);
+                    assert_eq!(names(&ledger.found), *expected, "{name}：第 {cut} 行接回");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_code_is_judged_by_the_table_and_an_unlisted_one_is_unknown() {
+        let after = |question: &str, code: &str| {
+            let script = Script::new(&format!("R turn\nR call c\n{question}\nR err c {code}"));
+            !live(&script).is_empty()
+        };
+        let sent = "R raise q";
+        for code in [
+            "MCP_INTERRUPTED",
+            "MCP_TIMEOUT",
+            "ABORTED",
+            "TOOL_TIMEOUT",
+            "NEW_CODE",
+        ] {
+            assert!(after("", code), "{code}");
+        }
+        for code in [
+            "ABORTED_BEFORE_DISPATCH",
+            "MCP_UNREACHABLE",
+            "MCP_BUSY",
+            "MCP_TOOL_GONE",
+            "MCP_DISABLED",
+            "INVALID_ARGS",
+            "UNKNOWN_TOOL",
+            "APPROVAL_REJECTED_BY_USER",
+            "APPROVAL_POLICY_NEVER",
+            "APPROVAL_NO_CHANNEL",
+            "APPROVAL_INVALID_REPLY",
+            "TOOL_DENIED_BY_LISTENER",
+            "",
+        ] {
+            assert!(!after("", code), "{code}");
+            assert!(after(sent, code), "反問過 {code}");
+        }
+        for code in ["MCP_RESULT_UNUSABLE", "INVALID_TOOL_OUTPUT"] {
+            assert!(!after("", code), "{code}");
+            assert!(!after(sent, code), "反問過 {code}");
+        }
+        for code in ["TOOL_OUTCOME_UNKNOWN", "TOOL_NOT_STARTED"] {
+            assert!(after("", code), "{code}");
+            assert!(!after("R ask i c", code), "停在核准 {code}");
+        }
+    }
+
+    #[test]
+    fn a_result_that_cannot_be_read_is_unknown() {
+        for data in [
+            json!({ "callId": "c" }),
+            json!({ "callId": "c", "isError": "no" }),
+            json!({ "callId": "c", "isError": true, "error": {} }),
+            json!({ "callId": "c", "isError": true, "error": { "code": 1 } }),
+        ] {
+            let mut script = Script::new("R turn\nR call c");
+            script.push("R", "tool/result", &data);
+            assert_eq!(names(&live(&script)), ["R 1"], "{data}");
+        }
+    }
+
+    /// 收尾都還沒寫就當掉：子代理的日誌讀到檔尾就判，主對話的等接回時補的那幾行。
+    #[test]
+    fn a_subagent_log_nobody_opens_is_judged_at_its_end() {
+        let said = |text: &str| Disk::of(&Script::new(text)).load().1;
+        let background = "R turn\nR call d subagent\nR bg A d\nR ok d\nA turn\nA call c";
+        assert_eq!(said(background).len(), 2);
+        assert!(said(background)[0].contains("共 1 筆"));
+        assert!(said(background)[1].contains("tools:A\" seq 1 "));
+
+        let foreground = "R turn\nR call d task\nR fg A d\nA call c\nR ask i c";
+        assert_eq!(said(foreground), Vec::<String>::new());
+        assert_eq!(said(&format!("{foreground}\nR resume\nR allow i")).len(), 2);
+
+        assert_eq!(said("R turn\nR call c"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_subagent_log_that_cannot_be_read_is_said_so() {
+        let script = Script::new("R turn\nR call d subagent\nR bg A d\nR ok d\nA turn\nA call c");
+        let why = |ruin: &dyn Fn(&Disk, &Path)| {
+            let disk = Disk::of(&script);
+            ruin(&disk, &disk.layout("A").log);
+            let (_, said) = disk.load();
+            assert_eq!(said.len(), 1, "{said:?}");
+            assert!(
+                said[0].contains("tools:A") && said[0].contains("這份算不出來"),
+                "{said:?}"
+            );
+            assert!(!said[0].contains("SECRET"));
+            said[0].clone()
+        };
+        why(&|disk, _| std::fs::remove_dir_all(disk.layout("A").session_dir).unwrap());
+        why(&|_, log| std::fs::remove_file(log).unwrap());
+        let old =
+            why(&|_, log| std::fs::rename(log, log.with_file_name("session.v1.jsonl")).unwrap());
+        assert!(old.contains("別版的格式"));
+        why(&|disk, log| {
+            std::fs::rename(log, disk.0.join("elsewhere")).unwrap();
+            std::os::unix::fs::symlink(disk.0.join("elsewhere"), log).unwrap();
+        });
+        why(&|disk, _| {
+            let directory = disk.layout("A").session_dir;
+            std::fs::rename(&directory, disk.0.join("elsewhere")).unwrap();
+            std::os::unix::fs::symlink(disk.0.join("elsewhere"), directory).unwrap();
+        });
+        let text = header("A") + &script.text("A");
+        why(&|disk, _| disk.write("A", &text.replace("\"thread\"", "\"other\"")));
+        why(&|disk, _| disk.write("A", &text.replace("tools:A", "tools:B")));
+        why(&|disk, _| disk.write("A", &format!("{}SECRET\n{}", header("A"), script.text("A"))));
+    }
+
+    /// 算不出來的那一份可能也用了同一個 `callId`：同時派出的那一個不能靠核准說自己沒執行。
+    #[test]
+    fn an_unreadable_sibling_makes_the_approval_ambiguous() {
+        let script = Script::new(
+        "R turn\nR call d task\nR call e task\nR fg A d\nR fg B e\nA call c\nB call c\nR ask i c\nR seed",
+    );
+        let disk = Disk::of(&script);
+        std::fs::remove_file(disk.layout("B").log).unwrap();
+        let (_, said) = disk.load();
+        assert!(said[0].contains("tools:B"));
+        assert!(said[2].contains("tools:A"), "{said:?}");
+    }
+
+    #[test]
+    fn a_subagent_opened_again_goes_on_from_where_it_was_read() {
+        let disk = Disk::of(&Script::new(
+            "R turn\nR call d subagent\nR bg A d\nR ok d\nA turn\nA call c",
+        ));
+        let (mut ledger, _) = disk.load();
+        ledger.opened(7, &disk.layout("A"), &id_of("A"), None);
+        let rest =
+            Script::new("A turn\nA call c\nA err c TOOL_OUTCOME_UNKNOWN\nA turn\nA call c\nA fail");
+        feed(&mut ledger, &rest.lines[2..]);
+        assert_eq!(names(&ledger.found), ["A 4"]);
+    }
+
+    #[test]
+    fn a_subagent_whose_log_became_readable_is_read_when_it_is_opened() {
+        let script = Script::new("R turn\nR call d subagent\nR bg A d\nR ok d\nA turn\nA call c");
+        let disk = Disk::of(&script);
+        std::fs::remove_file(disk.layout("A").log).unwrap();
+        let (mut ledger, _) = disk.load();
+        disk.write("A", &(header("A") + &script.text("A")));
+        ledger.opened(7, &disk.layout("A"), &id_of("A"), None);
+        let rest = Script::new("A turn\nA call c\nA seed");
+        feed(&mut ledger, &rest.lines[2..]);
+        assert_eq!(names(&ledger.found), ["A 1"]);
+    }
+
+    #[test]
+    fn the_subagents_of_the_conversation_it_was_forked_from_are_not_read() {
+        let fork = "R turn\nR call d subagent\nR bg A d\nR ok d\nR end\nR fork";
+        assert_eq!(Disk::of(&Script::new(fork)).load().1, Vec::<String>::new());
+        let own = format!("{fork}\nR turn\nR call e subagent\nR bg B e");
+        let (_, said) = Disk::of(&Script::new(&own)).load();
+        assert_eq!(said.len(), 1);
+        assert!(said[0].contains("tools:B"));
+    }
+
+    #[test]
+    fn a_fork_is_not_somebodys_subagent() {
+        let mut header = json!({ "parentSession": "a" });
+        assert_eq!(parent_of(header.to_string().as_bytes()), Some("a".into()));
+        header["isSeeded"] = json!(true);
+        assert_eq!(parent_of(header.to_string().as_bytes()), None);
+    }
+
+    #[test]
+    fn loading_says_the_total_and_lists_the_last_twenty() {
+        let steps = |n: usize| "R turn\nR call c\nR err c MCP_TIMEOUT\n".repeat(n);
+        let (_, said) = Disk::of(&Script::new(&steps(20))).load();
+        assert_eq!(said.len(), 21);
+        assert!(said[0].ends_with("共 20 筆"));
+        let (ledger, said) = Disk::of(&Script::new(&steps(21))).load();
+        assert_eq!(said.len(), 21);
+        assert!(said[0].ends_with("共 21 筆，列最後 20 筆"));
+        assert!(said[1].contains(" seq 4 ") && said[20].contains(" seq 61 "));
+        assert!(ledger.found.is_empty());
+    }
+
+    #[test]
+    fn what_is_printed_is_escaped_and_short_and_has_no_arguments() {
+        let long = "x".repeat(SHOWN + 1);
+        let script = Script::new(&format!(
+            "R turn\nR call c mcp__{long}\nR err c A\u{1b}[2J\u{202e}"
+        ));
+        let line = live(&script)[0].to_string();
+        assert!(!line.contains("SECRET"));
+        assert!(!line.contains('\u{1b}') && !line.contains('\u{202e}'));
+        assert!(!line.contains(&long) && line.contains('…'));
+        let script = Script::new("R turn\nR call c\nR seed");
+        assert_eq!(
+            live(&script)[0].to_string(),
+            "日誌 \"thread\" seq 1 callId \"c\" 工具 \"mcp__crm__send\"，沒有結果"
+        );
+    }
+
+    #[test]
+    fn directory_names_are_the_ones_node_uses() {
+        let vectors: Vec<Value> =
+            serde_json::from_str(include_str!("../../../session-directory-vectors.json")).unwrap();
+        assert!(vectors.len() > 5);
+        for vector in vectors {
+            let id = vector["id"].as_str().unwrap();
+            assert_eq!(directory_name(id), vector["directory"], "{id}");
+        }
+    }
+}

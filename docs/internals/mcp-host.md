@@ -97,7 +97,7 @@
 | `mcp/bridge.rs` | 跑上面這些的執行緒、每一次請求、重連與重送 |
 | `mcp/wait.rs` | 一句話還能等多久重連 |
 | `mcp/service.rs`、`mcp/named.rs`、`mcp/wrap.rs` | 插件、服務、名字表、包 stdio server |
-| `composition/mcp_port.rs`、`composition/mcp_check.rs` | 組合行程代發、核准檢查 |
+| `composition/mcp_port.rs`、`composition/mcp_check.rs`、`composition/unknown_calls.rs` | 組合行程代發、核准檢查、算結果不明的呼叫 |
 | `wake.rs`、`tls.rs`、`proxy.rs` | 叫醒宿主、TLS、代理 |
 
 測試在 `host/tests/` 的 `mcp*.rs`、`tls*.rs`、`proxy.rs` 和 `host.rs` 的 `calls::mcp`。假 server 在 `host/tests/common/fake_mcp.rs`，`host/examples/fake_mcp_server.rs` 把它包成執行檔。
@@ -280,6 +280,15 @@
 - 只認經這個把手收下的行。反問後續、換綁定重送時還沒有結果，照放；前景子代理從頭重跑時會再記一行 `tool/call`，也照放。
 - `resources/` 方法與 `mcp_open` 不執行工具，不等。
 - 拒絕時 stderr 一樣記一行「拒絕 mcp_call」。
+
+#### 結果不明的呼叫
+
+核准檢查開著時，組合行程從會話日誌算出送出去了、卻不知道做完沒有的 MCP 呼叫（`composition/unknown_calls.rs`），只寫 stderr，不擋。一筆是「日誌 id＋第一行 `tool/call` 的 `seq`」，判過就定案。
+
+- **沒有結果的**：這份日誌遇到 `session/end-seed` 或不是 `resume` 的 `turn/start` 時判。子代理另外看自己的 `turn/end`、`turn/failed`；前景的等派它的那次呼叫收掉；接回時沒打開的讀到檔尾就判。最後一次核准不是 `allowed-once` 就是沒執行，其餘算不明；反問過之後才被拒絕的也算不明。前景子代理的核准記在主對話，同時派出的搶同一個 `callId` 時分不清，算不明。
+- **有結果的**：照 `session-log-outcome-codes.json`。`notSent` 的碼和沒帶碼的錯誤，只有前面已經送出過（反問過，或接回的次數比核准多）才算。不在表上的碼算不明。Node 補的 `TOOL_OUTCOME_UNKNOWN` 當作沒有結果。
+- **接回舊對話時**：連 `subagent/catalog` 指到的子代理日誌一起唯讀讀一遍，先印總數再列最後 20 筆。讀不到、壞掉或別版格式的，記一行「這份算不出來」。之後每多一筆記一行，帶日誌 id、`seq`、`callId`、工具名和原因，不帶參數與 server 的訊息。
+- **會多算**：還沒送出就按停止的 `ABORTED`，和反問過之後清楚回報的失敗。**會漏**：server 要求答不了的輸入，以及目錄還沒落盤就當掉的子代理。
 
 #### 仍擋不住的
 

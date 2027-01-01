@@ -10,6 +10,7 @@
 //!   `log_flush`、`log_close` 也回錯，先前收下的行照寫。
 //! - MCP 呼叫轉給宿主之前，[`LogPort::confirm`] 問那一次的 `tool/call` 落盤了沒有。問題跟日誌的呼叫排同一個佇列，所以先交的行都處理完才答；
 //!   答「落盤了」要這份日誌收下的行全在磁碟上（還沒寫的馬上寫，不等窗口），而且這個 `callId` 的最後一行是 `tool/call`。只認經這個把手收下的行。
+//! - 收下的行也餵給 [`super::unknown_calls`]，記出結果不明的 MCP 呼叫；同 `confirm`，有核准檢查時才做。
 //! - 會話根是自己的 argv 給的：葉子送來的 `root` 要和它相同，其餘只送名字，每一個都要是單一路徑元件。
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -22,6 +23,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::approval_gate::{Gate, Source};
+use super::unknown_calls::Ledger as UnknownCalls;
 use crate::host_protocol::{CallError, ErrorCode};
 use crate::pair::{Pair, SendError};
 use crate::session_log::{
@@ -388,6 +390,8 @@ struct Worker {
     ledger: Option<Ledger>,
     /// 有值才記工具呼叫、才答 [`Job::Confirm`]。
     confirm: Option<Sender<Confirmed>>,
+    /// 跟 `confirm` 同開同關。
+    unknown: Option<UnknownCalls>,
     waker: Waker,
     sessions: HashMap<u64, Session>,
     next: u64,
@@ -403,6 +407,7 @@ impl Worker {
         Worker {
             out,
             ledger,
+            unknown: confirm.is_some().then(UnknownCalls::default),
             confirm,
             waker,
             sessions: HashMap::new(),
@@ -449,6 +454,7 @@ impl Worker {
                     } => self.confirm(call, log, &tool_call),
                     Job::Reset => {
                         self.release_all();
+                        self.unknown = self.unknown.take().map(|_| UnknownCalls::default());
                         if let Some(ledger) = self.ledger.as_mut() {
                             if let Some(gate) = ledger.gate.as_mut() {
                                 gate.disconnected();
@@ -531,6 +537,9 @@ impl Worker {
                 if self.confirm.is_some() {
                     session.note_calls(from);
                 }
+                if let Some(unknown) = self.unknown.as_mut() {
+                    unknown.append(log, &session.buffer[from..]);
+                }
                 if let Some(why) = session.failed.clone() {
                     return self.reply(generation, call, Err(service(why)));
                 }
@@ -556,6 +565,9 @@ impl Worker {
                     None => Err(missing()),
                 };
                 self.sessions.remove(&log);
+                if let Some(unknown) = self.unknown.as_mut() {
+                    unknown.closed(log);
+                }
                 self.reply(generation, call, outcome);
             }
         }
@@ -569,6 +581,7 @@ impl Worker {
         source: Option<Box<Source>>,
     ) -> Result<Value, CallError> {
         let log = layout.log.clone();
+        let traced = self.unknown.is_some().then(|| layout.clone());
         let writer = match start {
             Start::Create { header } => Writer::create(layout, id, header.as_bytes()),
             Start::Resume { events } => Writer::open(layout, id).and_then(|(writer, prefix)| {
@@ -585,6 +598,13 @@ impl Worker {
         .map_err(|error| writer_error(&error))?;
         let handle = self.next;
         self.next += 1;
+        if let (Some(unknown), Some(layout)) = (self.unknown.as_mut(), traced) {
+            let header = match start {
+                Start::Create { header } => Some(header.as_str()),
+                Start::Resume { .. } => None,
+            };
+            unknown.opened(handle, &layout, id, header);
+        }
         self.sessions
             .insert(handle, Session::new(writer, log, source));
         Ok(json!({ "log": handle }))

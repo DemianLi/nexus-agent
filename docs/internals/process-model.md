@@ -197,7 +197,7 @@ stdio 的 MCP server 由宿主起，不受這份限制，`TMPDIR` 跟 `serve` �
 會話日誌也由組合行程寫時，組合行程另外對帳：
 
 - `approval/asked` 要有它判過的紀錄，`approval/decided` 要對得上開著的詢問。對不上時記一行 `核准對不上：…`，那一筆照樣寫進去。對話行程重起後補寫的、函式閘門問的、分叉抄來的，也會被記到。
-- `approval/decided` 是 `allowed-once` 時，組合行程要先收過那個工具的核准，而且同一個 `id` 還沒用掉。不符就整批不寫，回 `approval_refused`，記一行 `拒收一批日誌：…`，那份日誌從此停止寫入，只能讀。那一批解不開或沒有以換行結尾也一樣。
+- `approval/decided` 是 `allowed-once` 時，組合行程要先收過那個工具的核准，而且同一個 `id` 還沒用掉。不符就整批不寫，回 `approval_refused`，記一行 `拒收一批日誌：…`，那份日誌到這條對話的行程收掉為止不再收新的行，重開後又寫得進去。那一批解不開或沒有以換行結尾也一樣。
 - `sandbox/mode`、`approval/policy`、`permission/preset` 的值不在允許的範圍時，同樣整批不寫。`sandbox/mode` 和 `approval/policy` 的 `source` 只能沒有或是 `delegation`，帶 `delegation` 的 `approval/policy` 只能是 `never`，`preset` 要是非空字串。這裡不檢查 `preset` 有沒有在部署的組合表上。組合行程自己判斷核准時不看日誌裡的這些值。
 - 分叉的第一批裡抄來的核准，拿來源日誌同一個 `seq` 和 `id` 核對。裡面有 `allowed-once` 而來源讀不到時，分叉失敗。同一個 `id` 的 `approval/asked`，`seq`、`toolName`、`callId` 也要和來源相同。只比第一批。
 
