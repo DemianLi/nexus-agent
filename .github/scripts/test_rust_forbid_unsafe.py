@@ -39,8 +39,6 @@ CONFIGS = {
 }
 # 只有這幾種組態編得到的檔；其餘的檔四種都要編到。
 ONLY_IN = {'test_vectors.rs': ('測試',), 'host/test_plugin.rs': ('test-hooks', '測試')}
-# 沒有代號的錯裡，不帶相依就一定會有的。其餘的（讀不到 `include!` 的檔、沒有的環境變數）表示有一段原始碼沒看到。
-EXPECTED_UNCODED = ('cannot find macro', 'aborting due to')
 # 跟組態無關的反例只編這兩種，省時間。
 TWO = ('出貨', '測試')
 Seen = set[tuple[str, int, str]]
@@ -75,8 +73,7 @@ def diagnostics(src: Path, root: str, flags: tuple[str, ...]) -> Seen:
         if diagnostic.get('level') != 'error':
             continue
         code = (diagnostic.get('code') or {}).get('code') or diagnostic['message']
-        if not code.startswith(EXPECTED_UNCODED):
-            seen |= {(s['file_name'], s['line_start'], code) for s in diagnostic['spans'] if s['is_primary']}
+        seen |= {(s['file_name'], s['line_start'], code) for s in diagnostic['spans'] if s['is_primary']}
     return seen
 
 
@@ -109,6 +106,7 @@ def problems(src: Path, configs: Iterable[str]) -> list[str]:
     for name, (strict_run, plain_runs) in runs.items():
         strict = strict_run.result()
         seen = set().union(*(run.result() for run in plain_runs))
+        # 缺相依的錯都有代號；沒有代號的是讀不到 `include!` 的檔、沒有的環境變數、展不開的巨集。
         unread = sorted((rel, line, code) for rel, line, code in seen if ' ' in code)
         errors += [f'{rel}:{line}：{name}組態有一段原始碼編譯器沒看到：{code}' for rel, line, code in unread]
         seen |= {(rel, line, code) for rel, line, code in strict if rel == 'lib.rs' and code == 'E0453'}
@@ -202,7 +200,8 @@ class ForbidUnsafe(unittest.TestCase):
             ('#[cfg(all(debug_assertions, not(feature = "test-hooks")))] #[allow(unsafe_code)]', {'開發'}),
             ('#[cfg(all(feature = "test-hooks", not(test)))] #[allow(unsafe_code)]', {'test-hooks'}),
         ]
-        added = ''.join(f'{loosen} pub fn sneaky_{n}() {{ unsafe {{}} }}\n' for n, (loosen, _) in enumerate(cases))
+        # 裡面沒有 `unsafe`：只放寬也要紅。
+        added = ''.join(f'{loosen} pub fn sneaky_{n}() {{}}\n' for n, (loosen, _) in enumerate(cases))
         want = {self.loose(f'lib.rs:{line}', name) for line, (_, names) in enumerate(cases, start=first) for name in names}
         self.assertEqual(set(self.replaced('lib.rs', ALLOW_SYS, ALLOW_SYS + added, configs=CONFIGS)), want)
 
