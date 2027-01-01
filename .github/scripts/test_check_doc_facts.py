@@ -21,6 +21,7 @@ use std::time::Duration;
 use crate::frames::{self, MAX_FRAME, deep::{Unused, DEEP}};
 use crate::other::HIDDEN as RENAMED;
 use crate::missing::ABSENT;
+use LONELY;
 
 pub const PLAIN: usize = 4096;
 pub const TYPED: u64 = 4_096u64;
@@ -41,6 +42,9 @@ pub const PATHED: std::time::Duration =
 pub const TWICE: Duration = Duration::from_secs(PLAIN_SECS) * 2;
 pub const PLAIN_SECS: u64 = 15;
 pub const SUM: Duration = WAIT + WAIT;
+pub const DOUBLED: Duration = 2 * WAIT;
+pub const HALF: Duration = Duration::from_millis(1) / 2;
+pub const BY_PATH: usize = crate::other::HIDDEN;
 pub const PER_MIB: u64 = 209;
 pub const STALL_MS: u64 = 250;
 
@@ -49,6 +53,12 @@ pub const CALLED: usize = size_of::<u64>();
 pub const OUTSIDE: u64 = u64::MAX;
 pub const ALIASED: usize = RENAMED;
 pub const LOST: usize = ABSENT;
+pub const BARE: usize = LONELY;
+pub const ELSEWHERE: usize = gone::PLAIN;
+pub const ZERO: usize = 4 / 0;
+pub const NESTED_WAIT: Duration = Duration::from_millis(WAIT);
+pub const WEEK: Duration = Duration::from_weeks(1);
+pub const STRANGE: Duration = Instant::from_secs(1);
 pub const FLOATING: f64 = 0.9;
 pub const UNEVEN: usize = 10 / 4;
 pub const MIXED: Duration = WAIT + 5;
@@ -76,12 +86,14 @@ export const LARGEST_MS = 2 ** 31 - 1;
 export const SLICE = 64 * 1024;
 export const BORROWED = SHARED * 2;
 export const FOREIGN = LIB;
+export const DOTTED = Lib.SHARED;
 export const TABLE = { a: 1 } as const;
 export class Port {}
 '''
 FILES = {
     'src/a.rs': RS,
     'src/frames.rs': FRAMES,
+    'src/extra/frames.rs': 'pub const UNRELATED: usize = 1;\n',
     'src/other.rs': 'pub const MAX_FRAME: usize = 1;\npub const HIDDEN: usize = 9;\n',
     'src/frames/deep.rs': 'pub const DEEP: usize = 3;\n',
     'web/b.ts': TS,
@@ -90,6 +102,7 @@ FILES = {
     'two/dup.rs': 'pub struct Dup;\n',
     'docs/near.rs': 'pub const NEAR: usize = 8;\n',
     'docs/note.py': 'X = 1\n',
+    'docs/code.txt': 'const X = 1;\n',
 }
 DOC = 'docs/x.md'
 
@@ -157,11 +170,11 @@ class Evaluate(WithRepo):
     def test_known_forms(self) -> None:
         for name, amount in {
             'PLAIN': 4096, 'TYPED': 4096, 'PRODUCT': 2097152, 'SHIFTED': 1048576, 'GROUPED': 1048554, 'LATER': 4194304,
-            'IMPORTED': 1048576, 'NESTED': 3, 'QUALIFIED': 262144, 'VIA_MODULE': 262144, 'SAME': 7,
+            'IMPORTED': 1048576, 'NESTED': 3, 'QUALIFIED': 262144, 'VIA_MODULE': 262144, 'BY_PATH': 9, 'SAME': 7,
         }.items():
             with self.subTest(name):
                 self.assertEqual(self.value('src/a.rs', name), Value(Fraction(amount)))
-        for name, milliseconds in {'WAIT': 1500, 'LONG': 300_000, 'PATHED': 2, 'TWICE': 30_000, 'SUM': 3000}.items():
+        for name, milliseconds in {'WAIT': 1500, 'LONG': 300_000, 'PATHED': 2, 'TWICE': 30_000, 'SUM': 3000, 'DOUBLED': 3000, 'HALF': Fraction(1, 2)}.items():
             with self.subTest(name):
                 self.assertEqual(self.value('src/a.rs', name), Value(Fraction(milliseconds), time=True))
         for name, amount in {'TICK_MS': 2000, 'LARGEST_MS': 2147483647, 'SLICE': 65536, 'BORROWED': 1024}.items():
@@ -179,8 +192,8 @@ class Evaluate(WithRepo):
     def test_what_cannot_be_computed_is_red(self) -> None:
         started = process_time()
         for path, names in {
-            'src/a.rs': ('CAST', 'CALLED', 'OUTSIDE', 'ALIASED', 'LOST', 'FLOATING', 'UNEVEN', 'MIXED', 'TIMED_TWICE', 'LOOP', 'PING', 'HUGE', 'TEXT', 'ARRAY', 'TWO'),
-            'web/b.ts': ('FOREIGN', 'TABLE'),
+            'src/a.rs': ('CAST', 'CALLED', 'OUTSIDE', 'ALIASED', 'LOST', 'BARE', 'ELSEWHERE', 'ZERO', 'NESTED_WAIT', 'WEEK', 'STRANGE', 'FLOATING', 'UNEVEN', 'MIXED', 'TIMED_TWICE', 'LOOP', 'PING', 'HUGE', 'TEXT', 'ARRAY', 'TWO'),
+            'web/b.ts': ('FOREIGN', 'DOTTED', 'TABLE'),
         }.items():
             for name in names:
                 with self.subTest(name), self.assertRaisesRegex(Mismatch, '算不出來'):
@@ -219,7 +232,7 @@ class Numbers(WithRepo):
     def test_numbers_without_a_unit_are_optional_but_checked(self) -> None:
         self.green(
             '最多 4096 條', '[t23] 表、s20、x64、v5s', '關掉是 `--idle-ms 0`',
-            '最多 4096 條<!-- 常數 src/a.rs#PLAIN -->', '最多 4096<!-- 常數 src/a.rs#PLAIN -->', '一次 3 個呼叫<!-- 常數 src/a.rs#NESTED -->',
+            '最多 4096 條<!-- 常數 src/a.rs#PLAIN -->', '最多 4096<!-- 常數 src/a.rs#PLAIN -->', '最多 2^12 條<!-- 常數 src/a.rs#PLAIN -->', '一次 3 個呼叫<!-- 常數 src/a.rs#NESTED -->',
         )
         self.red(
             '最多 4095 條<!-- 常數 src/a.rs#PLAIN -->', '最多 250 次<!-- 常數 src/a.rs#STALL_MS -->', '最多 1500<!-- 常數 src/a.rs#WAIT -->',
@@ -244,6 +257,7 @@ class Numbers(WithRepo):
             '等 1.5 秒<!-- 常數：src/a.rs#WAIT -->',
             '等 1.5 秒<!-- 常數 -->',
             '等 1.5 秒<!-- 常數 note.py#X -->',
+            '留 1 B<!-- 常數 code.txt#X -->',
             '等 4096 ms<!-- 常數 src/a.rs#PLAIN -->',
             '一框 1500 bytes<!-- 常數 src/a.rs#WAIT -->',
             '一框 250 bytes<!-- 常數 src/a.rs#STALL_MS -->',
@@ -264,15 +278,25 @@ class Numbers(WithRepo):
         [error] = self.errors('第一行\n等 2 秒<!-- 常數 src/a.rs#WAIT -->')
         for part in ('第 2 行', '文件寫 2 秒', 'WAIT 是 1.5 秒'):
             self.assertIn(part, error)
+        for doc, part in {
+            '等 2 秒<!-- 常數 src/a.rs#WAIT -->': '「2 秒」的標記',
+            '最多 9 條<!-- 常數 src/a.rs#LATER -->': '「9」的標記',
+            '最多 8 條<!-- 常數 src/a.rs#LATER -->': 'LATER 是 4194304',
+            '等 4096 ms<!-- 常數 src/a.rs#PLAIN -->': '看不出時間單位',
+            '等 2^200 ms<!-- 常數 src/a.rs#WAIT -->': '次方太大',
+        }.items():
+            with self.subTest(doc):
+                self.assertIn(part, self.errors(doc)[0])
         [error] = self.errors('\n\n等 2 秒')
         self.assertIn('第 3 行：「2 秒」沒有標出處', error)
 
     def test_code_blocks(self) -> None:
         block = '```text\nx [--stall-ms 250] [--idle-ms 0]\n  # 等 2 s\n```\n'
         stall, tick = '<!-- 常數 src/a.rs#STALL_MS -->', '<!-- 常數 web/b.ts#TICK_MS -->'
-        self.green(f'{block}{stall}\n{tick}\n', f'{block}{stall}{tick}', '```\nx\n```\n', '````\n```\n````\n')
+        self.green(f'{block}{stall}\n{tick}\n', f'{block}{stall}{tick}', '```\nx\n```\n', '````\n```\n````\n', '```\n```x\n```\n', '```\nx\n```\n最多 4096 條<!-- 常數 src/a.rs#PLAIN -->')
         self.red(block, f'{block}{stall}', f'{block}{stall}\n{tick}\n{tick}', '```\n沒有收尾')
         self.assertEqual(len(self.errors(f'{block}{tick}\n{stall}')), 2)
+        self.assertEqual(len(self.errors(f'{block}\n{stall}{tick}')), 3)
 
 
 class References(WithRepo):

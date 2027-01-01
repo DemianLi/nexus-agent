@@ -141,12 +141,9 @@ class Repo:
     def check_symbol(self, doc: str, path: str, symbol: str) -> None:
         file = self.resolve(doc, path)
         # `Kernel::run` 是方法，不在 `Kernel` 的本體裡：型別與方法各要有定義。
-        owner, _, member = symbol.rpartition('::')
-        names = [symbol] if not owner else [f'{owner.rpartition("::")[2]}.{member}']
+        parts = symbol.split('::')
         source = self.text(file)
-        if any(defines(file, source, name) for name in names):
-            return
-        if owner and all(defines(file, source, name) for name in (*owner.split('::'), member)):
+        if defines(file, source, '.'.join(parts[-2:])) or all(defines(file, source, part) for part in parts):
             return
         raise Mismatch(f'{file} 沒有 {symbol} 的定義。改名或搬走了就改文件')
 
@@ -190,7 +187,7 @@ class Repo:
 
         def walk(node: ast.expr) -> Value:
             match node:
-                case ast.Constant(value=int() as value) if not isinstance(value, bool):
+                case ast.Constant(value=int() as value):
                     return Value(Fraction(value))
                 case ast.Name(id=name):
                     return self._constant(self._owner(file, [], name, unknown), name, above)
@@ -219,7 +216,7 @@ class Repo:
                     return Value(a.amount / b, a.time)
                 case ast.BinOp(left=left, op=ast.LShift() | ast.Pow() as op, right=right):
                     a, b = number(left), number(right)
-                    if not (a.denominator == b.denominator == 1 and 0 <= b <= 128 and abs(a) <= 1 << 64):
+                    if not 0 <= b <= 128:
                         raise unknown
                     return Value(a * 2**b if isinstance(op, ast.LShift) else a**b)
             raise unknown
@@ -235,7 +232,7 @@ class Repo:
         if file.endswith('.rs'):
             paths = [modules] if modules else _used(definitions(file, self.text(file), name)[0], name)
             ends = {end for path in paths if path for end in (f'/{path[-1]}.rs', f'/{path[-1]}/mod.rs')}
-            found = [f for f in self.files if f.endswith(tuple(ends)) and name in self.text(f) and definitions(f, self.text(f), name)[1]]
+            found = [f for f in self.files if f.endswith(tuple(ends)) and definitions(f, self.text(f), name)[1]]
         else:
             sources = re.findall(rf"import\s*(?:type\s*)?\{{[^}}]*\b{name}\b[^}}]*\}}\s*from\s*'(\.[^']+)\.js'", self.text(file))
             bases = {posixpath.normpath(posixpath.join(posixpath.dirname(file), source)) for source in sources if not modules}
@@ -419,7 +416,7 @@ class Checker:
                 continue
             fence = None
             marks: list[tuple[int, re.Match[str]]] = []
-            while fenced and i < len(lines) and MARK.search(lines[i]) and not COMMENT.sub('', lines[i]).strip():
+            while i < len(lines) and MARK.search(lines[i]) and not COMMENT.sub('', lines[i]).strip():
                 marks += [(i + 1, mark) for mark in MARK.finditer(lines[i])]
                 i += 1
             if len(marks) != len(fenced):
