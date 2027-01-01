@@ -10,8 +10,9 @@ use std::process::Command as Process;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use nexus_host::mcp::bridge::{Bridge, Command, CLOSE_WAIT};
+use nexus_host::mcp::bridge::{Action, Bridge, Command, Outcome, CLOSE_WAIT};
 use nexus_host::mcp::config::Server;
+use nexus_sandbox_spawner::supervisor::sweep::read_member;
 use serde_json::{json, Value};
 
 const ALONE: &str = "NEXUS_SHUTDOWN_TEST_ALONE";
@@ -125,13 +126,11 @@ while IFS= read -r line; do
 done
 "#;
 
-/// 不在了，或已是殭屍（孤兒的收屍者在容器裡可能不收）。
+/// 不在了，或已經結束、等人收屍或正在被收（孤兒的收屍者在容器裡可能不收）。
 fn gone(pid: &str) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
-        stat.rsplit(')')
-            .next()
-            .is_some_and(|rest| rest.trim_start().starts_with('Z'))
-    })
+    read_member(pid.parse().expect("pid"))
+        .expect("讀行程狀態")
+        .is_none_or(|member| member.dead())
 }
 
 fn temp_dir() -> PathBuf {
@@ -171,10 +170,13 @@ fn 解析卡住時丟掉橋_正在列工具的_server_與它的子行程都收�
     drop(bridge);
     // SIGKILL 送出後行程還要一兩毫秒才結束，所以輪詢。
     let deadline = Instant::now() + Duration::from_secs(1);
-    while Instant::now() < deadline && !pids.iter().all(|pid| gone(pid)) {
+    let left = loop {
+        let left: Vec<_> = pids.iter().filter(|pid| !gone(pid)).collect();
+        if left.is_empty() || Instant::now() >= deadline {
+            break left;
+        }
         std::thread::sleep(Duration::from_millis(5));
-    }
-    let left: Vec<_> = pids.iter().filter(|pid| !gone(pid)).collect();
+    };
     assert!(left.is_empty(), "橋回來 1 秒後還活著：{left:?}（{pids:?}）");
     assert!(!RESOLVED.load(Ordering::SeqCst), "解析要還卡著");
     let _ = std::fs::remove_dir_all(&dir);
@@ -187,7 +189,42 @@ extern "C" fn hold_this_thread(_signal: c_int) {
     BRIDGE_FREED.store(true, Ordering::SeqCst);
 }
 
-/// 只讓橋的執行緒收到訊號，在處理函式裡睡 8 秒。
+/// 這條執行緒正停在 `epoll_wait`，而且沒有設期限（沒有計時器在等）。
+/// `/proc/<pid>/task/<tid>/syscall` 的欄位是系統呼叫的號碼、六個引數、sp、pc；沒停下來時整行是 `running`，停在系統呼叫以外時號碼是 -1、沒有引數。
+fn parked(syscall: &str) -> bool {
+    let fields: Vec<&str> = syscall.split_whitespace().collect();
+    let number = fields.first().and_then(|number| number.parse().ok());
+    #[cfg(target_arch = "x86_64")]
+    let waits = [libc::SYS_epoll_wait, libc::SYS_epoll_pwait];
+    #[cfg(not(target_arch = "x86_64"))]
+    let waits = [libc::SYS_epoll_pwait];
+    // 期限是 C 的 int，-1 在高 32 位可能補 0 也可能補 1。
+    number.is_some_and(|number| waits.contains(&number))
+        && fields
+            .get(4)
+            .is_some_and(|timeout| timeout.ends_with("ffffffff"))
+}
+
+#[test]
+fn 沒有期限的_epoll_wait_才算閒著() {
+    let line = |number: libc::c_long, timeout: &str| {
+        format!("{number} 0x3 0x7f00 0x400 {timeout} 0x0 0x8 0x7ffc 0x7f89\n")
+    };
+    assert!(parked(&line(libc::SYS_epoll_pwait, "0xffffffffffffffff")));
+    assert!(parked(&line(libc::SYS_epoll_pwait, "0xffffffff")));
+    #[cfg(target_arch = "x86_64")]
+    assert!(parked(&line(libc::SYS_epoll_wait, "0xffffffff")));
+    assert!(!parked(&line(libc::SYS_epoll_pwait, "0x0")), "只看一眼");
+    assert!(!parked(&line(libc::SYS_epoll_pwait, "0x3e8")), "有計時器");
+    assert!(!parked(&line(libc::SYS_futex, "0xffffffff")), "在等鎖");
+    assert!(!parked("running\n"));
+    assert!(!parked("-1 0x7ffc 0x7f89\n"), "停在系統呼叫以外");
+}
+
+/// 等橋的執行緒閒下來，再只讓它收到訊號，在處理函式裡睡 8 秒。
+///
+/// 閒著時它沒有握著鎖。停在別的地方，它可能正握著收件匣或記憶體配置的鎖（musl 整個行程共用一把），
+/// 主執行緒要用就得等它醒，測到的就不是上限。呼叫前不能留著會自己醒來的工作。
 // 只裝 SIGUSR1 的處理函式，不動 SIGCHLD，不會讓核心自動收別人的子行程。
 #[allow(clippy::disallowed_methods)]
 fn hold_bridge_thread() {
@@ -199,6 +236,9 @@ fn hold_bridge_thread() {
                 .is_ok_and(|name| name.trim() == "nexus-host-mcp")
         })
         .expect("橋的執行緒");
+    wait_until("橋的執行緒閒下來", || {
+        parked(&std::fs::read_to_string(task.join("syscall")).expect("讀執行緒的系統呼叫"))
+    });
     let tid: libc::pid_t = task
         .file_name()
         .and_then(|name| name.to_str())
@@ -229,13 +269,13 @@ fn 橋的執行緒卡住時丟掉橋_等滿上限並記一行() {
     }
     assert_eq!(CLOSE_WAIT, Duration::from_millis(5500));
     let bridge = Bridge::start(common::client(), Vec::new()).expect("起橋");
-    // 執行緒的名字是它自己起來之後才設的：等它處理過一個命令。
-    open(
-        &bridge,
-        1,
-        json!({ "transport": "stdio", "command": "/nonexistent/prog", "env": {}, "credentialEnv": [] }),
-    );
-    common::wait_for(&bridge, |_| true);
+    // 執行緒的名字是它自己起來之後才設的：等它處理過一個命令。池是空的，所以這個命令不會留下連線或計時器。
+    bridge.send(Command::Control {
+        id: 1,
+        server: "none".into(),
+        action: Action::Status,
+    });
+    common::wait_for(&bridge, |outcome| matches!(outcome, Outcome::Done { .. }));
     hold_bridge_thread();
     let took = timed_drop(bridge);
     assert!(took >= Duration::from_millis(5500), "只等了 {took:?}");
