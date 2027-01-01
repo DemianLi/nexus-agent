@@ -355,7 +355,7 @@ export function shippedRows(root: string): ShippedRow[] {
   });
 }
 
-/** 出貨的行程模型；那一列不在或沒寫 `mode` 時這道閘當成 `single`（從嚴：照查下面那幾條）。 */
+/** 出貨的行程模型；那一列不在就是 `single`。 */
 export function shippedProcessModel(root: string): string {
   const row = rawRows(root).find((found) => found.id === 'process-model');
   return typeof row?.config?.mode === 'string' ? row.config.mode : 'single';

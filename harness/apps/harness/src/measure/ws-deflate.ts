@@ -54,9 +54,12 @@ export interface MeasuredServeOptions {
   readonly turns?: number;
 }
 
+/** 量測起的那一支：編好的行程內測試入口。 */
+export const MEASURED_SERVE_ENTRY = join(SRC, '..', 'lib', 'serve-in-process.js');
+
 export function startMeasuredServe(options: MeasuredServeOptions): Promise<ServeHandle> {
   return startMeasuredServeFrom(options, {
-    serve: join(SRC, '..', 'lib', 'serve-in-process.js'),
+    serve: MEASURED_SERVE_ENTRY,
     waitMs: 90_000,
   });
 }

@@ -147,6 +147,7 @@
   },
   "files": [
     "lib",
+    "!lib/serve-in-process.js",
     "cordis.yml",
     "cordis.serve.yml"
   ]

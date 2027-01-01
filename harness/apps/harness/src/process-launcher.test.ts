@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MAX_PERSISTENCE_WINDOW_MS } from '@nexus/core';
 
@@ -765,6 +765,24 @@ describe('resolveProcessModel', () => {
         },
       ]),
     ).toEqual({ mode: 'per-thread', composition: false });
+  });
+
+  it('指層時再疊一次清單不重印警告', async () => {
+    // 第一層插一列不存在的目標，疊層會警告一次；那一列寫壞，走到指層那一步。
+    const patch = await patchFile(`- id: no-such-row\n  disabled: true\n${ROWS.single}`);
+    const written: string[] = [];
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+    try {
+      expect(() =>
+        resolveProcessModel({ ...base, argv: ['--patch', patch], flag: undefined }),
+      ).toThrow('--patch 給的檔');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(written.join('')).not.toContain('no-such-row');
   });
 
   it('清單上沒有那一列：不放行', () => {

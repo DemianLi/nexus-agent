@@ -180,6 +180,18 @@ describe('原始碼目錄的 serve', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  it('cargo 的輸出超過 1 MiB 也收得完', async () => {
+    const { root, env } = tree(
+      [
+        "/bin/dd if=/dev/zero bs=1048576 count=2 2>/dev/null | /usr/bin/tr '\\0' x",
+        'echo',
+        fakeBuild,
+      ].join('\n'),
+    );
+    await serveFromSource([], async () => {}, { root, env });
+    expect(existsSync(join(root, 'harness/native', names[0]!))).toBe(true);
+  });
+
   it('lib 的訊息帶 executable: null：略過', async () => {
     const { root, env } = tree(
       [`echo '{"reason":"compiler-artifact","executable":null}'`, fakeBuild].join('\n'),

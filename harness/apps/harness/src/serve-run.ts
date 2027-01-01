@@ -3255,28 +3255,33 @@ export function installServeProcessLifecycle(proc: ServeProcess = process): Serv
 export async function serveMain(): Promise<void> {
   const argv = process.argv.slice(2);
   // `per-thread` 在這裡換成監督行程，不會回來；排在裝收尾之前，換掉之前這個行程什麼都還沒起。
-  let parsed: ServeInvocation;
-  let launch: false | CompositionLaunch;
+  // 旗標壞了不換：交給 `runServe` 報，訊息與退出碼跟行程內的 server 一樣。
+  let parsed: ServeInvocation | undefined;
   try {
-    // 旗標壞了在這裡就停：不能落到下面的 `runServe`，那是行程內的單一 server。
-    const invocation = parseServeArgs(argv);
-    parsed = invocation;
-    launch = launchProcessModel({
-      argv,
-      flag: invocation.processModel,
-      ...(invocation.agentLoop !== undefined && { agentLoop: invocation.agentLoop }),
-      env: process.env,
-      platform: process.platform,
-      warn: (line) => console.error(line),
-      // 解不出來不擋啟動：落盤掛著的話對話行程自己會拋同一個錯。
-      sessionLogRoot: () => {
-        try {
-          return resolveSessionLogDir(invocation, process.cwd(), process.env);
-        } catch {
-          return undefined;
-        }
-      },
-    });
+    parsed = parseServeArgs(argv);
+  } catch {
+    parsed = undefined;
+  }
+  let launch: false | CompositionLaunch = false;
+  try {
+    if (parsed !== undefined) {
+      launch = launchProcessModel({
+        argv,
+        flag: parsed.processModel,
+        ...(parsed.agentLoop !== undefined && { agentLoop: parsed.agentLoop }),
+        env: process.env,
+        platform: process.platform,
+        warn: (line) => console.error(line),
+        // 解不出來不擋啟動：落盤掛著的話對話行程自己會拋同一個錯。
+        sessionLogRoot: () => {
+          try {
+            return resolveSessionLogDir(parsed, process.cwd(), process.env);
+          } catch {
+            return undefined;
+          }
+        },
+      });
+    }
   } catch (error) {
     console.error(errorMessage(error));
     process.exitCode = 1;
@@ -3285,7 +3290,7 @@ export async function serveMain(): Promise<void> {
   const lifecycle = installServeProcessLifecycle();
   try {
     const running =
-      launch === false
+      launch === false || parsed === undefined
         ? await runServe({ argv })
         : await (
             await import('./serve-composition.js')

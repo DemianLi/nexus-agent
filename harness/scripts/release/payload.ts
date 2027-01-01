@@ -67,7 +67,7 @@ export const SBOM_FILE = 'sbom.cdx.json';
  */
 const PRODUCT_LICENSE = 'MIT';
 
-/** 只給測試的入口（行程內起單一 server）：出貨的產物裡不能有。`pack.ts` 拿掉它，{@link collectPayloadViolations} 見到就紅。 */
+/** 只給測試的入口（行程內起單一 server）：出貨的產物裡不能有。`harness/apps/harness/package.json` 的 `files` 排除它，{@link collectPayloadViolations} 見到就紅。 */
 export const TEST_ONLY_ENTRIES = ['lib/serve-in-process.js'] as const;
 
 /**
