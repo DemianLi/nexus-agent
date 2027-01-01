@@ -1354,6 +1354,31 @@ mod bridge {
         wait_for(&bridge, |o| matches!(o, Outcome::Closed));
     }
 
+    /// 真的子行程把憑證寫到一半就結束：切在值的每一個位置，日誌都不留任何一段。
+    #[test]
+    fn 憑證寫到一半就結束_日誌不留任何一段() {
+        let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+        for seen in 1..=SECRET.len() {
+            let script = format!(r#"printf 'died %.{seen}s' "$FAKE_SECRET" >&2; exit 3"#);
+            let mut config = stderr_config(&script);
+            config["serverName"] = json!(format!("n{seen}"));
+            bridge.send(Command::Open {
+                open: seen as u64,
+                server: Box::new(Server::parse(&config).expect("設定")),
+                elicitation: false,
+            });
+            let (_, lines) = wait_logging(&bridge, |o| matches!(o, Outcome::Opened { .. }));
+            let line = lines
+                .into_iter()
+                .find(|line| line.contains("died"))
+                .or_else(|| log_line(&bridge, "died", Duration::from_secs(2)))
+                .unwrap_or_else(|| panic!("寫了 {seen} 個位元組，日誌裡沒有那一行"));
+            assert!(line.contains(r#""died ***""#), "{seen} 個位元組：{line}");
+        }
+        bridge.send(Command::Shutdown);
+        wait_for(&bridge, |o| matches!(o, Outcome::Closed));
+    }
+
     /// 這種失敗從兩個地方各寫一行帶尾段的錯誤，先後不定，其中一行可能在取用回來之後才到。
     #[test]
     fn 要求失敗的_握手完列工具時才死_反覆取用_三種行各只記一次() {
