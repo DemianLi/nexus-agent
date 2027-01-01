@@ -61,7 +61,8 @@ function world(composition = false) {
   let loads = 0;
   const clock = () => (time += 1);
 
-  function tree(kernel: boolean) {
+  /** `pending`：還沒推進內核，每一列都當起來了。 */
+  function tree(kernel: boolean, pending = false) {
     const settled = new Map<string, StartupDrop['stage'] | 'off' | undefined>();
     return async (): Promise<LoadedPluginConfig> => {
       loads += 1;
@@ -75,7 +76,8 @@ function world(composition = false) {
         }
         const signature = declarationSignature(row.id, row.module, entry.config);
         if (!settled.has(signature) || (kernel && settled.get(signature) !== undefined)) {
-          settled.set(signature, broken.off.has(row.id) ? 'off' : broken.tree.get(row.id));
+          const now = broken.off.has(row.id) ? 'off' : broken.tree.get(row.id);
+          settled.set(signature, pending ? undefined : now);
         }
         const verdict = settled.get(signature);
         if (verdict === undefined && !broken.module.has(row.id)) {
@@ -167,8 +169,7 @@ function world(composition = false) {
     const reader = createThreadPluginList({
       ...common,
       load,
-      // 組合模式的列啟動時還沒推進內核，那一份每一列都當起來了。
-      startup: await (composition ? tree(false)() : load()),
+      startup: await (composition ? tree(true, true)() : load()),
       kernelRows: composition,
       startedAt,
       trialDropped: [],
@@ -566,8 +567,10 @@ describe.each([false, true])('對話行程回報的組裝結果（組合模式 %
     at.broken.module.clear();
     const good = await at.open();
     expect(good.flatMap(({ rows }) => rows.map(({ id }) => id)).sort()).toEqual(['skills', 'todo']);
-    await front.receive(good);
+    // 前台的行程還是載不進來：同一個行程裡載入失敗的模組不會再試。
     at.broken.module.add('todo');
+    await front.receive(good);
+    expect(front.saved()).toBe('dropped');
     at.broken.tree.set('skills', 'apply');
     const bad = await at.open();
     expect(bad.flatMap(({ rows }) => rows.map(({ id }) => id))).toEqual(['skills']);
