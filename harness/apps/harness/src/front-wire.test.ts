@@ -7,6 +7,8 @@ import { mkdtemp, rename, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { PassThrough } from 'node:stream';
 
 import { parseUnknownOutcomeParams, THREAD_NOT_OWNED } from '@nexus/wire';
@@ -26,6 +28,7 @@ import { loopbackRequest } from './fixtures.js';
 import {
   createFrontWireHandler,
   flushLiveThreadsOverSocket,
+  readCommand,
   threadAccessOverSocket,
   threadActivityOverSocket,
 } from './front-wire.js';
@@ -803,7 +806,7 @@ describe('createFrontWireHandler 的轉送失敗', () => {
     await vi.waitFor(() => expect(client.liveThreads()).toHaveLength(1));
     const forwarder = new FrontForwarder();
     cleanups.push(() => forwarder.close());
-    await expect(threadActivityOverSocket(client, forwarder).stop('t1')).rejects.toThrow();
+    await expect(threadActivityOverSocket(client, forwarder, 200).stop('t1')).rejects.toThrow();
     await connectionReleased();
     expect(executed).toEqual([internalThreadPath('t1', 'stop')]);
   });
@@ -1381,6 +1384,76 @@ describe('createFrontWireHandler 的核准', () => {
       } finally {
         cloned.mockRestore();
         parsed.mockRestore();
+      }
+    });
+
+    it.each([
+      ['「結果不明」的回答', params],
+      ['一般核准', approve],
+    ])('%s：讀完交回的東西裡沒有本文與解析結果', async (_name, sentParams) => {
+      const text = JSON.stringify({ id: 7, method: 'input.respond', params: sentParams });
+      const request = new Request('http://nexus.test/', { method: 'POST', body: text });
+      const spy = vi.spyOn(JSON, 'parse');
+      const facts = await readCommand(
+        request,
+        { kind: 'command', threadId: 't1', method: 'input.respond' },
+        true,
+      );
+      const parsed: unknown = spy.mock.results[0]?.value;
+      spy.mockRestore();
+      const within = (value: unknown): unknown[] =>
+        typeof value === 'object' && value !== null
+          ? [value, ...Object.values(value).flatMap(within)]
+          : [value];
+      const body = new Set(within(parsed).filter((value) => typeof value === 'object'));
+      expect(body.size).toBeGreaterThan(2);
+      expect(Object.keys(facts).sort()).toEqual(['approved', 'id', 'reply']);
+      expect(within(facts).filter((value) => body.has(value as object) || value === text)).toEqual(
+        [],
+      );
+      expect(facts).toMatchObject(
+        sentParams === approve
+          ? { id: 7, approved: 'i-1' }
+          : { id: 7, reply: { interruptId: 'i-1', answer: { question: QUESTION, answers } } },
+      );
+    });
+
+    it('本文解不開、或不是指令：id 是 null，其餘沒有', async () => {
+      const post = (body: string) => new Request('http://nexus.test/', { method: 'POST', body });
+      const command = { kind: 'command', threadId: 't1', method: 'input.respond' } as const;
+      expect(await readCommand(post('{"id":7,'), command, true)).toEqual({ id: null });
+      const text = JSON.stringify({ id: 7, method: 'input.respond', params: approve });
+      expect(await readCommand(post(text), { kind: 'history', threadId: 't1' }, true)).toEqual({
+        id: null,
+      });
+    });
+
+    it.each([
+      ['「結果不明」的回答', params],
+      ['一般核准', approve],
+    ])('%s：等回條的時候，解析結果已經收得掉', async (_name, sentParams) => {
+      const h = await setup();
+      setFlagsFromString('--expose-gc');
+      const gc = runInNewContext('gc') as () => void;
+      const real = JSON.parse.bind(JSON);
+      let parsed: WeakRef<object> | undefined;
+      JSON.parse = ((text: string, reviver?: Parameters<typeof JSON.parse>[1]) => {
+        const value: unknown = real(text, reviver);
+        if (text.includes('input.respond')) parsed = new WeakRef(value as object);
+        return value;
+      }) as typeof JSON.parse;
+      try {
+        const sent = h.send('input.respond', sentParams);
+        await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+        expect(parsed).toBeDefined();
+        await vi.waitFor(() => {
+          gc();
+          expect(parsed?.deref()).toBeUndefined();
+        });
+        h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
+        expect(await (await sent.response).json()).toMatchObject({ error: 'unknown_error' });
+      } finally {
+        JSON.parse = real;
       }
     });
 

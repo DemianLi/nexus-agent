@@ -277,6 +277,35 @@ describe('ThreadOrganization：序列與耐久', () => {
     expect(organization.pinnedThreadIds).toEqual(['b', 'a']);
   });
 
+  it('沒帶 stopActivity 就不停；已經封存的再封存，不問也不停', async () => {
+    const organization = await ThreadOrganization.open(await freshHome());
+    const calls: string[] = [];
+    const watched = (stopActivity: boolean) =>
+      deps({
+        stopActivity,
+        activity: () => {
+          calls.push('activity');
+          return [];
+        },
+        stop: () => void calls.push('stop'),
+      });
+    await organization.archive('a', watched(false));
+    expect(calls).toEqual(['activity']);
+    await organization.archive('a', watched(false));
+    await organization.archive('a', watched(true));
+    expect(calls).toEqual(['activity']);
+  });
+
+  it('同一條同時封存兩次：只寫一次、只停一次', async () => {
+    const home = await freshHome();
+    const organization = await ThreadOrganization.open(home);
+    let stopped = 0;
+    const both = deps({ stopActivity: true, stop: () => void (stopped += 1) });
+    await Promise.all([organization.archive('a', both), organization.archive('a', both)]);
+    expect(organization.archivedThreadIds).toEqual(['a']);
+    expect(stopped).toBe(1);
+  });
+
   it('釘與封存同時打：序列化之後封存勝出，集合不重疊', async () => {
     const organization = await ThreadOrganization.open(await freshHome());
     const results = await Promise.allSettled([

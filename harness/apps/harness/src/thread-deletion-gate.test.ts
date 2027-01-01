@@ -26,6 +26,7 @@ import {
 import { loopbackRequest } from './fixtures.js';
 import type { Rig } from './idle-eviction.fixture.js';
 import { ThreadDeletions, THREAD_DELETIONS_FILE } from './thread-deletion.js';
+import { WriterExitLimit } from './writer-exit-limit.js';
 
 const CWD = '/work/gate';
 const PROJECT = projectKey(CWD);
@@ -96,7 +97,7 @@ describe('閘門：刪除中或已刪除的會話不再組起來', () => {
     await wake(r, 't-x');
     expect(r.created).toEqual(['t-x']);
     hidden.value = 'deleted';
-    await r.handler.releaseWriter('t-x');
+    await r.handler.releaseWriter('t-x', new WriterExitLimit());
     expect(r.evicted).toContain('t-x');
     await wake(r, 't-x');
     expect(r.created).toEqual(['t-x']);
@@ -116,7 +117,7 @@ describe('releaseWriter：停、等閒置、撤出，回來時收尾已兌現', 
       ],
     });
     await startHeldRun(r, 't-run');
-    const released = r.handler.releaseWriter('t-run');
+    const released = r.handler.releaseWriter('t-run', new WriterExitLimit());
     r.probe.hold.open();
     await released;
     expect(r.disposed).toContain('t-run');
@@ -139,7 +140,7 @@ describe('releaseWriter：停、等閒置、撤出，回來時收尾已兌現', 
         ),
     });
     await wake(r, 't-title');
-    await r.handler.releaseWriter('t-title');
+    await r.handler.releaseWriter('t-title', new WriterExitLimit());
     expect(r.evicted).toContain('t-title');
     expect(busy).toBe(false);
   });
@@ -172,7 +173,7 @@ describe('releaseWriter：停、等閒置、撤出，回來時收尾已兌現', 
     await expect(
       openJsonlSessionStore({ directory: projectDir }).resume('t-lease'),
     ).rejects.toThrow();
-    await r.handler.releaseWriter('t-lease');
+    await r.handler.releaseWriter('t-lease', new WriterExitLimit());
     // 收尾兌現的當下，落盤的 dispose（含關檔、放租約）已經做完，不是之後才做。
     expect(state.closed).toBe(true);
     const again = await openJsonlSessionStore({ directory: projectDir }).resume('t-lease');
@@ -198,7 +199,7 @@ describe('刪除一條還在跑的會話', () => {
       deletedRoot,
       graceMs: 86_400_000,
       now: () => Date.now(),
-      releaseWriter: (id) => r.handler.releaseWriter(id),
+      releaseWriter: (id, limit) => r.handler.releaseWriter(id, limit),
     });
     await startHeldRun(r, 't-busy');
     const deleting = holder.deletions.delete({
@@ -316,7 +317,7 @@ describe('observeThread：收尾之後再查一次閘門（分叉的來源）', 
       }),
     });
     await wake(r, 't-src');
-    const releasing = r.handler.releaseWriter('t-src');
+    const releasing = r.handler.releaseWriter('t-src', new WriterExitLimit());
     await until(() => disposing.value);
     // 收尾卡在 dispose：分叉要等它收完才觀察來源。
     const forking = r.client.threadFork('t-src', 'm-1');
