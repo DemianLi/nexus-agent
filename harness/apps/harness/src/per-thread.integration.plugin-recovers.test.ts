@@ -9,7 +9,13 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { COMPOSITION_MODES, replies, SUPERVISOR, turn, usePerThread } from './per-thread.fixture.js';
+import {
+  COMPOSITION_MODES,
+  replies,
+  SUPERVISOR,
+  turn,
+  usePerThread,
+} from './per-thread.fixture.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
 import { serviceRowsPatch } from './service-rows.fixture.js';
@@ -67,10 +73,14 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：攔截的列修好、又
         expect(await saved()).toBe('dropped');
         await fix();
         // 修好前就起的預熱行程可能還是開不了，最多試到它換掉。
-        await expect.poll(() => opens(`thread-b-${String(Date.now())}`), { timeout: 60_000 }).toBe(true);
+        await expect
+          .poll(() => opens(`thread-b-${String(Date.now())}`), { timeout: 60_000 })
+          .toBe(true);
         await expect.poll(saved, { timeout: 10_000 }).toBe('mounted');
         await breakAgain();
-        await expect.poll(() => opens(`thread-c-${String(Date.now())}`), { timeout: 60_000 }).toBe(false);
+        await expect
+          .poll(() => opens(`thread-c-${String(Date.now())}`), { timeout: 60_000 })
+          .toBe(false);
         await expect.poll(saved, { timeout: 10_000 }).toBe('dropped');
       },
       180_000,

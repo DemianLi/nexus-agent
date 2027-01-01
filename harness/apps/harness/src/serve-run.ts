@@ -62,6 +62,7 @@ import {
   describePermissionNarrowing,
   titleReasoningWarning,
 } from './assembly-root.js';
+import type { AssemblyResults } from './assembly-results.js';
 import type { WorkspaceRootOf } from './assembly-root.js';
 import { entryApprovalChannel } from './assembly-host.js';
 import type { AssemblyRoot } from './assembly-host.js';
@@ -1542,8 +1543,10 @@ async function startServer(
   const threadPluginList = createThreadPluginList({
     ...(pluginFailureOutbox !== undefined && {
       onGaps: (gaps: readonly RowGap[]) => pluginFailureOutbox.noteGaps(gaps),
+      onResults: (results: AssemblyResults) => pluginFailureOutbox.noteResults(results),
     }),
     ...(options.front !== undefined && { toldGaps: rowGaps }),
+    kernelRows: tree.composition,
     mcpDigestsOnDisk: () =>
       mcpDigestsOnDisk({
         serve: true,

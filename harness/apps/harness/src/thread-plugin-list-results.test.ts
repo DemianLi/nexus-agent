@@ -1,0 +1,545 @@
+/**
+ * 前台照對話行程回報的組裝結果改對照快照（`thread-plugin-list.ts` 的 `noteResults`）：先後、版本與哪些列算數。
+ * 真的 `per-thread` 在 `per-thread.integration.plugin-recovers.test.ts`。
+ *
+ * 量具：前台與每個對話行程各是一支 `createThreadPluginList`，讀同一個家目錄，共用一個每問一次就往前走的鐘。樹照真的規矩演：
+ * 同一個行程裡宣告沒變的列不重掛，所以 `apply` 的結果停在第一次讀到它的時候；組 thread 那一步每次都重跑。
+ */
+
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import type { PluginEntry } from '@nexus/core';
+import { describe, expect, it } from 'vitest';
+
+import type { AssemblyResults } from './assembly-results.js';
+import { withMcpUrlsHeldByHost } from './composition-mcp-bridge.js';
+import { HARNESS_HOME_ENV } from './harness-home.js';
+import { loadDefaultPlugins, mcpDeclarationDigest, mcpDigestsOnDisk } from './plugin-config.js';
+import type { LoadedPluginConfig, StartupDrop } from './plugin-config.js';
+import { appendRaw, seedHomePatch, writeJournalText } from './plugin-journal.fixture.js';
+import { declarationSignature } from './plugin-row-state.js';
+import type { PluginSnapshot } from './plugin-snapshot.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { createThreadPluginList } from './thread-plugin-list.js';
+import type { ThreadPluginReader } from './thread-plugin-list.js';
+
+const { tempDir } = useTempDirs();
+
+/** 當成攔工具的列。 */
+const INTERCEPTING = ['todo', 'skills', 'mcp'];
+const MCP = '@nexus/plugin-mcp';
+
+interface Process {
+  readonly reader: ThreadPluginReader;
+  /** 最近一次組裝交出來的。 */
+  readonly sent: readonly AssemblyResults[];
+  /** 組裝一條 thread；回這一次交出來的結果（還沒送到前台）。 */
+  assemble(): Promise<AssemblyResults[]>;
+}
+
+function world(composition = false) {
+  const dir = tempDir('nexus-results-', { mode: 0o700 });
+  const overlay = join(dir, 'overlay.yml');
+  const patch = (text: string) => writeFileSync(overlay, text, { mode: 0o600 });
+  patch('[]\n');
+  const sources = {
+    serve: true,
+    env: { [HARNESS_HOME_ENV]: dir },
+    patches: [overlay],
+    warn: () => {},
+  };
+  /** 現在外面壞著的：`tree` 是 `apply` 會拋，`thread` 是組 thread 時會掉，`off` 是插件自己停用。 */
+  const broken = {
+    tree: new Map<string, StartupDrop['stage']>(),
+    thread: new Map<string, StartupDrop['stage']>(),
+    off: new Set<string>(),
+  };
+  let time = 0;
+  let loads = 0;
+  const clock = () => (time += 1);
+
+  function tree(kernel: boolean) {
+    const settled = new Map<string, StartupDrop['stage'] | 'off' | undefined>();
+    return async (): Promise<LoadedPluginConfig> => {
+      loads += 1;
+      const loaded = await loadDefaultPlugins(sources);
+      const rows = new Map(loaded.rows);
+      const dropped = [...loaded.dropped];
+      const plugins = loaded.plugins.map((entry): PluginEntry => {
+        const row = loaded.rows.get(entry);
+        if (row === undefined || !INTERCEPTING.includes(row.id) || entry.disabled === true) {
+          return entry;
+        }
+        const signature = declarationSignature(row.id, row.module, entry.config);
+        if (!settled.has(signature) || (kernel && settled.get(signature) !== undefined)) {
+          settled.set(signature, broken.off.has(row.id) ? 'off' : broken.tree.get(row.id));
+        }
+        const verdict = settled.get(signature);
+        if (verdict === undefined) {
+          rows.set(entry, { ...row, fatal: true });
+          return entry;
+        }
+        const off = { ...entry, disabled: true };
+        rows.set(off, row);
+        if (verdict !== 'off') {
+          dropped.push({ ...row, stage: verdict, message: '掉了', fatal: true, entry: off });
+        }
+        return off;
+      });
+      return {
+        ...loaded,
+        rows,
+        dropped,
+        plugins,
+        ...(kernel && {
+          entries: withMcpUrlsHeldByHost(loaded.entries),
+          mcpDeclarationDigests: loaded.entries.map(mcpDeclarationDigest),
+        }),
+      };
+    };
+  }
+
+  /** 這一次組 thread 掉了的。出貨的 mcp 連不上（`requires` 在這裡借來標它）不擋對話。 */
+  const lateDrops = (loaded: LoadedPluginConfig, plugins: readonly PluginEntry[]) =>
+    plugins.flatMap((entry) => {
+      const row = loaded.rows.get(entry);
+      const stage = row === undefined ? undefined : broken.thread.get(row.id);
+      if (row === undefined || stage === undefined || entry.disabled === true) return [];
+      return [{ ...row, stage, message: '掉了', entry, fatal: undefined }];
+    });
+  const common = {
+    audit: { live: false },
+    startupRead: [],
+    log: () => {},
+    clock,
+    composition,
+    mcpDigestsOnDisk: () => mcpDigestsOnDisk(sources),
+  };
+
+  async function startFront() {
+    const load = tree(false);
+    const startup = await load();
+    const late = lateDrops(startup, startup.plugins);
+    const published: PluginSnapshot[] = [];
+    const reader = createThreadPluginList({
+      ...common,
+      load,
+      startup,
+      trialDropped: late.map(({ entry }) => entry),
+      trialDrops: late.map(({ id, stage }) => ({
+        id,
+        stage,
+        ...(!unreachable && { fatal: true }),
+      })),
+      publishSnapshot: (snapshot) => void published.push(snapshot),
+    });
+    const stateIn = (snapshot: PluginSnapshot | undefined, id: string) =>
+      snapshot?.rows.find((row) => row.id === id)?.saved.state;
+    return {
+      reader,
+      published,
+      /** 照先後送到前台，回這一列在快照上的狀態。 */
+      async receive(...results: (readonly AssemblyResults[])[]): Promise<void> {
+        for (const result of results.flat()) await reader.noteResults(result);
+      },
+      saved: (id = 'todo') => stateIn(published.at(-1) ?? reader.snapshot(), id),
+      stage: (id = 'todo') => published.at(-1)?.rows.find((row) => row.id === id)?.saved.dropStage,
+      /** 別的對話綁上、放掉，前台照磁碟重寫一次。 */
+      async rewrite() {
+        await (
+          await reader.bindElsewhere('別的對話', [])
+        )();
+      },
+    };
+  }
+
+  /** 掉了的是不是出貨的 mcp 連不上：對話照開。 */
+  let unreachable = false;
+  async function startConversation(): Promise<Process> {
+    const load = tree(composition);
+    const startedAt = clock();
+    const sent: AssemblyResults[] = [];
+    const reader = createThreadPluginList({
+      ...common,
+      load,
+      // 組合模式的列啟動時還沒推進內核，那一份每一列都當起來了。
+      startup: await (composition ? tree(false)() : load()),
+      kernelRows: composition,
+      startedAt,
+      trialDropped: [],
+      onResults: (results) => sent.push(results),
+    });
+    return {
+      reader,
+      sent,
+      async assemble() {
+        sent.length = 0;
+        const list = await reader.read().catch(() => undefined);
+        if (list === undefined) return [...sent];
+        const late = lateDrops(list.loaded, list.plugins);
+        if (late.length > 0 && !unreachable) {
+          await reader.noteAssemblyFailure(
+            list,
+            late.map((drop) => ({ ...drop, fatal: true })),
+          );
+        } else {
+          reader.noteDropped(
+            list,
+            late.map(({ entry, stage, id }) => ({ entry, drop: { stage, origin: { id } } })),
+          );
+        }
+        return [...sent];
+      },
+    };
+  }
+
+  return {
+    dir,
+    broken,
+    patch,
+    startFront,
+    startConversation,
+    /** 新起一個行程，馬上組一條。 */
+    open: async () => (await startConversation()).assemble(),
+    setUnreachable: () => (unreachable = true),
+    loads: () => loads,
+    now: () => time,
+    /** 改 `todo` 的設定或開關，`seq` 跟著變。 */
+    edit: (
+      body: { op: 'config-set'; after: Record<string, unknown> } | { op: 'disable' | 'enable' },
+    ) =>
+      appendRaw(dir, {
+        id: 'todo',
+        name: '@nexus/plugin-todo',
+        before: body.op === 'config-set' ? null : body.op === 'enable',
+        after: body.op === 'disable',
+        ...body,
+      } as never),
+  };
+}
+
+const STEPS = ['tree', 'thread'] as const;
+const mounts = (results: readonly AssemblyResults[], id = 'todo') =>
+  results.flatMap(({ rows }) => rows.filter((row) => row.id === id).map(({ kind }) => kind));
+
+describe.each([false, true])('對話行程回報的組裝結果（組合模式 %s）', (composition) => {
+  describe.each(STEPS)('掉在 %s', (step) => {
+    /** 啟動時 `todo` 壞在這一步的一台。 */
+    async function startedBroken() {
+      const at = world(composition);
+      at.broken[step].set('todo', 'apply');
+      const front = await at.startFront();
+      expect(front.saved()).toBe('dropped');
+      return { ...at, front, fix: () => at.broken[step].delete('todo') };
+    }
+
+    it('壞、修好、又壞：dropped、mounted、dropped，中間別的對話重寫快照也不變', async () => {
+      const { front, open, fix, broken } = await startedBroken();
+      await front.receive(await open());
+      expect(front.saved()).toBe('dropped');
+      fix();
+      await front.receive(await open());
+      expect(front.saved()).toBe('mounted');
+      await front.rewrite();
+      expect(front.saved()).toBe('mounted');
+      broken[step].set('todo', 'requires');
+      await front.receive(await open());
+      expect(front.saved()).toBe('dropped');
+      await front.rewrite();
+      expect(front.saved()).toBe('dropped');
+      if (step === 'thread') expect(front.stage()).toBe('requires');
+    });
+
+    it('修好前就起的預熱行程，修好後才綁上、結果比新行程的晚到：照新行程的', async () => {
+      const { front, open, startConversation, fix } = await startedBroken();
+      const warm = await startConversation();
+      fix();
+      const fresh = await open();
+      await front.receive(fresh);
+      expect(front.saved()).toBe('mounted');
+      const stale = await warm.assemble();
+      // 只有 Cordis 樹上 `apply` 掉的會停在舊的失敗；其餘的綁上時重跑。
+      expect(mounts(stale)).toEqual([step === 'tree' && !composition ? 'dropped' : 'mounted']);
+      await front.receive(stale);
+      expect(front.saved()).toBe('mounted');
+    });
+
+    it('弄壞前就掛好的預熱行程，新行程掉了之後才綁上：不算又好了', async () => {
+      const { front, open, startConversation, fix, broken } = await startedBroken();
+      fix();
+      const warm = await startConversation();
+      const first = await warm.assemble();
+      broken[step].set('todo', 'apply');
+      await front.receive(first, await open());
+      expect(front.saved()).toBe('dropped');
+      await front.receive(await warm.assemble());
+      expect(front.saved()).toBe('dropped');
+    });
+
+    it('同一份宣告，較早開始的成功與較晚的失敗：不論誰先到都是 dropped', async () => {
+      for (const order of ['成功先到', '失敗先到']) {
+        const { front, open, fix, broken } = await startedBroken();
+        fix();
+        const good = await open();
+        broken[step].set('todo', 'apply');
+        const bad = await open();
+        await front.receive(...(order === '成功先到' ? [good, bad] : [bad, good]));
+        expect(front.saved(), order).toBe('dropped');
+      }
+    });
+
+    it('兩次成功之間有一次失敗，三個都反著到：照最後那次成功', async () => {
+      const { front, open, fix, broken } = await startedBroken();
+      fix();
+      const first = await open();
+      broken[step].set('todo', 'apply');
+      const bad = await open();
+      fix();
+      await front.receive(await open(), first, bad);
+      expect(front.saved()).toBe('mounted');
+    });
+
+    it('新設定的結果先到，舊設定的成功或失敗後到：照新設定的', async () => {
+      const { front, open, edit, fix, broken } = await startedBroken();
+      const oldBad = await open();
+      fix();
+      const oldGood = await open();
+      await edit({ op: 'config-set', after: { allowParallelInProgress: false } });
+      await front.receive(await open(), oldBad);
+      expect(front.saved()).toBe('mounted');
+      broken[step].set('todo', 'apply');
+      await front.receive(await open(), oldGood);
+      expect(front.saved()).toBe('dropped');
+    });
+
+    it('改成別的又改回來：改之前的結果不收', async () => {
+      const { front, open, edit, fix } = await startedBroken();
+      fix();
+      const stale = await open();
+      await edit({ op: 'config-set', after: { allowParallelInProgress: false } });
+      await edit({ op: 'config-set', after: { allowParallelInProgress: true } });
+      await front.receive(stale);
+      await front.rewrite();
+      expect(front.saved()).toBe('dropped');
+    });
+
+    it('只改 `--patch`（seq 不變）：舊宣告的結果不收，新宣告的收', async () => {
+      const { front, open, patch, fix, broken } = await startedBroken();
+      const stale = await open();
+      fix();
+      patch('- id: todo\n  config: { allowParallelInProgress: false }\n');
+      await front.receive(await open());
+      expect(front.saved()).toBe('mounted');
+      await front.receive(stale);
+      expect(front.saved()).toBe('mounted');
+      broken[step].set('todo', 'apply');
+      await front.receive(await open());
+      expect(front.saved()).toBe('dropped');
+    });
+
+    it('紀錄檔換成序號比較小的：照磁碟現在這一份', async () => {
+      const { dir, front, open, edit, fix } = await startedBroken();
+      await edit({ op: 'config-set', after: { allowParallelInProgress: false } });
+      const stale = await open();
+      writeJournalText(dir, '');
+      fix();
+      await front.receive(await open(), stale);
+      expect(front.saved()).toBe('mounted');
+    });
+
+    it('又壞之後前台重起：重起前的成功補送過來，還是 dropped；之後修好照樣更新', async () => {
+      const { open, startFront, fix, broken } = await startedBroken();
+      fix();
+      const unacked = await open();
+      broken[step].set('todo', 'apply');
+      const again = await startFront();
+      await again.receive(unacked);
+      await again.rewrite();
+      expect(again.saved()).toBe('dropped');
+      fix();
+      await again.receive(await open());
+      expect(again.saved()).toBe('mounted');
+    });
+
+    it('停用、自己停用：對話行程不回這一列，快照不變成 mounted', async () => {
+      const { front, open, edit, fix, broken } = await startedBroken();
+      fix();
+      broken.off.add('todo');
+      const off = await open();
+      expect(mounts(off)).toEqual([]);
+      await front.receive(off);
+      expect(front.saved()).toBe('dropped');
+      broken.off.clear();
+      await edit({ op: 'disable' });
+      const disabled = await open();
+      expect(mounts(disabled)).toEqual([]);
+      await front.receive(disabled);
+      await front.rewrite();
+      expect(front.saved()).toBe('disabled');
+    });
+
+    it('只知道 A 掉了：沒有結果的 B 不變', async () => {
+      const at = world(composition);
+      at.broken[step].set('todo', 'apply').set('skills', 'apply');
+      const front = await at.startFront();
+      at.broken[step].clear();
+      await front.receive(await at.open());
+      expect([front.saved('todo'), front.saved('skills')]).toEqual(['mounted', 'mounted']);
+      at.broken[step].set('todo', 'apply');
+      const bad = await at.open();
+      expect(mounts(bad, 'skills')).toEqual([]);
+      await front.receive(bad);
+      expect([front.saved('todo'), front.saved('skills')]).toEqual(['dropped', 'mounted']);
+    });
+
+    it('時間還沒到的結果不收：亂寫的時間蓋不住之後真的失敗與成功', async () => {
+      const { front, open, fix, now } = await startedBroken();
+      fix();
+      const [good] = await open();
+      const far = now() + 1_000_000;
+      const todo = good?.rows.find(({ id }) => id === 'todo');
+      if (good === undefined || todo?.kind !== 'mounted') throw new Error('沒有掛上的結果');
+      await front.receive([{ ...good, rows: [{ ...todo, tree: far, thread: far }] }]);
+      expect(front.saved()).toBe('dropped');
+      const { id, digest } = todo;
+      const bad = { id, digest, kind: 'dropped', step, stage: 'apply', at: far } as const;
+      await front.receive([{ ...good, rows: [bad] }], await open());
+      expect(front.saved()).toBe('mounted');
+    });
+  });
+
+  it('同一個行程先失敗後成功：mounted', async () => {
+    const at = world(composition);
+    at.broken.thread.set('todo', 'apply');
+    const front = await at.startFront();
+    const conversation = await at.startConversation();
+    const bad = await conversation.assemble();
+    at.broken.thread.clear();
+    await front.receive(bad, await conversation.assemble());
+    expect(front.saved()).toBe('mounted');
+  });
+
+  it('沒掉過的列收到回報：快照不變，也不讀磁碟', async () => {
+    const at = world(composition);
+    const front = await at.startFront();
+    const good = await at.open();
+    at.broken.thread.set('todo', 'apply');
+    const bad = await at.open();
+    expect([...mounts(good), ...mounts(bad)]).toEqual(['mounted', 'dropped']);
+    const loads = at.loads();
+    await front.receive(good, bad);
+    expect(front.published).toEqual([]);
+    expect(at.loads()).toBe(loads);
+  });
+
+  it('前台的樹缺只有對話行程才有的服務：對話行程掛上了就是 mounted，紀錄有別的改動也一樣', async () => {
+    const at = world(composition);
+    at.broken.tree.set('todo', 'requires');
+    const front = await at.startFront();
+    at.broken.tree.clear();
+    await front.receive(await at.open());
+    expect(front.saved()).toBe('mounted');
+    await appendRaw(at.dir, {
+      op: 'disable',
+      id: 'skills',
+      name: '@nexus/plugin-skills',
+      before: false,
+      after: true,
+    } as never);
+    // 換了一份清單：對話行程回報之前，照前台自己的樹說。
+    const good = await at.open();
+    await front.rewrite();
+    expect(front.saved()).toBe('dropped');
+    await front.receive(good);
+    expect(front.saved()).toBe('mounted');
+  });
+
+  it('磁碟讀不起來：不收，也不拋', async () => {
+    const at = world(composition);
+    at.broken.thread.set('todo', 'apply');
+    const front = await at.startFront();
+    at.broken.thread.clear();
+    const good = await at.open();
+    at.patch('{ 壞掉');
+    await front.receive(good);
+    expect(front.published).toEqual([]);
+  });
+});
+
+describe.each([false, true])('MCP 列（組合模式 %s）', (composition) => {
+  const row = (url: string) =>
+    `- insert:\n    - id: mcp\n      name: '${MCP}'\n      config: ${JSON.stringify({
+      serverName: 'notes',
+      connection: { transport: 'http', url },
+    })}\n`;
+  const A = row('https://a.test/mcp?token=SECRET-A');
+  const B = row('https://b.test/mcp?token=SECRET-B');
+
+  it('修好是 mounted；交出去的沒有網址', async () => {
+    const at = world(composition);
+    at.patch(A);
+    at.broken.thread.set('mcp', 'apply');
+    const front = await at.startFront();
+    await front.receive(await at.open());
+    expect(front.saved('mcp')).toBe('dropped');
+    at.broken.thread.clear();
+    const good = await at.open();
+    expect(JSON.stringify(good)).not.toMatch(/SECRET|a\.test/u);
+    await front.receive(good);
+    expect(front.saved('mcp')).toBe('mounted');
+  });
+
+  it('只改網址：舊網址的結果不收（改在紀錄裡靠 seq）', async () => {
+    const at = world(composition);
+    seedHomePatch(at.dir, A);
+    at.broken.thread.set('mcp', 'apply');
+    const front = await at.startFront();
+    const bad = await at.open();
+    at.broken.thread.clear();
+    await appendRaw(at.dir, {
+      op: 'config-set',
+      id: 'mcp',
+      name: MCP,
+      before: null,
+      after: { serverName: 'notes', connection: { transport: 'http', url: 'https://b.test/mcp' } },
+    });
+    await front.receive(await at.open(), bad);
+    expect(front.saved('mcp')).toBe('mounted');
+  });
+
+  it('組裝到一半 `--patch` 的網址換了：對話行程不回舊網址的結果', async () => {
+    const at = world(composition);
+    at.patch(A);
+    at.broken.thread.set('mcp', 'apply');
+    const front = await at.startFront();
+    at.broken.thread.clear();
+    const { reader, sent } = await at.startConversation();
+    const list = await reader.read();
+    at.patch(B);
+    reader.noteDropped(list, []);
+    expect(mounts(sent, 'mcp')).toEqual(composition ? [] : ['mounted']);
+    // 改成另一份還沒試過的：照舊先寫掛上；改回來時，舊網址那次的結果沒有收過。
+    await front.receive(sent);
+    at.patch(A);
+    await front.rewrite();
+    expect(front.saved('mcp')).toBe('dropped');
+  });
+
+  it('server 連不上（對話照開）：算掉了，不變成 mounted；連上之後才是', async () => {
+    const at = world(composition);
+    at.patch(A);
+    at.setUnreachable();
+    at.broken.thread.set('mcp', 'apply');
+    const front = await at.startFront();
+    expect(front.saved('mcp')).toBe('dropped');
+    const bad = await at.open();
+    expect(mounts(bad, 'mcp')).toEqual(['dropped']);
+    await front.receive(bad);
+    await front.rewrite();
+    expect(front.saved('mcp')).toBe('dropped');
+    at.broken.thread.clear();
+    await front.receive(await at.open());
+    expect(front.saved('mcp')).toBe('mounted');
+  });
+});
