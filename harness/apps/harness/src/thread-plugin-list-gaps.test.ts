@@ -164,6 +164,21 @@ it('前台：不是缺服務的掉法照講，原因不變', async () => {
   expect(lines.filter((line) => line.includes('沒掛上') && line.includes('typo'))).toHaveLength(1);
 }, 60_000);
 
+it('不是前台：沒有共用那一份，缺服務的列照講', async () => {
+  const { reading, write, told } = await reader([A, B]);
+  write([B]);
+  await reading.read();
+  expect(told()).toBe(1);
+}, 60_000);
+
+it('前台：啟動時掉在別的原因的列不算講過缺服務', async () => {
+  const toldGaps = new RowGaps();
+  const { reading, write, told } = await reader([A, { ...B, config: '{ typo: 1 }' }], { toldGaps });
+  write([B]);
+  await reading.read();
+  expect(told()).toBe(1);
+}, 60_000);
+
 it('前台、不是組合模式：對話裡也沒有 memory，照講', async () => {
   const toldGaps = new RowGaps();
   const { reading, write, told } = await reader([A], { toldGaps });

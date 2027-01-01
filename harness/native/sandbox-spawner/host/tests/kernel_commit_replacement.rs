@@ -1472,6 +1472,17 @@ fn a_row_that_was_already_waiting_is_not_reported_again() {
     assert_eq!(support::take_log(), Vec::<String>::new());
 }
 
+#[test]
+fn a_rebuilt_row_that_starts_is_not_reported_as_waiting() {
+    let (mut k, mut now) = booted(&[provider(1), consumer(READ)]);
+    k.set_log(|line| support::log(line));
+    support::take_log();
+    let next = vec![provider(2), consumer(READ)];
+    assert_eq!(commit(&mut k, &mut now, next), Ok(()));
+    assert_eq!(value_seen(1), 2);
+    assert_eq!(support::take_log(), Vec::<String>::new());
+}
+
 struct Parent;
 
 impl Plugin for Parent {
@@ -2641,4 +2652,39 @@ fn a_provider_out_of_reach_does_not_keep_a_new_row_from_waiting() {
     assert_eq!(commit(&mut k, &mut now, next), Ok(()));
     assert_eq!(health(&k, "m"), waiting("passed"));
     assert_eq!(value_seen(1), 2);
+}
+
+/// 有提供者但版本不合的 `d`，在接了一條不相干的線之後提交的結果。
+fn unusable_provider_with_an_unrelated_wire(wired: &str, service: &str) -> Result<(), String> {
+    let other = || node("other", None, None, "{}");
+    let d = with_spec(node("d", None, Some(("counter", false)), READ_2), |spec| {
+        spec.inject.to_mut()[0].range = Some(caret(9));
+        spec.inject.to_mut().push(Inject::new("passed"));
+    });
+    let (mut k, mut now) = booted(&[provider(1), other()]);
+    k.commit(&Tree::new(vec![provider(1), other(), consumer(READ), d]))
+        .unwrap();
+    let (row, target) = (find(&k, wired), find(&k, "other"));
+    k.wire(row, service, target).unwrap();
+    settle(&mut k, &mut now);
+    k.drain_events()
+        .into_iter()
+        .find_map(|e| match e {
+            KernelEvent::Committed { .. } => Some(Ok(())),
+            KernelEvent::CommitFailed { error, .. } => Some(Err(error)),
+            _ => None,
+        })
+        .expect("提交要有結果")
+}
+
+#[test]
+fn a_wire_of_another_consumer_does_not_hide_an_unusable_provider() {
+    let error = unusable_provider_with_an_unrelated_wire("c", "counter").expect_err("版本不合");
+    assert_eq!(unstable(&error), ["d"]);
+}
+
+#[test]
+fn a_wire_for_another_service_does_not_hide_an_unusable_provider() {
+    let error = unusable_provider_with_an_unrelated_wire("d", "passed").expect_err("版本不合");
+    assert_eq!(unstable(&error), ["d"]);
 }

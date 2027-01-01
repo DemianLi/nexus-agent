@@ -24,8 +24,9 @@ import type { ThreadPluginList } from './thread-plugin-list.js';
 const { tempDir } = useTempDirs();
 type Stage = 'module' | 'config' | 'apply' | 'requires';
 
+/** `stage` 是 `undefined`：不交代試組掉在哪一步。 */
 async function reader(
-  stage: Stage,
+  stage: Stage | undefined,
   fatal?: true,
   reread: (loaded: LoadedPluginConfig) => LoadedPluginConfig = (loaded) => loaded,
 ) {
@@ -40,7 +41,9 @@ async function reader(
     load: async (warn) => reread(await loadDefaultPlugins({ serve: true, env, warn })),
     startup,
     trialDropped: [tripped],
-    trialDrops: [{ id: 'todo', stage, message: '試組掉了', ...(fatal && { fatal }) }],
+    ...(stage !== undefined && {
+      trialDrops: [{ id: 'todo', stage, message: '試組掉了', ...(fatal && { fatal }) }],
+    }),
     audit: { live: false },
     startupRead: [],
     log: () => {},
@@ -161,6 +164,59 @@ it('啟動試組掉了、不擋工具的列：之後不再試它，對照快照�
   expect(saved()).toBe('dropped');
 });
 
+it('沒交代試組掉在哪一步：當成不擋工具，之後不再試它', async () => {
+  const { reading, saved } = await reader(undefined);
+  expect(todoOff(await reading.read())).toBe(true);
+  expect(saved()).toBe('dropped');
+});
+
+it('清單上有認不出是哪一列的條目：快照照寫，其餘的列不受影響', async () => {
+  const { reading, saved } = await reader('apply', undefined, (loaded) => {
+    const [unnamed] = [...loaded.plugins].filter(
+      (entry) => loaded.rows.get(entry)?.id === 'skills',
+    );
+    return { ...loaded, rows: new Map([...loaded.rows].filter(([entry]) => entry !== unnamed)) };
+  });
+  await reading.read();
+  expect(saved()).toBe('dropped');
+});
+
+describe('擋得住工具的列沒有真的掛上過：對照快照繼續說它掉了', () => {
+  it('那一條的清單上它是停用的', async () => {
+    let off = true;
+    const { reading, saved } = await reader('apply', true, (loaded) => {
+      if (!off) return loaded;
+      const rows = new Map(loaded.rows);
+      const plugins = loaded.plugins.map((entry) => {
+        const row = loaded.rows.get(entry);
+        if (row?.id !== 'todo') return entry;
+        const disabled = { ...entry, disabled: true };
+        rows.set(disabled, row);
+        return disabled;
+      });
+      return { ...loaded, plugins, rows };
+    });
+    reading.noteDropped(await reading.read(), []);
+    off = false;
+    expect(todoOff(await reading.read())).toBe(false);
+    expect(saved()).toBe('dropped');
+  });
+
+  it('那一條組裝時它又掉了', async () => {
+    const { reading, saved, env } = await reader('requires', true);
+    const list = await reading.read();
+    reading.noteDropped(list, [
+      {
+        entry: todoEntry(list),
+        drop: { stage: 'requires', message: '又掉', origin: { id: 'todo' } },
+      },
+    ]);
+    await accepted(env);
+    expect(todoOff(await reading.read())).toBe(false);
+    expect(saved()).toBe('dropped');
+  });
+});
+
 describe('擋得住工具的列組裝失敗：對照快照講的是哪一份設定', () => {
   const PATCH = '- id: todo\n  config:\n    allowParallelInProgress: false\n';
   const FAILED = [
@@ -186,6 +242,14 @@ describe('擋得住工具的列組裝失敗：對照快照講的是哪一份設�
     const latest = await reading.read();
     reading.noteDropped(latest, []);
     await reading.noteAssemblyFailure(slow, FAILED);
+    expect(saved()).toBe('mounted');
+  });
+
+  it('還沒讀過清單就收到組裝結果：快照講交來的那一份', async () => {
+    const other = await reader('apply', true);
+    seedHomePatch(other.dir, PATCH);
+    const { reading, saved } = await reader('apply', true);
+    await reading.noteAssemblyFailure(await other.reading.read(), []);
     expect(saved()).toBe('mounted');
   });
 

@@ -433,10 +433,23 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     expect(warnings).toHaveLength(2 + 64);
   });
 
+  it('不在清單上的列記到上限就清掉重記：不會一直長，清掉之後再報會再講', async () => {
+    const { link, warnings } = wired(KNOWN);
+    const ghosts = Array.from({ length: 65 }, (_, index) => ({
+      id: `ghost-${String(index)}`,
+      services: ['x.svc'],
+    }));
+    await report(link, 't1', ghosts);
+    expect(warnings).toHaveLength(65);
+    await report(link, 't2', ghosts.slice(0, 1));
+    expect(warnings).toHaveLength(66);
+  });
+
   it.each([
     ['rows 不是陣列', { rows: 'row-b' }],
     ['列不是物件', { rows: [null] }],
     ['列 id 是空的', { rows: [{ id: '', services: [] }] }],
+    ['列 id 太長', { rows: [{ id: 'x'.repeat(513), services: [] }] }],
     ['services 不是陣列', { rows: [{ id: 'row-b', services: 'x' }] }],
     ['服務名是空的', { rows: [{ id: 'row-b', services: [''] }] }],
     ['服務名太長', { rows: [{ id: 'row-b', services: ['x'.repeat(513)] }] }],

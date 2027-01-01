@@ -289,6 +289,7 @@ export const apply = () => {};
       { id: 'row-b', needs: ['x.svc', 'y.svc', { token: 'z.svc', optional: true }] },
       { id: 'row-c', needs: ['x.svc'] },
       { id: 'row-d', needs: ['svc', 'svc.x'] },
+      { id: 'row-e', needs: ['store', 'my.store'] },
     ]);
     const { sink, load } = fixture({
       row: insert.replace(/^- insert:\n/u, '').replace(/^ {4}/gmu, ''),
@@ -297,6 +298,7 @@ export const apply = () => {};
       ['row-b', { kind: 'dropped', stage: 'requires', message: '缺服務 x.svc、y.svc' }],
       ['row-c', { kind: 'dropped', stage: 'apply', message: '缺服務 x.svc' }],
       ['row-d', { kind: 'dropped', stage: 'requires', message: '缺服務 svc.x' }],
+      ['row-e', { kind: 'dropped', stage: 'requires', message: '缺服務 my.store' }],
     ]);
     const { dropped } = await load();
     expect(dropped).toMatchObject([
@@ -304,7 +306,9 @@ export const apply = () => {};
       { id: 'row-b', stage: 'requires', missing: ['x.svc', 'y.svc'] },
       { id: 'row-c', stage: 'apply' },
       { id: 'row-d', stage: 'requires', missing: ['svc.x'] },
+      { id: 'row-e', stage: 'requires', missing: ['my.store'] },
     ]);
     expect(dropped[2]).not.toHaveProperty('missing');
+    expect(dropped[2]).not.toHaveProperty('refused');
   });
 });
