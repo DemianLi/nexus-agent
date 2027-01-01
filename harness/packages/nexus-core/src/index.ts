@@ -1180,6 +1180,7 @@ export type { SessionAddress } from './session-address.js';
 export {
   BACKGROUND_RUN_PREFIX,
   BACKGROUND_SESSION_CONFIG_KEY,
+  callSessionId,
   callThreadId,
   isBackgroundAddress,
   sessionAddressKey,
