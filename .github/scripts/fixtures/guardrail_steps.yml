@@ -41,6 +41,17 @@ jobs:
       - name: 護欄規範
         if: github.base_ref != 'main' && (steps.guardrails.outputs.changed == 'true' || steps.plan.outputs.mode == 'full')
         uses: ./.github/actions/standard-check
+      - name: 有沒有改到 Rust 相依
+        id: rust-deps
+        run: |
+          if grep -Eq '(^|/)(Cargo\.(lock|toml)|\.?deny(\.exceptions)?\.toml)"?$|^\.github/scripts/(test_)?(check_cargo_deny|cargo_deny_samples)\.py$' changed.txt; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Rust 相依的授權、來源與禁用清單
+        if: inputs.full || steps.rust-deps.outputs.changed == 'true'
+        run: python3 .github/scripts/check_cargo_deny.py policy
       - name: CI 腳本的測試
         if: steps.plan.outputs.mode == 'light'
         run: python3 -m unittest discover -s .github/scripts

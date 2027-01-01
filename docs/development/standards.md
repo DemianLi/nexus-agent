@@ -44,7 +44,12 @@ GitHub 端已啟用 secret scanning 與 push protection，但它們只擋得住�
 
 ## Rust 相依版本
 
-**`harness/native/` 底下每份 `Cargo.toml` 的外部 crate 用 `=x.y.z` 鎖版本，不收 `git`。** 只有 `path` 的本地 crate 與 `workspace = true` 除外。由 [`check_exact_pins.py`](../../.github/scripts/check_exact_pins.py) 守，它的測試在 CI 對這個資料夾跑一次。它只查相依表，不查 `[patch]` 與 `[replace]`：用這兩張表把 crate 換成 `git` 來源不會紅，審查時自己看。
+**`harness/native/` 底下每份 `Cargo.toml` 的外部 crate 用 `=x.y.z` 鎖版本，不收 `git`。** 只有 `path` 的本地 crate 與 `workspace = true` 除外。由 [`check_exact_pins.py`](../../.github/scripts/check_exact_pins.py) 守，它的測試在 CI 對這個資料夾跑一次。它只查相依表，不查 `[patch]` 與 `[replace]`：用這兩張表把 crate 換成 `git` 來源，由下面的來源檢查擋。
+
+**每一份 `Cargo.lock` 都由 cargo-deny 查，規則寫在 [`deny.toml`](../../deny.toml)，每條旁邊有理由。** 用 [`check_cargo_deny.py`](../../.github/scripts/check_cargo_deny.py) 跑，它鎖定 cargo-deny 的版本、核對 SHA-256，並先跑一次壞樣本：
+
+- **授權、來源、禁用的 crate**：PR 動到任一份 `Cargo.lock`、`Cargo.toml` 或 `deny.toml` 時跑，紅了擋合併。完整一輪也跑。只收寬鬆授權與 crates.io；新授權要放行，先問專案負責人。
+- **已知漏洞（RustSec）**：每天與發版打包前跑，不擋 PR，不分嚴重度。暫時不能升級的寫進 `advisories.ignore`，要有公告編號與理由；用不到了就要撤，否則紅。
 
 **PR 新帶進任一份 `Cargo.lock` 的 crate 版本，發布不到 `minimumReleaseAge` 就紅。** 門檻寫在 `pnpm-workspace.yaml`，跟 npm 同一個；發布時間以 crates.io 回的為準，查不到也紅。由 [`check_crate_age.py`](../../.github/scripts/check_crate_age.py) 守，只查 crates.io 來源。真的等不了，在 [`crate-age-exceptions.json`](../../.github/crate-age-exceptions.json) 加一條精確版本並寫理由：`{"crate": "name@x.y.z", "reason": "為什麼不能等"}`。
 

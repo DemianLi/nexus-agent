@@ -110,7 +110,7 @@ FM-I8 的第二個視角是「組合行程寫進磁碟後才發一次性執行�
 
 | 失效模式 | 可撤銷 | 護欄 | 狀態 |
 | --- | --- | --- | --- |
-| FM-E1 Rust 依賴引入漏洞或惡意程式碼 | 否 | cargo-deny | 計畫 |
+| FM-E1 Rust 依賴引入漏洞或惡意程式碼 | 否 | cargo-deny：授權、來源、禁用的 crate 擋 PR；已知漏洞每天掃、發版打包前掃，不擋 PR | 已建 |
 | | | PR 新帶進的 crate 發布未滿 `minimumReleaseAge` 就紅，由 `check_crate_age.py` 檢查 | 已建 |
 | | | 依賴沒有用 `=` 精確鎖版本就紅 | 已建 |
 | FM-E2 開發與 PR 上測的環境和出貨的不同 | 否 | 開發也走 `per-thread`，刪除 `single` | 計畫 |

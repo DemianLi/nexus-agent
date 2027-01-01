@@ -460,15 +460,21 @@ oracle = "clippy 規則"
 
 [[guardrail]]
 id = "G-cargo-deny"
-status = "計畫"
-issue = "#4318"
-due = "發布前"
-desc = "cargo-deny 檢查漏洞、授權、禁用的 crate、來源"
-at = ["gate"]
+status = "已建"
+desc = "cargo-deny：授權、來源、禁用的 crate 擋 PR；RustSec 已知漏洞每天掃、發版打包前掃，不擋 PR"
+at = [
+  "deny.toml",
+  ".github/scripts/check_cargo_deny.py",
+  ".github/workflows/audit.yml：每天的漏洞掃描",
+  ".github/workflows/release.yml：打包前的漏洞掃描",
+]
 view = "供應鏈掃描"
 goal = "已知有漏洞或不允許的 Rust 依賴進不來"
 covers = ["FM-E1"]
-canary = ["含已知漏洞版本的 Cargo.lock 樣本"]
+canary = [
+  ".github/scripts/cargo_deny_samples.py：不允許的授權、不是 crates.io 的來源、禁用的 crate、有已知漏洞的版本",
+  ".github/scripts/test_check_cargo_deny.py",
+]
 oracle = "RustSec 漏洞資料庫與授權清單"
 
 # ─────────────────────────────────────────────

@@ -301,6 +301,11 @@
       "holds": "工具、CI 與程式讀的設定與資料"
     },
     {
+      "pattern": "deny.toml",
+      "kind": "設定檔",
+      "holds": "cargo-deny 的設定：Rust 相依的授權、來源、禁用清單與漏洞例外"
+    },
+    {
       "pattern": "pnpm-workspace.yaml",
       "kind": "設定檔",
       "holds": "工具、CI 與程式讀的設定與資料"
