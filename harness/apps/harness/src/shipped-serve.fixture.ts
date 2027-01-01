@@ -17,7 +17,7 @@ import { describe, expect, onTestFailed, vi } from 'vitest';
 import { checkFrame } from './channel-frame-check.fixture.js';
 import { SERVE_TEST_PASSWORD } from './fixtures.js';
 import { renderFailureReport } from './per-thread-failure-report.fixture.js';
-import { childrenRunning, SUPERVISOR } from './per-thread.fixture.js';
+import { SUPERVISOR } from './per-thread.fixture.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
 import type { RunServeOptions } from './serve-run.js';
@@ -121,16 +121,10 @@ async function shippedProcesses(server: PerThreadServe, waitMs: number): Promise
   if (exe !== 'nexus-supervisor') {
     throw new Error(`起來的不是出貨的行程模式：serve 是 ${exe}，不是 nexus-supervisor`);
   }
-  await vi.waitFor(
-    () => {
-      const conversations = childrenRunning(server.pid, 'conversation-process.js').length;
-      if (conversations === 0) throw new Error('還沒有對話行程');
-    },
-    { timeout: waitMs, interval: 50 },
-  );
-  // 監督行程等組合行程回了 `hello` 才起對話行程，所以這時沒有就是沒開。
-  if (childrenRunning(server.pid, 'nexus-composition').length === 0) {
-    throw new Error('起來的不是出貨的行程模式：沒有 nexus-composition');
+  // 起組合行程的旗標；有它而起不來，下面等不到對話行程的 socket。
+  const flags = readFileSync(`/proc/${String(server.pid)}/cmdline`, 'utf8').split('\0');
+  if (!flags.includes('--composition')) {
+    throw new Error('起來的不是出貨的行程模式：監督行程沒有帶 nexus-composition');
   }
   await warmedAfter(server, 0, waitMs);
 }
@@ -180,10 +174,8 @@ export function applyCounter(home: string): {
   return {
     statement: `appendFileSync(${JSON.stringify(path)}, process.pid + '\\n');`,
     byProcess() {
-      const counts = new Map<string, number>();
-      const pids = readFileSync(path, 'utf8').split('\n').filter(Boolean);
-      for (const pid of pids) counts.set(pid, (counts.get(pid) ?? 0) + 1);
-      return [...counts.values()];
+      const pids = readFileSync(path, 'utf8').trimEnd().split('\n');
+      return [...new Set(pids)].map((pid) => pids.filter((other) => other === pid).length);
     },
   };
 }

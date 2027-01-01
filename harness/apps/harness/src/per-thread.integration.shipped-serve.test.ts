@@ -51,12 +51,13 @@ describeShipped('startShippedServe', () => {
     expect(framesChecked() - afterTurn).toBe(page.result.events.length);
 
     await server.warmed(1);
+    expect(readdirSync(join(server.home, 'run'))).toContain('c2.l.sock');
     expect(childrenRunning(server.pid, 'conversation-process.js')).toHaveLength(2);
   });
 
   it('沒有組合行程：拋，說少了哪一個', async () => {
     await expect(startShippedServe(options(), { modelEnv: {} })).rejects.toThrow(
-      '沒有 nexus-composition',
+      '沒有帶 nexus-composition',
     );
   });
 

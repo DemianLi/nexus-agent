@@ -5,7 +5,7 @@
 import { ChannelEventSchema } from '@nexus/wire/src/channel-schema.js';
 import { CustomEventSchema } from '@nexus/wire/src/custom-frame-schema.js';
 
-const CHECKED: ReadonlySet<string> = new Set([
+const CHECKED: ReadonlySet<unknown> = new Set([
   'messages',
   'tools',
   'lifecycle',
@@ -21,7 +21,7 @@ export function checkFrame(where: string, frame: unknown): void {
   if (typeof frame !== 'object' || frame === null) return;
   const { type, method, event } = frame as { type?: unknown; method?: unknown; event?: unknown };
   if (type === 'input-requested') return checkFrame(where, event);
-  if (type !== 'event' || typeof method !== 'string' || !CHECKED.has(method)) return;
+  if (type !== 'event' || !CHECKED.has(method)) return;
   const parsed = (method === 'custom' ? CustomEventSchema : ChannelEventSchema).safeParse(frame);
   if (parsed.success) return;
   frameViolations.push(

@@ -63,6 +63,30 @@ describe('startPerThreadFrom', () => {
   );
 
   it(
+    '組合模式開不開：看給的 modelEnv，沒給就看這個行程的環境；整行印完的不多交一行空的',
+    async () => {
+      vi.stubEnv('NEXUS_SUPERVISOR_BIN', '/nonexistent/nexus-supervisor');
+      vi.stubEnv('NEXUS_E2E_COMPOSITION', '1');
+      const serve = fakes.fake(
+        `import { readFileSync } from 'node:fs';
+         const patch = readFileSync(process.argv.at(-1), 'utf8');
+         process.stdout.write(patch.includes('composition: true') + '\\n', () => process.exit(0));`,
+      );
+      const lines: string[] = [];
+      const start = (modelEnv?: Readonly<Record<string, string>>) =>
+        startPerThreadFrom(
+          { argv: [], log: (line) => lines.push(line) },
+          { serve: serve.script, waitMs: TEST_MS, ...(modelEnv !== undefined && { modelEnv }) },
+        );
+      await start();
+      await start({});
+      expect(lines).toEqual(['true', 'false']);
+      vi.unstubAllEnvs();
+    },
+    TEST_MS,
+  );
+
+  it(
     '印完就走的：最後沒換行的那半行也交給 log；給了 nodeArgs 就只帶那幾個',
     async () => {
       vi.stubEnv('NEXUS_SUPERVISOR_BIN', '/nonexistent/nexus-supervisor');

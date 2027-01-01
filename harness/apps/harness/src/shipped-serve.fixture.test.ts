@@ -72,7 +72,13 @@ describe('checkFrame', () => {
   });
 
   it('不是這幾種的略過', () => {
-    const others = [null, 'text', { ...frame('messages'), type: 'x' }, frame('process/down')];
+    const others = [
+      null,
+      undefined,
+      'text',
+      { ...frame('messages'), type: 'x' },
+      frame('process/down'),
+    ];
     for (const other of others) checkFrame('x', other);
     expect(frameViolations).toEqual([]);
   });
@@ -143,6 +149,13 @@ describe('watchFrames：收到的下行框照宣告驗', () => {
       expect(await read()).toBe(page);
     });
     expect(frameViolations.splice(0)).toHaveLength(1);
+  });
+
+  it('不是 SSE 也不是 JSON 的：原樣交回', async () => {
+    await served('text/plain', ['不是 JSON'], async (url, read) => {
+      watchFrames(url);
+      expect(await read()).toBe('不是 JSON');
+    });
   });
 
   it('沒登記的 origin 不驗', async () => {
