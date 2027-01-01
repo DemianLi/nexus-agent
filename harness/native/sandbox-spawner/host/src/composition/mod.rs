@@ -662,8 +662,8 @@ impl Composition {
             }
             if let Some(host) = self.host.as_mut() {
                 for ask in self.mcp.take_asks() {
-                    if let Some(outcome) = log.confirm(ask.id, ask.log, ask.tool_call) {
-                        self.mcp.confirmed(ask.id, outcome, host);
+                    if let Err(why) = log.confirm(ask.id, ask.log, ask.tool_call) {
+                        self.mcp.confirmed(ask.id, Err(why), host);
                     }
                 }
                 for (id, outcome) in log.confirmed() {

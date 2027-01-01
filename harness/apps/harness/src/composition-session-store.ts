@@ -141,19 +141,22 @@ function typed(id: string, error: unknown): unknown {
   return error.message.startsWith('locked:') ? new SessionAlreadyOwnedError(id) : error;
 }
 
+/** 見 {@link SessionLogHandles.of}。 */
+export type SessionLogHandle = number | null | undefined;
+
 /** 會話 id 到組合行程那邊的寫入把手。`mcp_call` 靠它說是哪一份日誌。 */
 export interface SessionLogHandles {
   /**
    * 先把這份日誌已經記下的都排上橋，再回它的把手；不等落盤。之後送出去的呼叫，到組合行程時那些行已經在它手上。
    *
-   * @returns 沒有這份日誌、交不過去，都是 `undefined`。
+   * @returns 有一行交不過去就是 `null`；沒有這份日誌、或它還沒寫過東西是 `undefined`。
    */
-  of(sessionId: string): Promise<number | undefined>;
-  add(sessionId: string, handle: () => Promise<number | undefined>): () => void;
+  of(sessionId: string): Promise<SessionLogHandle>;
+  add(sessionId: string, handle: () => Promise<SessionLogHandle>): () => void;
 }
 
 export function createSessionLogHandles(): SessionLogHandles {
-  const open = new Map<string, () => Promise<number | undefined>>();
+  const open = new Map<string, () => Promise<SessionLogHandle>>();
   return {
     of: async (sessionId) => open.get(sessionId)?.(),
     add(sessionId, handle) {
@@ -198,8 +201,8 @@ class CompositionStoredSession implements StoredSession {
       try {
         await deliver();
       } catch {
-        // 交不過去的由協調器保留、記警告。不給把手：組合行程手上可能有同一個 callId 的舊行，會拿它當成這一次的紀錄。
-        return undefined;
+        // 協調器保留那幾行、記警告。組合行程手上可能有同一個 `callId` 的舊紀錄，給了把手就會拿它當這一次的。
+        return null;
       }
       return this.#log;
     });
