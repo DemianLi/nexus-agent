@@ -762,6 +762,8 @@ function isThreadAccess(value: unknown): value is StoredThreadAccess {
  *
  * 連線出錯時分不出行程是正在收還是只有連線斷，所以等監督行程的 `down`：收到了就當舊行程已經沒了，行程表上又有新的就再問新的那一個。
  * 到 `limit` 或控制通道斷了都拋，不當成行程沒了。
+ *
+ * `release` 碰到還在載入的行程（要了、還沒 `up`）先等它起來再請它放手。其餘的照沒有行程算。
  */
 async function callConversation(
   supervisor: SupervisorClient,
@@ -775,7 +777,11 @@ async function callConversation(
     const socket = supervisor.socketOf(threadId);
     if (socket === undefined) {
       if (supervisor.gone) throw new SupervisorGoneError();
-      return undefined;
+      if (action !== 'release' || !supervisor.starting(threadId)) return undefined;
+      limit.start();
+      // 併進還沒回答的那一則，不另外要行程；`up` 就再問它，沒起來就是沒有行程。
+      await supervisor.ensure(threadId, 'read-only', limit.signal);
+      continue;
     }
     response = await askOrAwaitDown(supervisor, forwarder, threadId, action, socket, limit);
   }

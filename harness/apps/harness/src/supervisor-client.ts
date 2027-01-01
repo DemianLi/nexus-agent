@@ -131,6 +131,11 @@ export class SupervisorClient {
     return this.#gone;
   }
 
+  /** 這條 thread 有 `ensure` 還沒回答：行程可能已經在載入、還沒 `up`，{@link socketOf} 看不到它。 */
+  starting(threadId: string): boolean {
+    return this.#pending.has(threadId);
+  }
+
   /** 活著的對話行程綁的 thread。 */
   liveThreads(): readonly string[] {
     return [...this.#live.keys()];

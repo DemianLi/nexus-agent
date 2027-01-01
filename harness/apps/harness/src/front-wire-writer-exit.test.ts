@@ -75,7 +75,9 @@ async function front(...answers: readonly Answer[]) {
   });
   await new Promise<void>((resolve) => server.listen(socket, resolve));
   const input = new PassThrough();
-  const supervisor = new SupervisorClient({ input, output: new PassThrough().resume() });
+  let written = 0;
+  const output = new PassThrough().on('data', () => (written += 1));
+  const supervisor = new SupervisorClient({ input, output });
   const emit = (...events: readonly FrontEvent[]): void =>
     void input.write(Buffer.concat(events.map((event) => frame(encodeFrontEvent(event)))));
   const up: FrontEvent = { type: 'up', threadId: ID, socket };
@@ -88,7 +90,16 @@ async function front(...answers: readonly Answer[]) {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
-  return { supervisor, forwarder, seen, emit, up, disconnect: () => void input.end() };
+  return {
+    supervisor,
+    forwarder,
+    seen,
+    emit,
+    up,
+    /** 前台送給監督行程的框數。 */
+    sent: () => written,
+    disconnect: () => void input.end(),
+  };
 }
 
 /** 到現在還沒有結果。 */
@@ -259,6 +270,54 @@ describe('連線斷了，沒有等到行程收完', () => {
     f.disconnect();
     expect((await deleting).ok).toBe(false);
     await expectUntouched();
+  });
+});
+
+describe('要了行程、還沒 up', () => {
+  /** `a` 沒有行程，另一個請求剛要了一個、監督行程還沒回答。 */
+  async function loading(...answers: readonly Answer[]) {
+    const f = await front(...answers);
+    f.emit(EVICTED);
+    await vi.waitFor(() => expect(f.supervisor.socketOf(ID)).toBeUndefined());
+    const opening = settled(f.supervisor.ensure(ID, 'read-only'));
+    await new Promise((resolve) => setImmediate(resolve));
+    return { ...f, opening };
+  }
+
+  it('刪除等它起來、請它放手才搬，不另外要行程', async () => {
+    await seed(ID);
+    const f = await loading(succeed);
+    const sent = f.sent();
+    const deleting = deletionsOver(f, leases(() => false).lock)();
+    await stillPending(deleting);
+    expect([inPlace(), moved()]).toEqual([true, false]);
+    f.emit(f.up);
+    await deleting;
+    expect(f.seen).toEqual([internalThreadPath(ID, 'release')]);
+    expect(moved()).toBe(true);
+    expect(f.sent()).toBe(sent);
+  });
+
+  it('沒起來：照沒有行程，刪得掉', async () => {
+    await seed(ID);
+    const f = await loading(succeed);
+    const deleting = deletionsOver(f, leases(() => false).lock)();
+    f.emit({ ...EVICTED, cause: 'crash' });
+    await deleting;
+    expect(f.seen).toEqual([]);
+    expect(moved()).toBe(true);
+  });
+
+  it('一直沒起來：到時限失敗，不搬檔', async () => {
+    await seed(ID);
+    const f = await loading(succeed);
+    expect((await settled(deletionsOver(f, leases(() => false).lock, 200)())).ok).toBe(false);
+    await expectUntouched();
+  });
+
+  it('封存問的照沒有行程，不等', async () => {
+    const f = await loading(succeed);
+    expect(await threadActivityOverSocket(f.supervisor, f.forwarder).activity(ID)).toEqual([]);
   });
 });
 
