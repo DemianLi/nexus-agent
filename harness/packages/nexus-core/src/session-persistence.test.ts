@@ -226,11 +226,16 @@ describe('分叉的 root（#1580）', () => {
     const handle = fakeStored();
     const sessions = new SessionRegistry('child', { rootSeed: seededRoot() });
     const persistence = attachSessionPersistence(sessions, storeInto(headers, handle), {
-      rootLineage: { parentSession: 'src', isSeeded: true },
+      rootLineage: { parentSession: 'src', isSeeded: true, eventsBeforeV58: 2 },
     });
     await persistence.flush();
     expect(headers).toEqual([
-      expect.objectContaining({ id: 'child', parentSession: 'src', isSeeded: true }),
+      expect.objectContaining({
+        id: 'child',
+        parentSession: 'src',
+        isSeeded: true,
+        eventsBeforeV58: 2,
+      }),
     ]);
     expect(headers[0]?.origin).toBeUndefined();
     expect(handle.written.map((event) => event.seq)).toEqual(

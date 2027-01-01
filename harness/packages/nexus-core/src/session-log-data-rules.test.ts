@@ -90,6 +90,80 @@ describe('N0785 資料規則', () => {
     ).toThrow(TypeError);
   });
 
+  const QUESTION = '0123456789abcdef0123456789abcdef';
+  const CALL = { seq: 3, callId: 'c', toolName: 't' };
+  const GONE = { child: 't/s', unreadable: true };
+  const CHOICE = {
+    question: QUESTION,
+    interruptId: 'i',
+    unknown: CALL,
+    choice: 'done',
+    current: CALL,
+  };
+  const reject = (type: string, data: unknown, message: RegExp) => {
+    expect(() => validateSessionEventData({ type, data }, 'x')).toThrow(message);
+    expect(() => new SessionLog('e').append(type as never, data as never)).toThrow(TypeError);
+  };
+
+  it.each([
+    ['done', {}],
+    ['redo', { choice: 'redo' }],
+    ['stop', { choice: 'stop' }],
+    ['子代理的呼叫、seq 0', { unknown: { ...CALL, child: 't/s', seq: 0 } }],
+    ['讀不到的配 done', { unknown: GONE }],
+    ['讀不到的配 stop', { unknown: GONE, choice: 'stop' }],
+  ])('F：tool/outcome-choice %s 照收', (_name, extra) => {
+    const log = new SessionLog('f');
+    const data = { ...CHOICE, ...extra };
+    log.append('tool/outcome-choice', data as never);
+    expect(log.events[0]?.data).toEqual(data);
+  });
+
+  it.each([
+    ['不認得的 choice', { choice: 'skip' }, /choice 不認得/],
+    ['question 太短', { question: 'ab' }, /question 要是 32/],
+    ['question 大寫', { question: QUESTION.toUpperCase() }, /question 要是 32/],
+    ['question 多一行', { question: `${QUESTION}\n` }, /question 要是 32/],
+    ['question 不是字串', { question: 1 }, /question 要是 32/],
+    ['interruptId 空的', { interruptId: '' }, /interruptId 要是非空字串/],
+    ['unknown 不是物件', { unknown: 1 }, /unknown 要是物件/],
+    ['current 不是物件', { current: null }, /current 要是物件/],
+    ['seq 負的', { unknown: { ...CALL, seq: -1 } }, /unknown\.seq/],
+    ['seq 負零', { unknown: { ...CALL, seq: -0 } }, /unknown\.seq/],
+    ['seq 小數', { current: { ...CALL, seq: 1.5 } }, /current\.seq/],
+    ['seq 超過安全整數', { current: { ...CALL, seq: 2 ** 53 } }, /current\.seq/],
+    ['seq 是字串', { current: { ...CALL, seq: '3' } }, /current\.seq/],
+    ['callId 空的', { unknown: { ...CALL, callId: '' } }, /callId 要是非空字串/],
+    ['toolName 空的', { current: { ...CALL, toolName: '' } }, /toolName 要是非空字串/],
+    ['child 空的', { current: { ...CALL, child: '' } }, /current\.child 要是非空字串/],
+    ['unreadable 是 false', { unknown: { ...GONE, unreadable: false } }, /只能是 true/],
+    ['讀不到的沒有 child', { unknown: { unreadable: true } }, /unknown\.child 要是非空字串/],
+    ['讀不到的配 redo', { unknown: GONE, choice: 'redo' }, /選了 redo/],
+  ])('G：tool/outcome-choice %s 要拋', (_name, extra, message) => {
+    reject('tool/outcome-choice', { ...CHOICE, ...extra }, message);
+  });
+
+  it('G：tool/outcome-choice 的 data 不是物件要拋', () => {
+    reject('tool/outcome-choice', 1, /data 要是物件/);
+  });
+
+  it.each([
+    ['不帶 outcome', { interruptId: 'i' }],
+    ['帶 outcome', { interruptId: 'i', outcome: { question: QUESTION, current: CALL } }],
+    ['不帶 outcome 時其他格不看', {}],
+    ['data 不是物件時不看', 1],
+  ])('H：interrupt/raised %s 照收', (_name, data) => {
+    expect(() => validateSessionEventData({ type: 'interrupt/raised', data }, 'x')).not.toThrow();
+  });
+
+  it.each([
+    ['不是物件', 1, /outcome 要是物件/],
+    ['question 不對', { question: 'x', current: CALL }, /outcome\.question/],
+    ['沒有 current', { question: QUESTION }, /outcome\.current 要是物件/],
+  ])('I：interrupt/raised 的 outcome %s 要拋', (_name, outcome, message) => {
+    reject('interrupt/raised', { interruptId: 'i', outcome }, message);
+  });
+
   it('不認得規則的種類不看：validateSessionEventData 對其他種類不拋', () => {
     expect(() => validateSessionEventData({ type: 'model/usage', data: 1 }, 'x')).not.toThrow();
   });

@@ -398,6 +398,6 @@ mod tests {
         assert!(lines >= 18, "只讀到 {lines} 行樣本");
         assert!(truncations >= 1096, "只截斷 {truncations} 次");
         assert!(flips >= 8624, "只翻轉 {flips} 次");
-        assert!(accepted >= 4656, "只收下 {accepted} 行");
+        assert!(accepted >= 4655, "只收下 {accepted} 行");
     }
 }

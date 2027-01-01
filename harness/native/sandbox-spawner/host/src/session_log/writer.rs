@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::spec::spec;
-use super::verdict::{check_header, check_new_line, scan_body, Prefix, ReadError};
+use super::spec::{format_version, spec};
+use super::verdict::{check_header, check_new_line, is_child_header, scan_body, Prefix, ReadError};
 
 pub const LOCK_FILE: &str = "session.lock";
 const DIR_MODE: u32 = 0o700;
@@ -86,6 +86,7 @@ pub struct Writer {
     layout: Layout,
     id: String,
     state: State,
+    child: bool,
     next_seq: u64,
     lease: Option<File>,
     /// 發佈時已經寫進世代檔、`append` 還沒回過 `Ok` 的行。
@@ -98,7 +99,9 @@ impl Writer {
     /// `header_line` 含換行。
     pub fn create(layout: Layout, id: &str, header_line: &[u8]) -> Result<Self, WriterError> {
         match header_line.split_last() {
-            Some((b'\n', body)) if !body.contains(&b'\n') => check_header(body, id)?,
+            Some((b'\n', body)) if !body.contains(&b'\n') => {
+                check_header(body, id, format_version())?;
+            }
             _ => return Err(ReadError::Header("不是以換行結尾的一行").into()),
         }
         Ok(Self {
@@ -107,6 +110,7 @@ impl Writer {
             state: State::Fresh {
                 header_line: header_line.to_vec(),
             },
+            child: is_child_header(header_line),
             next_seq: 0,
             lease: None,
             unacknowledged: Vec::new(),
@@ -118,16 +122,17 @@ impl Writer {
     /// 回傳的 [`Prefix`] 是截之前掃到的。
     pub fn open(layout: Layout, id: &str) -> Result<(Self, Prefix), WriterError> {
         let lease = lock(&layout.session_dir.join(LOCK_FILE))?;
-        let (header_bytes, prefix) = read_log(&layout.log, id)?;
+        let (header, prefix) = read_header_and_body(&layout.log, id, format_version())?;
         if prefix.valid_bytes < prefix.total_bytes {
             let file = OpenOptions::new().write(true).open(&layout.log)?;
-            file.set_len(header_bytes + prefix.valid_bytes)?;
+            file.set_len(header.len() as u64 + prefix.valid_bytes)?;
             file.sync_all()?;
         }
         let writer = Self {
             layout,
             id: id.to_owned(),
             state: State::Ready,
+            child: is_child_header(&header),
             next_seq: prefix.events,
             lease: Some(lease),
             unacknowledged: Vec::new(),
@@ -138,6 +143,11 @@ impl Writer {
 
     pub fn next_seq(&self) -> u64 {
         self.next_seq
+    }
+
+    /// 這份是子代理的日誌，不是一條對話自己的。
+    pub fn is_child_log(&self) -> bool {
+        self.child
     }
 
     /// 追加幾行（每行含換行）。回 `Ok` 就是落盤了。整批先驗完才寫；回 `Err` 時 `next_seq` 不動，重送要從同一顆起（後面可以多帶）。
@@ -263,17 +273,48 @@ impl Writer {
     }
 }
 
-/// 讀一份世代檔：驗 header 行，掃本文。回 header 行的位元組數與本文的前綴。不寫任何東西。
+/// 讀一份這一版的世代檔：驗 header 行，掃本文。回 header 行的位元組數與本文的前綴。不寫任何東西。
 pub fn read_log(path: &Path, id: &str) -> Result<(u64, Prefix), ReadError> {
+    read_log_of(path, id, format_version())
+}
+
+/// 同 [`read_log`]，讀 header 記著 `version` 的那一份。
+pub fn read_log_of(path: &Path, id: &str, version: u64) -> Result<(u64, Prefix), ReadError> {
+    let (header, prefix) = read_header_and_body(path, id, version)?;
+    Ok((header.len() as u64, prefix))
+}
+
+/// 目錄裡比這一版舊、版號最大的世代檔 `session.v<N>.jsonl` 與它的 N。升版的邊都是 additive，所以舊版的事件行照讀；
+/// 有 breaking 的邊時下限要跟著調。
+pub fn latest_older_log(directory: &Path) -> io::Result<Option<(PathBuf, u64)>> {
+    let oldest = spec().first_generation_format_version as u64;
+    let mut latest = None;
+    for entry in fs::read_dir(directory)? {
+        let name = entry?.file_name();
+        let version =
+            (oldest..format_version()).find(|version| name == *format!("session.v{version}.jsonl"));
+        latest = latest.max(version);
+    }
+    Ok(latest.map(|version| {
+        let name = format!("session.v{version}.jsonl");
+        (directory.join(name), version)
+    }))
+}
+
+fn read_header_and_body(
+    path: &Path,
+    id: &str,
+    version: u64,
+) -> Result<(Vec<u8>, Prefix), ReadError> {
     let mut reader = BufReader::new(File::open(path)?);
     let mut header = Vec::new();
     reader.read_until(b'\n', &mut header)?;
     let Some(body) = header.strip_suffix(b"\n") else {
         return Err(ReadError::Header("沒有完整的第一行"));
     };
-    check_header(body, id)?;
+    check_header(body, id, version)?;
     let prefix = scan_body(reader, 2)?;
-    Ok((header.len() as u64, prefix))
+    Ok((header, prefix))
 }
 
 fn parent(path: &Path) -> &Path {
@@ -387,7 +428,7 @@ mod tests {
     use super::*;
 
     const RELOCK_TIMEOUT: Duration = Duration::from_secs(10);
-    const HEADER: &[u8] = b"{\"type\":\"session\",\"version\":57,\"id\":\"s\",\"createdAt\":1}\n";
+    const HEADER: &[u8] = b"{\"type\":\"session\",\"version\":58,\"id\":\"s\",\"createdAt\":1}\n";
 
     fn event(seq: u64) -> Vec<u8> {
         format!("{{\"type\":\"turn/end\",\"seq\":{seq},\"time\":1,\"data\":{{}}}}\n").into_bytes()
@@ -404,7 +445,7 @@ mod tests {
         let store = root.join("store");
         Layout {
             session_dir: store.join("s"),
-            log: store.join("s/session.v57.jsonl"),
+            log: store.join("s/session.v58.jsonl"),
             tombstone: store.join("s.header.json"),
             store_dir: store,
         }

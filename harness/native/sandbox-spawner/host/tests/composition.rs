@@ -767,7 +767,7 @@ fn links_are_capped_and_the_next_one_waits_for_a_free_slot() {
     assert_eq!(read_exactly(&mut behind, 4), b"late");
 }
 
-const LOG_HEADER: &str = "{\"type\":\"session\",\"version\":57,\"id\":\"t\",\"createdAt\":1}\n";
+const LOG_HEADER: &str = "{\"type\":\"session\",\"version\":58,\"id\":\"t\",\"createdAt\":1}\n";
 
 fn log_event(seq: u64, kind: &str) -> String {
     format!("{{\"type\":\"{kind}\",\"seq\":{seq},\"time\":1,\"data\":{{}}}}\n")
@@ -776,7 +776,7 @@ fn log_event(seq: u64, kind: &str) -> String {
 fn log_names(rig: &Rig) -> serde_json::Value {
     serde_json::json!({
         "root": rig.dir.join("logs"), "id": "t", "project": "p", "directory": "t",
-        "log": "session.v57.jsonl", "tombstone": "t.header.json"
+        "log": "session.v58.jsonl", "tombstone": "t.header.json"
     })
 }
 
@@ -837,7 +837,7 @@ impl Leaf {
 }
 
 fn log_file(rig: &Rig) -> PathBuf {
-    rig.dir.join("logs/p/t/session.v57.jsonl")
+    rig.dir.join("logs/p/t/session.v58.jsonl")
 }
 
 #[test]
@@ -1297,7 +1297,7 @@ fn create_named_log(rig: &Rig, leaf: &mut Leaf, call: u64, name: &str) -> Value 
     let header = LOG_HEADER.replace("\"t\"", &format!("\"{name}\""));
     let payload = serde_json::json!({
         "root": rig.dir.join("logs"), "id": name, "project": "p", "directory": name,
-        "log": "session.v57.jsonl", "tombstone": format!("{name}.header.json"), "header": header
+        "log": "session.v58.jsonl", "tombstone": format!("{name}.header.json"), "header": header
     });
     leaf.call_log(call, "log_open", payload).unwrap()["log"].clone()
 }
@@ -1397,14 +1397,66 @@ fn a_new_leaf_does_not_inherit_the_approvals_of_the_last_one() {
 }
 
 #[test]
+fn a_choice_nobody_made_never_reaches_the_log_even_without_a_ledger() {
+    let (rig, mut leaf) = writing("outcome-choice");
+    let log = leaf.create_log(&rig, 1);
+    let append = |leaf: &mut Leaf, id: u64, lines: &str| {
+        let payload = serde_json::json!({ "log": log, "lines": lines });
+        leaf.call_log(id, "log_append", payload)
+    };
+    append(&mut leaf, 2, &log_event(0, "turn/start")).unwrap();
+    let call = serde_json::json!({ "seq": 0, "callId": "c", "toolName": "w" });
+    let choice = serde_json::json!({
+        "question": "0".repeat(32), "interruptId": "i", "unknown": call, "choice": "done",
+        "current": call
+    });
+    let batch = log_event(1, "turn/start") + &audit_event(2, "tool/outcome-choice", choice);
+    let why = refused_because(append(&mut leaf, 3, &batch));
+    assert!(why.starts_with("approval_refused: "), "{why}");
+    let written = std::fs::read_to_string(log_file(&rig)).unwrap();
+    assert_eq!(written, LOG_HEADER.to_owned() + &log_event(0, "turn/start"));
+}
+
+#[test]
+fn a_fork_of_a_log_that_was_never_resumed_reads_the_older_log() {
+    let (rig, mut leaf) = writing_with("forked-older", true);
+    let inherited = decided(0, "a1");
+    for (source, version) in [("cold", 57), ("mismatched", 56)] {
+        let directory = rig.dir.join("logs/p").join(source);
+        std::fs::create_dir_all(&directory).unwrap();
+        let header = serde_json::json!({
+            "type": "session", "version": version, "id": source, "createdAt": 1
+        });
+        let text = format!("{header}\n{inherited}");
+        std::fs::write(directory.join("session.v57.jsonl"), text).unwrap();
+    }
+    let mut fork = |call: u64, id: &str, source: &str| {
+        let header = serde_json::json!({
+            "type": "session", "version": 58, "id": id, "createdAt": 1,
+            "isSeeded": true, "parentSession": source, "eventsBeforeV58": 1
+        });
+        let payload = serde_json::json!({
+            "root": rig.dir.join("logs"), "id": id, "project": "p", "directory": id,
+            "log": "session.v58.jsonl", "tombstone": format!("{id}.header.json"),
+            "sourceDirectory": source, "header": format!("{header}\n")
+        });
+        let log = leaf.call_log(call, "log_open", payload).unwrap()["log"].clone();
+        let payload = serde_json::json!({ "log": log, "lines": inherited });
+        leaf.call_log(call + 1, "log_append", payload)
+    };
+    fork(1, "c0", "cold").unwrap();
+    refused_because(fork(3, "c1", "mismatched"));
+}
+
+#[test]
 fn a_forked_log_may_only_repeat_the_approvals_in_its_source() {
     let (rig, mut leaf) = writing_with("forked", true);
     let source = rig.dir.join("logs/p/parent");
     std::fs::create_dir_all(&source).unwrap();
-    let header = "{\"type\":\"session\",\"version\":57,\"id\":\"parent\",\"createdAt\":1}\n";
+    let header = "{\"type\":\"session\",\"version\":58,\"id\":\"parent\",\"createdAt\":1}\n";
     let inherited = decided(0, "a1");
     std::fs::write(
-        source.join("session.v57.jsonl"),
+        source.join("session.v58.jsonl"),
         format!("{header}{inherited}{}", decided(1, "a2")),
     )
     .unwrap();
@@ -1412,12 +1464,12 @@ fn a_forked_log_may_only_repeat_the_approvals_in_its_source() {
     let mut next_call = 0;
     let mut open = |leaf: &mut Leaf, id: &str, change: &dyn Fn(&mut Value, &mut Value)| {
         let mut header = serde_json::json!({
-            "type": "session", "version": 57, "id": id, "createdAt": 1,
+            "type": "session", "version": 58, "id": id, "createdAt": 1,
             "isSeeded": true, "parentSession": "parent"
         });
         let mut payload = serde_json::json!({
             "root": rig.dir.join("logs"), "id": id, "project": "p", "directory": id,
-            "log": "session.v57.jsonl", "tombstone": format!("{id}.header.json"),
+            "log": "session.v58.jsonl", "tombstone": format!("{id}.header.json"),
             "sourceDirectory": "parent"
         });
         change(&mut header, &mut payload);
@@ -1467,7 +1519,7 @@ fn a_forked_log_may_only_repeat_the_approvals_in_its_source() {
     assert!(unseeded.is_ok(), "用不到的來源名不檢查");
     let mut unparsed = log_names(&rig);
     unparsed["header"] = concat!(
-        r#"{"type":"session","version":57,"id":"t","createdAt":1,"#,
+        r#"{"type":"session","version":58,"id":"t","createdAt":1,"#,
         r#""isSeeded":true,"parentSession":"parent","cwd":"\ud800"}"#,
         "\n"
     )

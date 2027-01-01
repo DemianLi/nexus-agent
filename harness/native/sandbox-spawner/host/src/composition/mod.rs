@@ -53,6 +53,7 @@ mod log_port;
 mod mcp_approval;
 mod mcp_check;
 mod mcp_port;
+mod outcome_choice;
 
 use crate::pair::{Failure, Pair, PairEvent, SendError};
 use crate::sys;
