@@ -285,6 +285,12 @@ mod tests {
             );
         }
         assert!(repeated(r#"{"content":"c"}"#).is_empty());
+        // 讀不出內容的回覆也是一則：前一則重複的要換掉。
+        let unread = event("assistant/message", r#"{"message":"x"}"#);
+        let empty = HashMap::new();
+        assert_eq!(unread, Some(TraceEvent::Step { repeated: empty }));
+        let asked = event("approval/asked", r#"{"id":"i","toolName":"t"}"#);
+        assert!(matches!(asked, Some(TraceEvent::Asked { call: None, .. })));
         assert!(repeated(r#"{"tool_calls":[{"id":"c"},{"id":"d"}]}"#).is_empty());
     }
 }

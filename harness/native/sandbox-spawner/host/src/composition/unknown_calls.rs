@@ -1723,6 +1723,56 @@ mod tests {
 &[],
 ),
 (
+"子代理的呼叫還沒有結果時，主對話的行號不拿來切子代理的日誌",
+"R turn\nR call d task\nR fg A d\nA step a\nA audit a3 a\nA call e\nA audit a5 e\nR err d TOOL_OUTCOME_UNKNOWN",
+&[],
+),
+(
+"准了之後政策拒絕，還沒記結果就當掉：看最後一次核准",
+"R turn\nR call c\nR ask i c\nR end\nR resume\nR allow i\nR call c\nR audit j c\nR err c TOOL_OUTCOME_UNKNOWN",
+&[],
+),
+(
+"派出跟它子代理裡的呼叫同一個 callId、不同工具：分得清，被拒絕的不算",
+"R turn\nR step c:task\nR call c task\nR fg A c\nA step c\nA call c\nR ask i c\nR end\nR resume\nR reject i\nA call c\nA err c APPROVAL_REJECTED_BY_USER\nR seed",
+&[],
+),
+(
+"先收掉的前景子代理，不看它收掉之後的核准",
+"R turn\nR step c:task e:task\nR call c task\nR fg A c\nR call e task\nR fg B e\nB call d\nA call d\nB err d APPROVAL_POLICY_NEVER\nR ok e\nR ask i d\nR end\nR resume\nR allow i\nA call d\nA err d MCP_INTERRUPTED\nR ok c",
+&["A 0", "B 0"],
+),
+(
+"子代理收掉之後，主對話同 callId 的那一支不跟它搶",
+"R turn\nR step c:task d e d:task\nR call c task\nR fg A c\nR call d task\nR fg B d\nB step\nA call e\nR ask i e\nR err c ABORTED\nR err d ABORTED_BEFORE_DISPATCH\nR call e\nR err e ABORTED_BEFORE_DISPATCH\nR err d ABORTED",
+&[],
+),
+(
+"派出之前就有下場的呼叫，不跟子代理搶",
+"R turn\nR step c d:task\nR call c\nR call c\nR err c MCP_UNREACHABLE\nR call d task\nR fg A d\nA call c\nR ask i c\nR end\nR resume\nR allow i\nA call c\nA err c MCP_BUSY\nR err d TOOL_OUTCOME_UNKNOWN",
+&["R 2"],
+),
+(
+"主對話那支有了結果之後的核准是子代理的",
+"R turn\nR fg A u\nA call c\nR call c\nR err c APPROVAL_POLICY_NEVER\nR ask h c write_file\nR ask i c\nR allow i\nA call c\nR raise h\nR err u ABORTED",
+&["A 0", "R 2"],
+),
+(
+"派出從它自己的 tool/call 算起，不從目錄那一行",
+"R turn\nR call c task\nR fg A c\nA call c\nR ask h c\nR fg B c\nB call c\nB call c\nR ask i c\nR ask j c\nR reject i\nB call c\nB err c APPROVAL_REJECTED_BY_USER\nR raise j\nA call c\nR raise h\nR seed",
+&["A 0"],
+),
+(
+"派出的起點是它那一批的，不是別批的",
+"R turn\nR call u task\nR fg A u\nA call c\nR ask i c\nR fg B d\nB call c\nR ask j c\nR allow j\nA call c\nR raise i\nB call c\nB ok c\nB call c\nB err c MCP_BUSY\nR ask k c\nA call c\nR raise k\nR err u TOOL_OUTCOME_UNKNOWN\nR err d TOOL_OUTCOME_UNKNOWN",
+&["A 0", "B 3"],
+),
+(
+"沒有回覆可看時，同一個 callId 換工具又換回來，各是一筆",
+"R turn\nR call c mcp__crm__free\nR call c\nR call c mcp__crm__free\nR seed",
+&["R 1", "R 2", "R 3"],
+),
+(
             "分叉帶來的那一段只帶主對話的",
             "R turn\nR call c\nR call d task\nR fg A d\nR fork",
             &["R 1"],
@@ -2371,11 +2421,16 @@ mod tests {
             self.script.push("R seed".into());
         }
 
-        /// 誰的 `callId` 跟一起跑的別人一樣，日誌分不出是誰的：同一批的，或同一個子代理裡的（不管哪一步）。
+        /// 誰的 `callId` 跟別人一樣，日誌分不出是誰的：同一批裡的，含那一批派出的子代理不管哪一步的呼叫。
         fn contest(&mut self, first: usize) {
             for at in first..self.nodes.len() {
                 let mine = &self.nodes[at];
-                let same = |theirs: &Node| theirs.batch == mine.batch && theirs.call == mine.call;
+                // 不同份日誌的，工具也要一樣才會搶同一顆核准。
+                let same = |theirs: &Node| {
+                    theirs.batch == mine.batch
+                        && theirs.call == mine.call
+                        && (theirs.log == mine.log || theirs.tool == mine.tool)
+                };
                 let count = self.nodes[first..].iter().filter(|one| same(one)).count();
                 self.nodes[at].contested = count > 1;
             }
