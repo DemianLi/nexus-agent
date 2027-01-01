@@ -499,7 +499,7 @@ class References(WithRepo):
             self.red(f'`references/x/a.rs` 與 `a.rs` 的{word}')
         for between in ('大約在', '從', ' - ', '；', '：', '，', '<br>', ' <!-- x --> ', ' <!-- references/x/a.rs --> ', '（見', '中', '裡約', '"', '起，到'):
             self.red(f'`a.rs`{between}第 12 行', f'第 12 行{between}`a.rs`')
-        for shown in ('第 12 行（見 `a.rs`）', '第 12 行「a.rs」', '第 12 行 [a.rs](x)', '<code>a.rs</code> 第 12 行', '"a.rs" 第 12 行', '[第 14 行](../src/a.rs)', '第`12`行', '第 **12** 行', '第（12）行', '第「12」行', '第 [12](x) 行', '`Kernel::run`（第 12 行）'):
+        for shown in ('第 12 行（見 `a.rs`）', '第 12 行「a.rs」', '第 12 行 [a.rs](x)', '<code>a.rs</code> 第 12 行', '"a.rs" 第 12 行', '[第 14 行](../src/a.rs)', '第`12`行', '第 **12** 行', '第（12）行', '第「12」行', '第 [12](x) 行', '`Kernel::run`（第 12 行）', '`a.rs` 第 12 行程式碼', '`a.rs` 第 12 行為什麼'):
             self.red(shown)
         for digit in '一二兩三四五六七八九十百千萬':
             self.red(f'`a.rs` 第{digit}行')
@@ -508,7 +508,7 @@ class References(WithRepo):
     def test_counts_of_lines_are_not_line_numbers(self) -> None:
         self.green(
             '稽核寫在 `<run-dir>/audit.jsonl`，一行一筆', '`a.rs` 約 300 行', '`a.rs` 裡 3 行註解', '`a.rs` 在兩行之間', '`a.rs`（12 行）', '`a.rs` 第 3 條，一行一筆', '`a.rs` 第二種 3 行情', '`a.rs` 第 3 執行緒',
-            '`a.rs` 的第 1 行程', '第一行為', '第一行動', '第一行政', '第一行業', 'XL12', 'L1b', 'a_L12', 'deadline 5', 'line 3rd', 'outline', '行號不寫', '`a.rs` 逐行讀',
+            '`a.rs` 的第 1 行程', '第一行動', '第一行政', '第一行業', 'XL12', 'L1b', 'a_L12', 'deadline 5', 'line 3rd', 'outline', '行號不寫', '`a.rs` 逐行讀',
         )
 
     def test_every_file_extension(self) -> None:

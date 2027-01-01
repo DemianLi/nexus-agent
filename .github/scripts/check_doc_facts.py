@@ -100,7 +100,7 @@ EXTENSION = r'(?:rs|tsx?|mts|cts|jsx?|mjs|cjs|py|sh|toml|ya?ml|jsonl?|lock|md|cs
 FILE = rf'(?P<path>[A-Za-z0-9_@.+/-]*(?:[A-Za-z0-9_]\.{EXTENSION}|Dockerfile))(?![A-Za-z0-9_/])'
 # 前面要有「第」：「約 300 行」「一行一筆」是個數。「第一行程」這類的「行」是別的詞。
 LINE_WORDS = re.compile(
-    rf'第\s*[\d{CHINESE}][\d{CHINESE}\s–—~～到至、第-]*行(?![程為動政業])|行號\s*[:：是為]?\s*\d+|(?<![A-Za-z0-9_])(?:L|[Ll]ines?\s*)\d+(?![A-Za-z0-9_])'
+    rf'第\s*[\d{CHINESE}][\d{CHINESE}\s–—~～到至、第-]*行(?!程(?!式)|[動政業])|行號\s*[:：是為]?\s*\d+|(?<![A-Za-z0-9_])(?:L|[Ll]ines?\s*)\d+(?![A-Za-z0-9_])'
 )
 FILE_LINE = re.compile(rf'{FILE}(?:[:：]|#L)\d[\dL,–-]*(?![\dL,–-]|\s*[個種條次處則筆件份項])')
 LINK = re.compile(r'\[[^\]]*\]\(([^()\s]*)\)')
