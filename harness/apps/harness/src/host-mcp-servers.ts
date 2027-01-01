@@ -154,7 +154,7 @@ export function writeMcpApprovalFile(
 }
 
 /**
- * @returns 名字 → 核准設定，收的列同 {@link hostMcpServers}，名字有落單代理對的 server 與豁免名不收。`@nexus/plugin-mcp` 的 `approval` 收不下的寫法整格當成 `ask`、沒有豁免；
+ * @returns 名字 → 核准設定，收的列同 {@link hostMcpServers}，名字有落單代理對的 server、豁免名與 `repeatable` 的名字不收。`@nexus/plugin-mcp` 的 `approval` 收不下的寫法整格當成 `ask`、沒有豁免；
  *   同名的列取最嚴的。`repeatable` 跟 `approval` 各算各的，收不下的寫法當成都沒標，同名的列取每一列都標的。
  */
 export function hostMcpApprovals(

@@ -507,6 +507,29 @@ describe('per-thread：掛載時沒連上的那一台', () => {
     expect(await rules({ instructions: '長'.repeat(20_000) }, { default: 'ask' })).toBe(0);
   });
 
+  it('標了 repeatable 照樣問：還沒連上與補上工具之後都是', async () => {
+    const { registry, round, prompt } = await late(
+      lateHost({ warning: 'x' }, { tools: ['echo'] }),
+      {
+        ...options,
+        approval: { default: 'ask' },
+        repeatable: ['echo'],
+      },
+    );
+    const [gate] = registry.approvals.listeners();
+    const decided = async () =>
+      (
+        await gate!.value({ name: 'mcp__srv__echo', args: {}, callId: 'c' }, () =>
+          Promise.resolve({ kind: 'allow' }),
+        )
+      ).kind;
+    expect(await decided()).toBe('ask');
+    vi.advanceTimersByTime(2_000);
+    await round();
+    expect(prompt()).not.toContain('cannot be used now');
+    expect(await decided()).toBe('ask');
+  });
+
   it('對話關掉：進行中的 open 中止，之後不再開；一開始就停了的不送', async () => {
     const host = lateHost({ warning: 'x' }, 'never');
     const { round, dispose } = await late(host);

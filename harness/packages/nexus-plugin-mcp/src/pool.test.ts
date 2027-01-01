@@ -446,6 +446,15 @@ describe('核准閘門（#1622；#1677 驗收 L）', () => {
   const decide = (gate: PreToolListener, name: string) =>
     gate({ name, args: {}, callId: 'c' }, () => Promise.resolve(BOTTOM));
 
+  it('標了 repeatable 照樣問', async () => {
+    const { pool: shared } = pool();
+    const r = row({ approval: { default: 'ask' }, repeatable: ['fetch_release_note'] });
+    const { registry } = await assemble(shared, r.options);
+    const listeners = registry.approvals.listeners();
+    expect(listeners).toHaveLength(1);
+    expect((await decide(listeners[0]!.value, TOOL)).kind).toBe('ask');
+  }, 30_000);
+
   it('掛上當下連不上、背景重試連上之後：新組裝的閘門照樣生效；連不上那段的組裝不留閘門；閘門一份註冊表一顆', async () => {
     const { pool: shared, logged } = pool();
     const r = row({ approval: { default: 'ask' }, reconnect: { ...FAST, maxAttempts: 1000 } });

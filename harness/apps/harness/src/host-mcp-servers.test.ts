@@ -239,6 +239,18 @@ describe('hostMcpApprovals 的 repeatable', () => {
     }
   });
 
+  it('跟 approval 各算各的：approval 寫壞不影響這一格，反過來也是', () => {
+    expect(settingsOf({ approval: 'x', repeatable: ['get'] })).toEqual({
+      default: 'ask',
+      exempt: [],
+      repeatable: ['get'],
+    });
+    expect(settingsOf({ approval: { exempt: ['put'] }, repeatable: 'get' })).toEqual({
+      default: 'ask',
+      exempt: ['put'],
+    });
+  });
+
   it('同名的列取每一列都標的，停用的列不算', () => {
     expect(settingsOf({ repeatable: ['get', 'put'] }, { repeatable: ['put', 'del'] })).toEqual({
       default: 'ask',
