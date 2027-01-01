@@ -67,9 +67,19 @@ async function serveWith(loop: string) {
       description: text.replace(/前景|背景/u, ''),
       subagent_type: 'general-purpose',
     };
+    if (text.includes('兩個前景')) {
+      const { description, ...rest } = delegate;
+      const both = [1, 2].map((n) => ({
+        id: `call-${String(calls)}-${String(n)}`,
+        name: 'task',
+        args: { ...rest, description: description.replace('兩個', '') },
+      }));
+      return { tools: both };
+    }
     if (text.includes('前景')) return one('task', delegate);
     if (text.includes('背景')) return one('subagent', { ...delegate, run_in_background: true });
     if (text.includes('慢')) return one('mcp__crm__slow_query', { query: MARK });
+    if (text.includes('先准再反問')) return one('mcp__asks__ask_form', {});
     if (text.includes('反問')) return one('mcp__notes__ask_form', {});
     if (text.includes('問')) return one('mcp__gated__slow_query', { query: MARK });
     return { content: '收工' };
@@ -94,6 +104,7 @@ async function serveWith(loop: string) {
     ...row('crm', 'allow', LEGACY),
     ...row('gated', 'ask', LEGACY),
     ...row('notes', 'allow', MODERN),
+    ...row('asks', 'ask', MODERN),
     '',
   ].join('\n');
   const running = await start([], rows, undefined, [], {
@@ -136,13 +147,15 @@ async function serveWith(loop: string) {
     },
     started,
     park: (text: string) => sayUntil(text, pending),
-    async approve(state: ConversationState): Promise<void> {
+    /** 回答第一張核准卡，回它的中斷 id。 */
+    async answer(state: ConversationState, verdict: 'approve' | 'reject'): Promise<string> {
       const approval = state.pendings.find(isApprovalPending)!;
       await client.inputRespond('a', {
         namespace: [...approval.namespace],
         interrupt_id: approval.interruptId,
-        response: uniformDecisions(approval, 'approve'),
+        response: uniformDecisions(approval, verdict),
       });
+      return approval.interruptId;
     },
     async stop(parked: Awaited<ReturnType<typeof sayUntil>>): Promise<void> {
       await client.runCancel('a');
@@ -199,7 +212,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined).each(LOOP
       await say('嗨');
       expect(unknown()).toHaveLength(2);
       expect(unknown()[1]).toBe(unknown()[0]);
-      expect(running.log()).toContain('MCP 呼叫結果不明：對話 "a" 接回時共 1 筆');
+      expect(running.log()).toContain('MCP 呼叫結果不明：對話 "a" 共 1 筆');
 
       await send('慢', 2);
       expect(running.log()).not.toContain('拒絕 mcp_call');
@@ -209,14 +222,14 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined).each(LOOP
     it.each(['問', '前景問'])(
       '「%s」停在核准就重啟不算；准過之後才當掉算',
       async (text) => {
-        const { say, park, approve, crash, unknown, started } = await serveWith(loop);
+        const { say, park, answer, crash, unknown, started } = await serveWith(loop);
         await park(text);
         await crash();
         await say('嗨');
         expect(unknown()).toEqual([]);
 
         const parked = await park(text);
-        await approve(parked.state());
+        await answer(parked.state(), 'approve');
         await expect.poll(started, { timeout: 30_000 }).toBe(1);
         await crash();
         await say('嗨');
@@ -235,6 +248,32 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined).each(LOOP
       await say('嗨');
       expect(unknown()).toHaveLength(1);
       expect(unknown()[0]).toMatch(/"mcp__notes__ask_form"，錯誤碼 "ABORTED_BEFORE_DISPATCH"$/u);
+    }, 180_000);
+
+    it('准過、反問到一半按停止算不明：核准與反問是同一個中斷 id', async () => {
+      const { park, answer, stop, say, unknown } = await serveWith(loop);
+      const parked = await park('先准再反問');
+      await answer(parked.state(), 'approve');
+      await parked.until((state) => state.pendings.some((each) => !isApprovalPending(each)));
+      await stop(parked);
+      await say('嗨');
+      expect(unknown()).toHaveLength(1);
+      expect(unknown()[0]).toMatch(/"mcp__asks__ask_form"，錯誤碼 "ABORTED_BEFORE_DISPATCH"$/u);
+    }, 180_000);
+
+    it('兩個前景子代理各停在核准、逐一拒絕，都沒有送出，不算', async () => {
+      const { park, answer, say, unknown, started } = await serveWith(loop);
+      const parked = await park('兩個前景問');
+      await parked.until((state) => state.pendings.length === 2);
+      const first = await answer(parked.state(), 'reject');
+      await parked.until(
+        (state) => state.pendings.length === 1 && state.pendings[0]!.interruptId !== first,
+      );
+      await answer(parked.state(), 'reject');
+      await parked.until((state) => state.status === 'idle');
+      await say('嗨');
+      expect(started()).toBe(0);
+      expect(unknown()).toEqual([]);
     }, 180_000);
 
     it('背景子代理還在跑、主對話有人說話不算；當掉後接回算；日誌壞了說算不出來', async () => {

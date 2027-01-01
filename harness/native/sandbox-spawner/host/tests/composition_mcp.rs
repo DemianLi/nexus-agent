@@ -1643,3 +1643,34 @@ fn auto_refused_approvals_after_a_humans_do_not_push_it_out() {
         g.passes(Some("c1"), &write_params());
     }
 }
+
+#[test]
+fn a_call_that_may_have_run_is_said_once_and_only_when_calls_are_checked() {
+    for (tag, approval, said) in [("un-checked", Some(APPROVAL), 1), ("un-free", None, 0)] {
+        let mut g = guarded_on(tag, "docs", approval);
+        let result = |g: &mut Guarded, call: &str, code: &str| {
+            let data = json!({
+                "callId": call, "isError": true, "message": SECRET,
+                "error": { "name": "E", "code": code }
+            });
+            g.line("tool/result", data)
+        };
+        // 兩批都還沒落盤就餵下一批：前一批不能再餵一次。
+        let first = g.tool_call("c1");
+        let rest = result(&mut g, "c1", "MCP_UNREACHABLE");
+        let turn = g.tool_call("c2") + &result(&mut g, "c2", "MCP_TIMEOUT");
+        let sent = [&first, &rest, &turn].map(|lines| g.append_unanswered(lines));
+        for id in sent {
+            g.world.leaf_result(id).1.expect("log_append");
+        }
+        g.append("", false);
+        let stderr = g.world.rig.stderr_text();
+        let lines: Vec<&str> = stderr
+            .lines()
+            .filter(|line| line.contains("MCP 呼叫結果不明"))
+            .collect();
+        assert_eq!(lines.len(), said, "{stderr}");
+        assert!(lines.iter().all(|line| line.contains("\"c2\"")), "{stderr}");
+        assert!(!stderr.contains(SECRET), "{stderr}");
+    }
+}

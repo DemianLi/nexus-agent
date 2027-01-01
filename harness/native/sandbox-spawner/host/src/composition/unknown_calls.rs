@@ -7,7 +7,7 @@
 //!   `turn/end`、`turn/failed`；前景子代理等主對話裡派它的那次呼叫收掉；沒有打開的子代理日誌在載入時讀到檔尾就判。
 //! - **前景子代理的核准記在主對話那一份**，兩份日誌之間沒有先後可比，所以要看核准的都留到那一步派出的全收掉才判，逐行餵和整份重讀才會一樣。
 //! - 錯誤碼怎麼算寫在 `session-log-outcome-codes.json`，漏列的碼 TS 那一側的測試會紅。
-//! - 主對話的同一步裡 MCP 工具一次只跑一支（`tool-barrier.ts`），只有同時派出的前景子代理之間會有兩筆搶同一顆核准；分不清就算不明。
+//! - 主對話的同一步裡 MCP 工具一次只跑一支（`tool-barrier.ts`），會有兩筆搶同一顆核准的，只有同一個前景子代理重用 `callId`，和同時派出的前景子代理之間；分不清就算不明。
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -119,6 +119,25 @@ struct Ask {
     call: Option<Text>,
     tool: Text,
     decision: Option<Decision>,
+    /// 擺到人面前的：同一個 `id` 先記了中斷。閘門自己記的那一對沒有，呼叫也不因此重進。
+    person: bool,
+    /// 還沒答就又停在這一顆的次數：同時停著的別顆先被回答，這一顆的呼叫也跟著重進一次。
+    again: u64,
+}
+
+impl Ask {
+    /// 因為這一顆而多出來的 `tool/call` 有幾行。收回的不重進。
+    fn reentries(&self) -> u64 {
+        let answered = matches!(self.decision, Some(Decision::Allowed | Decision::Refused));
+        self.again + u64::from(self.person && answered)
+    }
+}
+
+/// 一顆中斷。同一次呼叫的核准與反問用同一個 `id`，所以看它落在核准答了之前還是之後。
+struct Raise {
+    seq: u64,
+    id: Text,
+    approval: bool,
 }
 
 /// 主對話裡派出前景子代理的那次呼叫，從哪一行到哪一行。
@@ -128,6 +147,8 @@ struct Dispatch {
     call: Text,
     from: u64,
     to: Option<u64>,
+    /// `call` 有過幾個結果。供應商可能在同一批給幾個派出同一個 `callId`。
+    results: usize,
 }
 
 impl Dispatch {
@@ -153,7 +174,7 @@ struct Log {
     open: Vec<Entry>,
     waiting: Vec<Settled>,
     asks: Vec<Ask>,
-    raised: Vec<(u64, Text)>,
+    raised: Vec<Raise>,
     /// 子代理才記：同一個 `callId` 加工具名有幾筆、`tool/call` 共幾行。
     tally: HashMap<(Text, Text), (u64, u64)>,
     /// 派出去的前景子代理。
@@ -176,15 +197,10 @@ impl Log {
             .filter(|ask| ask.call.as_ref() == Some(&entry.call) && ask.tool == entry.tool)
     }
 
-    /// 人回答過、呼叫因此接回的那幾次。閘門自己記的那一對 `id` 是新產的，沒有同 `id` 的中斷，也不會多一行 `tool/call`。
-    fn asked_a_person(&self, ask: &Ask) -> bool {
-        self.raised.iter().any(|(_, id)| *id == ask.id)
-    }
-
-    fn raised_for_something_else(&self, from: u64, to: u64) -> bool {
+    fn raised_for_something_else(&self, after: u64) -> bool {
         self.raised
             .iter()
-            .any(|(seq, id)| (from..to).contains(seq) && !self.asks.iter().any(|ask| ask.id == *id))
+            .any(|raise| raise.seq > after && !raise.approval)
     }
 }
 
@@ -198,24 +214,34 @@ pub struct Ledger {
 impl Ledger {
     /// 一份日誌打開了。`header` 是新會話的 header 行；接著寫的是 `None`，從磁碟讀。
     pub fn opened(&mut self, handle: u64, layout: &Layout, id: &str, header: Option<&str>) {
+        for line in self.open(handle, layout, id, header) {
+            say!("{line}");
+        }
+    }
+
+    fn open(
+        &mut self,
+        handle: u64,
+        layout: &Layout,
+        id: &str,
+        header: Option<&str>,
+    ) -> Vec<String> {
         self.handles.insert(handle, id.to_owned());
         if let Some(header) = header {
             let subagent = parent_of(header.as_bytes()).is_some();
             self.logs
                 .entry(id.to_owned())
                 .or_insert_with(|| Log::new(subagent));
-            return;
+            return Vec::new();
         }
         if self
             .logs
             .get(id)
             .is_some_and(|log| log.subagent && !log.unreadable)
         {
-            return;
+            return Vec::new();
         }
-        for line in self.load(layout, id) {
-            say!("{line}");
-        }
+        self.load(layout, id)
     }
 
     pub fn append(&mut self, handle: u64, batch: &[u8]) {
@@ -227,8 +253,8 @@ impl Ledger {
                 self.apply(&id, seq, event);
             }
         }
-        for unknown in self.found.drain(..) {
-            say!("MCP 呼叫結果不明：{unknown}");
+        for line in self.report(&id, false) {
+            say!("{line}");
         }
     }
 
@@ -257,24 +283,28 @@ impl Ledger {
             return Vec::new();
         }
         let mut said = self.load_conversation(layout, id, events);
+        said.extend(self.report(id, true));
+        said
+    }
+
+    /// 還沒印過的那幾筆。載入時，或一批多到列不完（分叉帶來的那一段），前面加一行總數。
+    fn report(&mut self, id: &str, loading: bool) -> Vec<String> {
         let found = std::mem::take(&mut self.found);
-        if !found.is_empty() {
-            let listed = found.len().min(LISTED);
-            let rest = match found.len() - listed {
+        let skipped = found.len().saturating_sub(LISTED);
+        let mut said = Vec::new();
+        if skipped > 0 || (loading && !found.is_empty()) {
+            let rest = match skipped {
                 0 => String::new(),
-                _ => format!("，列最後 {listed} 筆"),
+                _ => format!("，列最後 {LISTED} 筆"),
             };
             said.push(format!(
-                "MCP 呼叫結果不明：對話 {} 接回時共 {} 筆{rest}",
+                "MCP 呼叫結果不明：對話 {} 共 {} 筆{rest}",
                 shown(id.as_bytes()),
                 found.len()
             ));
-            said.extend(
-                found[found.len() - listed..]
-                    .iter()
-                    .map(|unknown| format!("MCP 呼叫結果不明：{unknown}")),
-            );
         }
+        let listed = found[skipped..].iter();
+        said.extend(listed.map(|unknown| format!("MCP 呼叫結果不明：{unknown}")));
         said
     }
 
@@ -361,22 +391,33 @@ impl Ledger {
                 if let Some(at) = log.open.iter().position(|entry| entry.call == call) {
                     let entry = log.open.remove(at);
                     self.settle(id, entry, seq, Some(result));
-                    self.close_dispatches(id, seq, Some(&call));
                 }
+                self.close_dispatches(id, seq, Some(&call));
             }
-            TraceEvent::Asked { id, call, tool } => log.asks.push(Ask {
-                seq,
-                id,
-                call,
-                tool,
-                decision: None,
-            }),
+            TraceEvent::Asked { id, call, tool } => {
+                let raise = log.raised.iter_mut().rev().find(|raise| raise.id == id);
+                let person = raise.map(|raise| raise.approval = true).is_some();
+                log.asks.push(Ask {
+                    seq,
+                    id,
+                    call,
+                    tool,
+                    decision: None,
+                    person,
+                    again: 0,
+                });
+            }
             TraceEvent::Decided { id, decision } => {
                 if let Some(ask) = log.asks.iter_mut().rev().find(|ask| ask.id == id) {
                     ask.decision = Some(decision);
                 }
             }
-            TraceEvent::Raised { id } => log.raised.push((seq, id)),
+            TraceEvent::Raised { id } => {
+                let waiting = log.asks.iter_mut().rev().find(|ask| ask.id == id);
+                let waiting = waiting.filter(|ask| ask.decision.is_none());
+                let approval = waiting.map(|ask| ask.again += 1).is_some();
+                log.raised.push(Raise { seq, id, approval });
+            }
             TraceEvent::TurnStart { resume: true } => {}
             TraceEvent::TurnStart { resume: false } | TraceEvent::EndSeed { .. } => {
                 self.settle_open(id, seq);
@@ -422,6 +463,7 @@ impl Ledger {
                     call,
                     from,
                     to: None,
+                    results: 0,
                 });
                 if let Some(parent) = self.logs.get_mut(parent) {
                     parent.foreground.push(child);
@@ -431,27 +473,45 @@ impl Ledger {
     }
 
     /// `call` 派出的前景子代理收掉了；`None` 是全部。同時派出的都收掉才一起判：先收的那一份還可能跟沒收的搶同一顆核准。
+    /// 幾個派出用同一個 `callId` 時分不出結果是誰的，等到結果跟派出一樣多。
     fn close_dispatches(&mut self, parent: &str, seq: u64, call: Option<&Text>) {
         let Some(log) = self.logs.get(parent) else {
             return;
         };
         let children = log.foreground.clone();
-        let mut running = false;
-        for child in &children {
-            let Some(log) = self.logs.get_mut(child) else {
-                continue;
-            };
-            if let Scope::Foreground(dispatch) = &mut log.scope {
-                if dispatch.to.is_none() && call.is_none_or(|call| dispatch.call == *call) {
+        let matching: Vec<&String> = children
+            .iter()
+            .filter(|child| {
+                self.dispatch(child).is_some_and(|dispatch| {
+                    dispatch.to.is_none() && call.is_none_or(|call| dispatch.call == *call)
+                })
+            })
+            .collect();
+        if call.is_some() && matching.is_empty() {
+            return;
+        }
+        for child in &matching {
+            if let Some(Scope::Foreground(dispatch)) =
+                self.logs.get_mut(*child).map(|log| &mut log.scope)
+            {
+                dispatch.results += 1;
+                if call.is_none() || dispatch.results >= matching.len() {
                     dispatch.to = Some(seq);
                 }
-                running |= dispatch.to.is_none();
             }
         }
-        if !running {
+        let running = |child: &String| self.dispatch(child).is_some_and(|d| d.to.is_none());
+        if !children.iter().any(running) {
             for child in &children {
                 self.finish(child);
             }
+        }
+    }
+
+    fn dispatch(&self, child: &str) -> Option<&Dispatch> {
+        match &self.logs.get(child)?.scope {
+            Scope::Foreground(dispatch) => Some(dispatch),
+            _ => None,
         }
     }
 
@@ -526,14 +586,14 @@ impl Ledger {
             return Evidence::default();
         };
         let mut last = None;
-        let mut people = 0;
+        let mut reentries = 0;
         let (mut entries, mut lines, mut blind) = (1, entry.lines, false);
         if let Scope::Foreground(dispatch) = &log.scope {
             if let Some(parent) = self.logs.get(&dispatch.parent) {
                 let to = dispatch.to.unwrap_or(u64::MAX);
                 for ask in parent.asks_about(entry, dispatch.from, to) {
                     last = Some(ask.decision);
-                    people += u64::from(parent.asked_a_person(ask));
+                    reentries += ask.reentries();
                 }
                 (entries, lines) = (0, 0);
                 for other in &parent.foreground {
@@ -555,16 +615,15 @@ impl Ledger {
         }
         for ask in log.asks_about(entry, entry.seq, until) {
             last = Some(ask.decision);
-            people += u64::from(log.asked_a_person(ask));
+            reentries += ask.reentries();
         }
         if blind {
-            people = 0;
+            reentries = 0;
         }
         Evidence {
             last_ask: last,
             ambiguous: entries > 1 || blind,
-            sent_before: lines > people + entries
-                || log.raised_for_something_else(entry.seq, until),
+            sent_before: lines > reentries + entries || log.raised_for_something_else(entry.seq),
         }
     }
 }
@@ -576,7 +635,7 @@ struct Evidence {
     last_ask: Option<Option<Decision>>,
     /// 核准可能是別筆的。
     ambiguous: bool,
-    /// 停下來問過核准以外的事，或接回的次數比核准多：前面那一次已經送出去了。
+    /// 停下來問過核准以外的事，或重進的次數比核准說得清的多：前面那一次已經送出去了。
     sent_before: bool,
 }
 
@@ -1111,6 +1170,71 @@ mod tests {
             &["A 1"],
         ),
         (
+"核准與反問是同一個中斷 id，反問到一半按停止",
+"R turn\nR call c\nR ask i c\nR end\nR resume\nR allow i\nR call c\nR raise i\nR end\nR resume\nR err c ABORTED_BEFORE_DISPATCH",
+&["R 1"],
+),
+(
+"同一批兩次派出帶同一個 callId，先拒絕一個、准了另一個就當掉",
+"R turn\nR call d task\nR fg A d\nR call d task\nR fg B d\nA call a\nB call b\nR ask i a\nR ask j b\nR end\nR resume\nR reject i\nR call d task\nR call d task\nA call a\nA err a APPROVAL_REJECTED_BY_USER\nR ok d\nB call b\nR raise j\nR end\nR resume\nR allow j\nR call d task\nB call b\nR seed",
+&["B 0"],
+),
+(
+"兩個前景子代理逐一拒絕：還沒答的那個跟著重進，再停在同一顆核准",
+"R turn\nR call d task\nR call e task\nR fg A d\nR fg B e\nA call a\nB call b\nR ask i a\nR ask j b\nR end\nR resume\nR reject i\nA call a\nB call b\nR raise j\nA err a APPROVAL_REJECTED_BY_USER\nR ok d\nR end\nR resume\nR reject j\nB call b\nB err b APPROVAL_REJECTED_BY_USER\nR ok e",
+&[],
+),
+(
+"還沒答的那個剛重進就重啟",
+"R turn\nR call d task\nR call e task\nR fg A d\nR fg B e\nA call a\nB call b\nR ask i a\nR ask j b\nR end\nR resume\nR reject i\nA call a\nB call b\nR seed",
+&[],
+),
+(
+"還沒答的那個剛重進就按停止",
+"R turn\nR call d task\nR call e task\nR fg A d\nR fg B e\nA call a\nB call b\nR ask i a\nR ask j b\nR end\nR resume\nR reject i\nA call a\nB call b\nR end\nR resume\nR cancel j\nR err d ABORTED\nR err e ABORTED",
+&[],
+),
+(
+"同一個前景子代理重用 callId：前一筆送出過，後一筆停在核准",
+"R turn\nR call d task\nR fg A d\nA call c\nR ask i c\nR resume\nR allow i\nA call c\nR raise q\nR resume\nA call c\nA err c MCP_UNREACHABLE\nA call c\nR ask j c\nR end\nR resume\nR cancel j\nR err d ABORTED",
+&["A 0", "A 4"],
+),
+(
+"背景子代理反問過之後連不上，只看得出行數",
+"R turn\nR call d subagent\nR bg A d\nA turn\nA call c\nA call c\nA err c MCP_UNREACHABLE\nA end",
+&["A 1"],
+),
+(
+"別的呼叫的核准不算給這一筆",
+"R turn\nR call c\nR ask i x\nR end\nR seed",
+&["R 1"],
+),
+(
+"核准的 id 重用：答的是最後那一顆",
+"R turn\nR call c\nR ask i c\nR cancel i\nR err c ABORTED_BEFORE_DISPATCH\nR turn\nR call e\nR ask i e\nR resume\nR allow i\nR call e\nR seed",
+&["R 7"],
+),
+(
+"同一份目錄記兩次，還是一個子代理",
+"R turn\nR call d task\nR fg A d\nR fg A d\nA call c\nR ask i c\nR end\nR seed",
+&[],
+),
+(
+"目錄晚到時，只看自己那一段的核准",
+"R turn\nR call d subagent\nA turn\nA call c\nA fail\nA turn\nA call c\nA audit j c\nA err c APPROVAL_POLICY_NEVER\nA end\nR bg A d",
+&["A 1"],
+),
+(
+"派出收掉才到的那一行，不看之後的核准",
+"R turn\nR call d task\nR fg A d\nR ok d\nA call c\nR call c\nR ask i c\nR resume\nR reject i\nR call c\nR err c APPROVAL_REJECTED_BY_USER\nR turn",
+&["A 0"],
+),
+(
+"名字只是像 MCP 的不看",
+"R turn\nR call c mcp_other\nR seed",
+&[],
+),
+(
             "分叉帶來的那一段只帶主對話的",
             "R turn\nR call c\nR call d task\nR fg A d\nR fork",
             &["R 1"],
@@ -1281,7 +1405,7 @@ mod tests {
         let (mut ledger, _) = disk.load();
         disk.write("A", &(header("A") + &script.text("A")));
         ledger.opened(7, &disk.layout("A"), &id_of("A"), None);
-        let rest = Script::new("A turn\nA call c\nA seed");
+        let rest = Script::new("A turn\nA call c\nA fail");
         feed(&mut ledger, &rest.lines[2..]);
         assert_eq!(names(&ledger.found), ["A 1"]);
     }
@@ -1343,5 +1467,115 @@ mod tests {
             let id = vector["id"].as_str().unwrap();
             assert_eq!(directory_name(id), vector["directory"], "{id}");
         }
+    }
+
+    #[test]
+    fn an_unreadable_sibling_cannot_vouch_for_the_reentries() {
+        let script = Script::new(
+            "R turn\nR call d task\nR call e task\nR fg A d\nR fg B e\nA call c\nB call c\nB ok c\nR ask i c\nR resume\nR reject i\nA call c\nA err c APPROVAL_REJECTED_BY_USER\nR turn",
+        );
+        assert_eq!(names(&live(&script)), Vec::<String>::new());
+        let disk = Disk::of(&script);
+        std::fs::remove_file(disk.layout("B").log).unwrap();
+        let (_, said) = disk.load();
+        assert!(said[2].contains("APPROVAL_REJECTED_BY_USER"), "{said:?}");
+    }
+
+    /// 主對話還沒讀到，子代理就已經打開：它正在跑，不能讀到檔尾就判。
+    #[test]
+    fn a_subagent_already_open_is_not_judged_at_the_end_of_its_file() {
+        let disk = Disk::of(&Script::new(
+            "R turn\nR call d subagent\nR bg A d\nR ok d\nA turn\nA call c",
+        ));
+        let mut ledger = Ledger::default();
+        let opened = ledger.open(1, &disk.layout("A"), &id_of("A"), None);
+        assert_eq!(opened, Vec::<String>::new());
+        let opened = ledger.open(2, &disk.layout("R"), "thread", None);
+        assert_eq!(opened, Vec::<String>::new());
+        let rest = Script::new("A turn\nA call c\nA ok c\nA call e\nA fail");
+        feed(&mut ledger, &rest.lines[2..]);
+        assert_eq!(names(&ledger.found), ["A 3"]);
+    }
+
+    #[test]
+    fn a_conversation_opened_again_is_read_again() {
+        let disk = Disk::of(&Script::new("R turn\nR call c"));
+        let (mut ledger, _) = disk.load();
+        disk.write(
+            "R",
+            &(header("R") + &Script::new("R turn\nR call c\nR seed").text("R")),
+        );
+        assert_eq!(ledger.open(1, &disk.layout("R"), "thread", None).len(), 2);
+        std::fs::remove_file(disk.layout("R").log).unwrap();
+        let said = ledger.open(2, &disk.layout("R"), "thread", None);
+        assert!(
+            said.len() == 1 && said[0].contains("這份算不出來"),
+            "{said:?}"
+        );
+        let rest = Script::new("R turn\nR call c\nR seed");
+        feed(&mut ledger, &rest.lines);
+        assert_eq!(names(&ledger.found), ["R 1"]);
+    }
+
+    #[test]
+    fn a_torn_last_line_is_not_a_broken_log() {
+        let script = Script::new("R turn\nR call d subagent\nR bg A d\nR ok d\nA turn\nA call c");
+        let disk = Disk::of(&script);
+        disk.write("A", &(header("A") + &script.text("A") + "{\"type\":\"too"));
+        let (_, said) = disk.load();
+        assert!(said.len() == 2 && said[1].contains("tools:A"), "{said:?}");
+    }
+
+    #[test]
+    fn only_a_log_of_another_version_is_called_another_version() {
+        let script = Script::new("R turn\nR call d subagent\nR bg A d");
+        for (name, other) in [
+            ("session.jsonl", true),
+            ("session.v1.jsonl", true),
+            ("session.lock", false),
+            ("notes.jsonl", false),
+        ] {
+            let disk = Disk::of(&script);
+            let log = disk.layout("A").log;
+            std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+            std::fs::write(log.with_file_name(name), "").unwrap();
+            let (_, said) = disk.load();
+            assert_eq!(said[0].contains("別版的格式"), other, "{name}：{said:?}");
+        }
+    }
+
+    #[test]
+    fn a_fork_of_a_fork_owns_only_what_comes_after_the_last_mark() {
+        let script = "R turn\nR call d subagent\nR bg A d\nR fork\nR turn\nR call e subagent\nR bg B e\nR fork\nR turn\nR call f subagent\nR bg C f";
+        let (_, said) = Disk::of(&Script::new(script)).load();
+        assert!(said.len() == 1 && said[0].contains("tools:C"), "{said:?}");
+    }
+
+    #[test]
+    fn what_was_printed_is_not_printed_again_and_a_long_batch_is_cut() {
+        let mut ledger = Ledger::default();
+        let layout = Disk::new().layout("R");
+        ledger.open(1, &layout, "thread", Some(&header("R")));
+        let steps = "R turn\nR call c\nR err c MCP_TIMEOUT\n".repeat(21);
+        let script = Script::new(&steps);
+        feed(&mut ledger, &script.lines[..3]);
+        assert_eq!(ledger.report("thread", false).len(), 1);
+        assert_eq!(ledger.report("thread", false), Vec::<String>::new());
+        ledger.open(1, &layout, "thread", Some(&header("R")));
+        feed(&mut ledger, &script.lines);
+        let said = ledger.report("thread", false);
+        assert!(said.len() == 21 && said[0].contains("共 21 筆，列最後 20 筆"));
+    }
+
+    #[test]
+    fn the_reason_is_the_code_or_that_there_is_no_result() {
+        let why = |end: &str| {
+            let script = Script::new(&format!("R turn\nR call c\nR raise q\nR err c {end}"));
+            live(&script)[0].to_string()
+        };
+        assert!(why("MCP_TIMEOUT").ends_with("，錯誤碼 \"MCP_TIMEOUT\""));
+        assert!(why("MCP_UNREACHABLE").ends_with("，錯誤碼 \"MCP_UNREACHABLE\""));
+        assert!(why("TOOL_OUTCOME_UNKNOWN").ends_with("，沒有結果"));
+        assert!(why("").ends_with("，錯誤沒帶碼"));
     }
 }

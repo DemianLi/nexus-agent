@@ -8,7 +8,7 @@ pub type Text = Vec<u8>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallResult {
     Ok,
-    /// 沒帶 `error` 的是 `None`；帶了但讀不出碼的是空字串。
+    /// `isError` 是真、又沒帶 `error` 的是 `None`；讀不出來的是空字串。
     Error(Option<Text>),
 }
 
@@ -149,4 +149,66 @@ pub fn trace_event(line: &[u8]) -> Option<(u64, TraceEvent)> {
         _ => return None,
     };
     Some((seq, event))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(kind: &str, data: &str) -> Option<TraceEvent> {
+        let line = format!("{{\"type\":\"{kind}\",\"seq\":3,\"time\":1,\"data\":{data}}}");
+        trace_event(line.as_bytes()).map(|(seq, event)| {
+            assert_eq!(seq, 3);
+            event
+        })
+    }
+
+    #[test]
+    fn a_field_it_cannot_read_never_reads_as_a_clean_ending() {
+        let result = |data: &str| match event("tool/result", data) {
+            Some(TraceEvent::Result { result, .. }) => Some(result),
+            _ => None,
+        };
+        let ok = result(r#"{"callId":"c","isError":false,"error":{"code":"X"}}"#);
+        assert_eq!(ok, Some(CallResult::Ok));
+        let unread = Some(CallResult::Error(Some(Vec::new())));
+        assert_eq!(result(r#"{"callId":"c"}"#), unread);
+        assert_eq!(
+            result(r#"{"callId":"c","isError":true,"error":"X"}"#),
+            unread
+        );
+        assert_eq!(
+            result(r#"{"callId":"c","isError":true}"#),
+            Some(CallResult::Error(None))
+        );
+        assert_eq!(result(r#"{"callId":1,"isError":true}"#), None);
+        assert_eq!(event("tool/call", r#"{"callId":"c"}"#), None);
+        let turn = |resume| Some(TraceEvent::TurnStart { resume });
+        assert_eq!(event("turn/start", "{}"), turn(false));
+        assert_eq!(event("turn/start", r#"{"kind":"resume"}"#), turn(true));
+        let seed = |inherited| Some(TraceEvent::EndSeed { inherited });
+        assert_eq!(
+            event("session/end-seed", r#"{"inherited":false}"#),
+            seed(false)
+        );
+        assert_eq!(
+            event("session/end-seed", r#"{"inherited":true}"#),
+            seed(true)
+        );
+        let catalog = event(
+            "subagent/catalog",
+            r#"{"childId":"a","callId":"c","mode":"new"}"#,
+        );
+        assert!(matches!(
+            catalog,
+            Some(TraceEvent::Catalog {
+                foreground: false,
+                ..
+            })
+        ));
+        assert_eq!(
+            trace_event(br#"{"type":"turn/end","time":1,"data":{}}"#),
+            None
+        );
+    }
 }
