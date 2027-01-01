@@ -45,11 +45,14 @@ Seen = set[tuple[str, int, str]]
 
 
 def copy_source(top: Path) -> Path:
-    """在 `top` 擺一份 repo：`src/` 是可以改的副本，其餘是指回原處的連結，所以 `src/` 裡寫的相對路徑指得到 `src/` 外的檔。"""
+    """在 `top` 擺一份 repo：`src/` 是可以改的副本，其餘是指回原處的連結，所以 `src/` 裡寫的相對路徑指得到 `src/` 外的檔。
+
+    `rust-toolchain.toml` 不擺：`rustup` 讀到它，沒裝那一版就會由同時跑的每個 `rustc` 各自去裝。
+    """
     real, copy = ROOT, top
     for part in SRC.relative_to(ROOT).parts:
         for child in real.iterdir():
-            if child.name != part:
+            if child.name not in (part, 'rust-toolchain.toml'):
                 (copy / child.name).symlink_to(child)
         real, copy = real / part, copy / part
         copy.mkdir()
@@ -64,6 +67,8 @@ def diagnostics(src: Path, root: str, flags: tuple[str, ...]) -> Seen:
             ['rustc', '--edition', '2021', *flags, '--emit', 'metadata', '--error-format', 'json', '-o', f'{out}/out.rmeta', root],
             cwd=src, capture_output=True, text=True, env={**os.environ, 'CARGO_MANIFEST_DIR': str(src.parent)},
         )
+    if not run.stderr.startswith('{'):
+        raise RuntimeError(f'rustc 沒有編：{run.stderr}')
     seen = set()
     for raw in run.stderr.splitlines():
         if not raw.startswith('{'):
