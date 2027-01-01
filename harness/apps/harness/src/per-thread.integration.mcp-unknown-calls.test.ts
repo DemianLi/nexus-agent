@@ -17,6 +17,7 @@ import {
   uniformDecisions,
 } from '@nexus/wire';
 import type { ConversationState } from '@nexus/wire';
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { fetchWithCookie, wireTextOf as textOf } from './fixtures.js';
@@ -164,7 +165,7 @@ async function serveWith(loop: string) {
     /** 殺掉這條對話的行程，`meanwhile` 之後才接回來。 */
     async crash(meanwhile?: () => void): Promise<void> {
       const before = childrenRunning(running.pid, 'conversation-process');
-      for (const pid of before) process.kill(pid, 'SIGKILL');
+      for (const pid of before) signalPid(pid, 'SIGKILL');
       const left = () =>
         childrenRunning(running.pid, 'conversation-process').filter((pid) => before.includes(pid));
       await expect.poll(left, { timeout: 15_000 }).toEqual([]);
