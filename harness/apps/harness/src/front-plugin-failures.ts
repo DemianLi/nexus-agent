@@ -1,5 +1,5 @@
 /**
- * per-thread 的「掛不上的列」、「插件自己停用」、「選配依賴繞成一圈、沒接上」、「內核那邊缺服務」與「攔工具的列這次組裝的結果」回前台：
+ * per-thread 的「掛不上的列」、「插件自己停用」、「選配依賴繞成一圈、沒接上」、「內核那邊缺服務」與「每一列這次組裝的結果」回前台：
  * 對話行程不寫變更紀錄，發現了就推給前台，前兩種由前台自己的 `plugin-failure-recorder` 記，接著兩種印進伺服器日誌，最後一種改對照快照。
  *
  * - **對話行程這一側**（{@link PluginFailureOutbox}）：頂替 {@link FailureRecorder}。每一筆帶這個行程的 `boot` 與遞增的 `seq`，
@@ -248,7 +248,7 @@ export class PluginFailureOutbox implements FailureRecorder {
     this.#enqueue((seq) => ({ boot: this.boot, seq, kind: 'gaps', rows: sent }));
   }
 
-  /** 這個行程組裝一條 thread，攔工具的列各怎樣。 */
+  /** 這個行程組裝一條 thread，各列怎樣。 */
   noteResults({ acceptedSeq, rows }: AssemblyResults): void {
     const sent = rows.slice(0, MAX_GAPS);
     this.#enqueue((seq) => ({ boot: this.boot, seq, kind: 'results', acceptedSeq, rows: sent }));
@@ -499,14 +499,17 @@ export class FrontPluginFailures {
  *   只記不折的列，改不了清單。
  * - **選配依賴沒接上的只印進日誌**，同一條（服務、圈上的列；沒接上的是圈的第一列）只講一次，不管哪一條對話報的。
  * - **缺服務的列只印進日誌**，哪些講過跟前台自己重讀清單共用一份（`row-gaps.ts`）。
- * - **攔工具的列的組裝結果不進紀錄、不印日誌**，交給清單的讀取器改對照快照（`thread-plugin-list.ts` 的 `noteResults`）。
+ * - **每一列的組裝結果不進紀錄、不印日誌**，交給清單的讀取器改對照快照（`thread-plugin-list.ts` 的 `noteResults`）。
  * - **`self-disabled` 同一個行程同一列只收一筆**：這一種沒有鎖裡的去重，擋住葉子灌紀錄。
  * - **對話行程結束時前台重讀一次清單補記**：留著的只活在那個行程的記憶體，行程在送出之前就死掉的那一筆送不到，
  *   必掛的列掉了的那一筆就是這樣漏的。`evicted`、`shutdown` 是正常收掉，不重讀。
  */
 export function wireFrontPluginFailures(
   link: FrontPluginFailures,
-  threadPluginList: Pick<ThreadPluginReader, 'knownRows' | 'read' | 'noteResults'>,
+  threadPluginList: Pick<
+    ThreadPluginReader,
+    'knownRows' | 'read' | 'noteResults' | 'noteLostProcess'
+  >,
   recorder: FailureRecorder,
   warn: (line: string) => void,
   gaps: RowGaps,
@@ -578,8 +581,10 @@ export function wireFrontPluginFailures(
   });
   let rereading = false;
   link.downWith((threadId, cause) => {
-    resultsFrom.delete(threadId);
-    if (cause === 'evicted' || cause === 'shutdown' || rereading) return;
+    const reported = resultsFrom.delete(threadId);
+    if (cause === 'evicted' || cause === 'shutdown') return;
+    if (!reported) void threadPluginList.noteLostProcess();
+    if (rereading) return;
     rereading = true;
     void threadPluginList
       .read()

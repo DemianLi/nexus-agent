@@ -1,5 +1,5 @@
 /**
- * 對話行程組裝一條 thread 之後，攔工具的列掛上了還是掉了：對話行程經 `front-plugin-failures.ts` 那條線交給前台，
+ * 對話行程組裝一條 thread 之後，各列掛上了還是沒掛上：對話行程經 `front-plugin-failures.ts` 那條線交給前台，
  * 前台自己不組裝對話，對照快照靠它才知道（`thread-plugin-list.ts` 的 `noteResults`）。
  *
  * @module
@@ -26,7 +26,7 @@ export type RowResult = {
     }
   | {
       readonly kind: 'dropped';
-      /** 掉在樹上（`apply`、`requires`），還是組這條 thread 的時候。 */
+      /** 組 thread 之前就沒掛上，還是組這條 thread 的時候。 */
       readonly step: 'tree' | 'thread';
       readonly stage: StartupDrop['stage'];
       /** 這一次失敗什麼時候結束的。 */
@@ -37,7 +37,7 @@ export type RowResult = {
 export interface AssemblyResults {
   /** 那條 thread 讀到的清單的 `LoadedPluginConfig.acceptedSeq`。 */
   readonly acceptedSeq: number | null;
-  /** 只有知道結果的列。組裝失敗時沒掉的那幾列不知道，不在裡面。 */
+  /** 只有知道結果的列。宣告停用的與組裝失敗時沒掉的那幾列不在裡面。 */
   readonly rows: readonly RowResult[];
 }
 

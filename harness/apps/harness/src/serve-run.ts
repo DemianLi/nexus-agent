@@ -62,6 +62,7 @@ import {
   describePermissionNarrowing,
   titleReasoningWarning,
 } from './assembly-root.js';
+import { resultClock } from './assembly-results.js';
 import type { AssemblyResults } from './assembly-results.js';
 import type { WorkspaceRootOf } from './assembly-root.js';
 import { entryApprovalChannel } from './assembly-host.js';
@@ -1266,6 +1267,7 @@ async function startServer(
     if (pluginFailureOutbox === undefined) warn(`[清單] ${describeKernelCut(event)}`);
     else pluginFailureOutbox.noteCut(event);
   };
+  const loadStartedAt = resultClock();
   const loaded = await loadDefaultPlugins(
     {
       serve: true,
@@ -1275,6 +1277,7 @@ async function startServer(
     },
     { tree: root.tree },
   );
+  const loadEndedAt = resultClock();
   // **伺服器日誌的 exporter 在清單讀完的這一刻掛上**：設定來自 `#settings/logger-console` 那一列，掛上時先回放緩衝，
   // 排在它前面的幾行（home 鎖、代理）與下面「必掛的掉了」那一段的話都印得出來。
   const plugins: readonly PluginEntry[] = loaded.plugins;
@@ -1547,6 +1550,7 @@ async function startServer(
     }),
     ...(options.front !== undefined && { toldGaps: rowGaps }),
     kernelRows: tree.composition,
+    startupTime: { startedAt: loadStartedAt, endedAt: loadEndedAt },
     mcpDigestsOnDisk: () =>
       mcpDigestsOnDisk({
         serve: true,

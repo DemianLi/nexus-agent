@@ -1,7 +1,7 @@
 /**
  * 只在測試用：彼此提供與依賴服務的 `v2` 插件，寫在 repo 外的暫存目錄，跟部署方自己寫的一樣。
  * 每一顆登記一條同名命令，從對話裡問得到它掛上了沒。設定 `{ empty: true }` 讓 `apply` 不交出宣告過的服務，
- * `{ late: false }` 讓 `failsLate: 'source'` 那一種不拋，`late` 給數字照拋、只是換一份宣告。
+ * `{ late: false }` 讓 `failsApply` 與 `failsLate: 'source'` 那兩種不拋，`late` 給數字照拋、只是換一份宣告。
  *
  * @module
  */

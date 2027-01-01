@@ -221,7 +221,7 @@ describe('PluginFailureOutbox＋FrontPluginFailures', () => {
 });
 
 describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
-  function wired(known: Record<string, string>) {
+  function wired(known: Record<string, string>, whileHandling?: () => Promise<void>) {
     const forwarder = new FrontForwarder();
     const link = new FrontPluginFailures({ forwarder });
     cleanups.push(() => {
@@ -242,6 +242,10 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
         },
         noteResults: (results) => {
           noted.push(['results', results.acceptedSeq, results.rows]);
+          return Promise.resolve(whileHandling?.());
+        },
+        noteLostProcess: () => {
+          noted.push(['lost']);
           return Promise.resolve();
         },
       },
@@ -327,6 +331,7 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     ['沒有 id', { rows: [{ ...MOUNTED, id: '' }] }],
     ['摘要太長', { rows: [{ ...MOUNTED, digest: 'x'.repeat(65) }] }],
     ['kind 不認得', { rows: [{ ...MOUNTED, kind: 'absent' }] }],
+    ['kind 不認得，其餘像掉了', { rows: [{ ...DROPPED, kind: 'absent' }] }],
     ['tree 不是整數', { rows: [{ ...MOUNTED, tree: 1.5 }] }],
     ['thread 是負的', { rows: [{ ...MOUNTED, thread: -1 }] }],
     ['step 不認得', { rows: [{ ...DROPPED, step: 'later' }] }],
@@ -340,6 +345,34 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     link.up('t1', upstream.socket);
     await expect.poll(() => upstream.state.acks).toBe(1);
     expect(noted).toEqual([['results', 8, [MOUNTED]]]);
+  });
+
+  it('組裝結果：讀取器還沒處理完就不回條', async () => {
+    let release = (): void => {};
+    const { link, noted } = wired({}, () => new Promise((resolve) => (release = resolve)));
+    const upstream = await conversation('t1');
+    upstream.outbox.noteResults({ acceptedSeq: 1, rows: [MOUNTED] });
+    link.up('t1', upstream.socket);
+    await expect.poll(() => noted.length).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(upstream.state.acks).toBe(0);
+    release();
+    await expect.poll(() => upstream.state.acks).toBe(1);
+  });
+
+  it('沒回報過結果就死掉的行程才算沒開成；正常收掉的、回報過的不算', async () => {
+    const { link, noted } = wired({});
+    link.down('t1', 'crash');
+    link.down('t2', 'crash');
+    expect(noted).toEqual([['lost'], ['lost']]);
+    link.down('t1', 'evicted');
+    link.down('t1', 'shutdown');
+    const upstream = await conversation('t3');
+    upstream.outbox.noteResults({ acceptedSeq: 1, rows: [MOUNTED] });
+    link.up('t3', upstream.socket);
+    await expect.poll(() => upstream.state.acks).toBe(1);
+    link.down('t3', 'crash');
+    expect(noted.filter((entry) => (entry as unknown[])[0] === 'lost')).toHaveLength(2);
   });
 
   it('組裝結果：超過一筆收得下的列數就截掉；一個行程講到上限就不再處理，換了行程重新算', async () => {

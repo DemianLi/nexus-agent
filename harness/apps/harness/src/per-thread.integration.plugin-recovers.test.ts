@@ -40,6 +40,10 @@ async function serve(row: ServiceRow, composition: boolean) {
   const client = await clientOf(await running.loginUrl(1));
   return {
     running,
+    rewrite: async (change: (good: string) => string) => {
+      const file = join(dir, 'row-gate.mjs');
+      await writeFile(file, change(await readFile(file, 'utf8')));
+    },
     fix: () => writeFile(fixed, ''),
     breakAgain: () => rm(fixed),
     /** 開一條對話、講一句；被拒是 `false`。 */
@@ -59,6 +63,15 @@ async function serve(row: ServiceRow, composition: boolean) {
     },
   };
 }
+
+const APPLY_HEAD = 'empty, late }) => {';
+/** 掛上過之後換成的另一份模組。 */
+const BROKEN: Record<string, (good: string) => string> = {
+  模組載不進來: () => 'export const = ;',
+  設定驗不過: (good) =>
+    good.replace('config, reload', 'config: z.strictObject({ need: z.string() }), reload'),
+  行程直接結束: (good) => good.replace(APPLY_HEAD, `${APPLY_HEAD}\n  process.exit(3);`),
+};
 
 describe.skipIf(SUPERVISOR === undefined)('per-thread：攔截的列修好、又壞（#4782）', () => {
   describe.each(COMPOSITION_MODES)('組合模式 %s', (composition) => {
@@ -81,6 +94,24 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：攔截的列修好、又
         await expect
           .poll(() => opens(`thread-c-${String(Date.now())}`), { timeout: 60_000 })
           .toBe(false);
+        await expect.poll(saved, { timeout: 10_000 }).toBe('dropped');
+      },
+      180_000,
+    );
+
+    it.each(Object.keys(BROKEN))(
+      '掛上過之後換成「%s」：新行程掛不上它，快照寫回 dropped',
+      async (kind) => {
+        const { fix, rewrite, opens, saved } = await serve(APPLY, composition);
+        expect(await opens('thread-a')).toBe(false);
+        await fix();
+        await expect
+          .poll(() => opens(`thread-b-${String(Date.now())}`), { timeout: 60_000 })
+          .toBe(true);
+        await expect.poll(saved, { timeout: 10_000 }).toBe('mounted');
+        await rewrite(BROKEN[kind]!);
+        // 第一條還可能綁到換掉之前就起的預熱行程。
+        for (const thread of ['thread-c', 'thread-d']) await opens(thread).catch(() => undefined);
         await expect.poll(saved, { timeout: 10_000 }).toBe('dropped');
       },
       180_000,
