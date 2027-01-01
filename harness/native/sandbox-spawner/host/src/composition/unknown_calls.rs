@@ -1230,6 +1230,11 @@ mod tests {
 &["A 0"],
 ),
 (
+                "派出還沒收掉，別的呼叫的結果不算它的",
+                "R turn\nR call x read_file\nR call d task\nR fg A d\nA call c\nR ask i c\nR ok x\nR end\nR resume\nR allow i\nA call c\nR seed",
+                &["A 0"],
+            ),
+            (
 "名字只是像 MCP 的不看",
 "R turn\nR call c mcp_other\nR seed",
 &[],
