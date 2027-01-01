@@ -232,6 +232,24 @@ job = "sandbox-spawner"
 test = "harness/native/sandbox-spawner/host/tests/kernel_permission_sim.rs"
 
 [[trigger]]
+guardrail = "G-crate-min-age"
+path = "harness/native/sandbox-spawner/Cargo.lock"
+feature_pr = true
+full = false
+job = "plan"
+test = ".github/scripts/check_crate_age.py"
+note = "查這張 PR 新帶進的版本；完整一輪沒有 PR 的分歧點可比，進 develop 的那張 PR 已經查過"
+
+[[trigger]]
+guardrail = "G-crate-min-age"
+path = ".github/scripts/check_crate_age.py"
+feature_pr = true
+full = true
+job = "static"
+test = ".github/scripts/test_check_crate_age.py"
+note = "檢查程式自己的測試；只改 Cargo.lock 的功能 PR 也會在 plan 裡跑"
+
+[[trigger]]
 guardrail = "G-config-why"
 path = "harness/native/sandbox-spawner/host/clippy.toml"
 feature_pr = true
