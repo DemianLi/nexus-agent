@@ -234,7 +234,6 @@ impl Noted {
     fn note(&self, logged: Logged, error: &str) {
         if let Ok(mut by_key) = self.failures.by_key.lock() {
             let noted = by_key.entry(self.key.clone()).or_default();
-            noted.retain(|(line, reason, _)| (*line, reason.as_str()) != (logged, error));
             noted.push((logged, error.into(), Instant::now()));
         }
     }
