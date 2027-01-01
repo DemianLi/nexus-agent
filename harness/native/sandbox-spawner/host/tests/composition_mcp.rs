@@ -1058,6 +1058,13 @@ fn a_tool_marked_repeatable_is_still_checked() {
 }
 
 #[test]
+fn marking_repeatable_never_adds_a_check() {
+    let marked = r#"{"docs":{"exempt":["search"],"repeatable":["search"]},"free":{"default":"allow","repeatable":["write"]}}"#;
+    guarded_on("rep-exempt", "docs", Some(marked)).passes(Some("c1"), &params("search", "{}"));
+    guarded_on("rep-allow", "free", Some(marked)).passes(Some("c1"), &write_params());
+}
+
+#[test]
 fn a_server_the_file_does_not_name_asks() {
     let mut unnamed = guarded_on("ck-unnamed", "other", Some(APPROVAL));
     unnamed.refused(Some("c1"), &params("search", "{}"));
