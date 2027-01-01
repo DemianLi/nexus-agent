@@ -15,7 +15,7 @@
 | `plugin-trial.ts` | 寫入前試掛 |
 | `plugin-journal.ts` | 變更紀錄的格式、折疊、鎖 |
 | `plugin-failure-recorder.ts` | serve 記 `failed` 和 `self-disabled` |
-| `front-plugin-failures.ts` | `per-thread` 時，對話行程把這兩種交給前台 |
+| `front-plugin-failures.ts` | `per-thread` 時，對話行程把這兩種，和[繞成一圈而沒接上的選配依賴](plugin-contract.md#依賴繞成一圈)交給前台；最後這種只印進日誌 |
 | `plugin-snapshot.ts`、`plugin-live-versions.ts` | 對照快照和「哪條對話用哪一版」 |
 | `plugin-compatibility.ts` | 載入檔案模組前比對版本 |
 | `config-schema-dump.ts` | `--dump-config-schema` |
