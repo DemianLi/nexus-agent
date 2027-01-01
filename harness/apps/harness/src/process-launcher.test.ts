@@ -39,6 +39,7 @@ import {
   type PdeathsigProbe,
   DEV_ONLY_NOTICE,
 } from './process-launcher.js';
+import { parseServeArgs } from './serve-run.js';
 import { writeMcpApprovalFile } from './host-mcp-servers.js';
 import { KERNEL_TREE_FILE, kernelTreeDocument } from './kernel-tree.js';
 import { composeDefaultEntries } from './plugin-config.js';
@@ -734,6 +735,12 @@ describe('resolveProcessModel', () => {
     } finally {
       (process as { execve?: unknown }).execve = real;
     }
+  });
+
+  it('--process-model 打錯值：只列 per-thread', () => {
+    expect(() => parseServeArgs(['--process-model', 'forked'])).toThrow(
+      '--process-model 只收 per-thread，收到 "forked"',
+    );
   });
 
   it('清單上沒有那一列：不放行', () => {

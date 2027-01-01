@@ -51,6 +51,7 @@ describe('紅：直接起 serve', () => {
       `${SPAWN}spawn('node', [join(src, 'serve-composition.fixture.ts')]);`,
     ],
     ['行程內的測試入口', `${SPAWN}spawn('node', ['lib/serve-in-process.js']);`],
+    ['行程內的測試入口（原始碼）', `${SPAWN}spawn('node', ['src/serve-in-process.ts']);`],
     ['原始碼目錄的啟動腳本', `${SPAWN}spawn('tsx', ['harness/scripts/serve-from-source.ts']);`],
     ['樣板字串', `${SPAWN}spawn('sh', ['-c', \`exec node \${root}/lib/serve.js --port 0\`]);`],
     ['整行命令', "import { exec } from 'node:child_process';\nexec('node lib/serve.js --port 0');"],

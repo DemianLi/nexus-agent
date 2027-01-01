@@ -2,7 +2,15 @@
  * 原始碼目錄的啟動指令（`pnpm --filter @nexus/harness run serve`）：先編原生執行檔，編不起來或沒有 Rust 就停下。
  * `cargo` 換成 `PATH` 上的一支腳本，不真的編。
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -104,6 +112,25 @@ describe('原始碼目錄的 serve', () => {
         `${name}-in-target/${expected}/debug\n`,
       );
     }
+  });
+
+  it('cargo 在 crate 目錄帶 --locked --workspace 跑；夾雜的非 JSON 行略過', async () => {
+    const { root, env } = tree(
+      ['echo "$PWD $*" > args.txt', 'echo "   Compiling noise"', fakeBuild].join('\n'),
+    );
+    await serveFromSource([], async () => {}, { root, env });
+    const crate = join(root, 'harness/native/sandbox-spawner');
+    const recorded = readFileSync(join(crate, 'args.txt'), 'utf8');
+    expect(recorded).toContain(`${realpathSync(crate)} build --locked --workspace `);
+  });
+
+  it('換掉執行檔是另寫一份再改名：跑著的那一支不被覆寫（ETXTBSY）', async () => {
+    const { root, env } = tree(fakeBuild);
+    const running = join(root, 'harness/native', names[0]!);
+    writeFileSync(running, 'old');
+    const before = statSync(running).ino;
+    await serveFromSource([], async () => {}, { root, env });
+    expect(statSync(running).ino).not.toBe(before);
   });
 
   it('cargo 沒回報某一支：停下、指名它', async () => {

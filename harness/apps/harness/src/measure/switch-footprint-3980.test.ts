@@ -19,6 +19,7 @@ import {
   parseArms,
   parseNs,
   observeComposition,
+  processModelArgv,
   serveEntryArgv,
   processModelPatch,
   quantiles,
@@ -225,6 +226,11 @@ describe('每一臂的行程模型組態：對出貨的 cordis.serve.yml 疊 pat
     expect(processModelPatch('single')).toBe('');
     // single 臂不經啟動器：起行程內的測試入口。
     expect(serveEntryArgv('single')).toEqual(['lib/serve-in-process.js']);
+    expect(processModelArgv('single')).toEqual([]);
+    for (const arm of ['per-thread', 'per-thread-composition'] as const) {
+      expect(serveEntryArgv(arm)).toEqual(['lib/serve.js']);
+      expect(processModelArgv(arm)).toEqual(['--process-model', 'per-thread']);
+    }
   });
 });
 

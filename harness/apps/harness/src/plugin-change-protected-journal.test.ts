@@ -162,11 +162,20 @@ describe('process-model 寫了 serve 起不來的樣子：照收，當場警告�
 it('別的改動不帶 process-model 的警告（#4325）', async () => {
   const dir = temps.tempDir('nexus-process-model-', { mode: 0o700 });
   const env = { [HARNESS_HOME_ENV]: dir };
-  for (const change of [
-    { op: 'disable' as const, id: 'time-context' },
-    { op: 'config-set' as const, id: 'process-model', config: { mode: 'per-thread' } },
-  ]) {
+  const changes: readonly PluginChange[] = [
+    { op: 'disable', id: 'time-context' },
+    { op: 'config-set', id: 'process-model', config: { mode: 'per-thread' } },
+    { op: 'config-reset', id: 'process-model' },
+  ];
+  const quiet = async (change: PluginChange): Promise<void> => {
     const result = await changePlugin(change, { env });
-    expect(result.warnings.join('\n'), change.id).not.toContain('serve 下次啟動會起不來');
-  }
+    expect(result.outcome, `${change.op} ${change.id}`).toBe('recorded');
+    expect(result.warnings.join('\n'), `${change.op} ${change.id}`).not.toContain(
+      'serve 下次啟動會起不來',
+    );
+  };
+  for (const change of changes) await quiet(change);
+  // `enable` 要先停用過才有東西可改。
+  await changePlugin({ op: 'disable', id: 'process-model' }, { env });
+  await quiet({ op: 'enable', id: 'process-model' });
 });

@@ -620,15 +620,10 @@ function processModelRowSource(context: LaunchContext, problem: string): string 
   const patches = patchesOf(context.argv);
   const journal =
     '插件變更紀錄 $NEXUS_AGENT_HOME/plugin-journal.jsonl（用 nexus-plugin 改 process-model 那一列）';
-  if (patches === undefined) return journal;
-  try {
-    const entries = composeDefaultEntries({ serve: true, env: context.env, warn: () => {} });
-    // 只有不帶 `--patch` 時壞得一模一樣，才是紀錄寫的。
-    if (rowProblem(entries) === problem) return journal;
-  } catch {
-    return journal;
-  }
-  return `--patch 給的檔（${patches.join('、')}）`;
+  // 只有不帶 `--patch` 時壞得一模一樣，才是紀錄寫的。
+  const without = composeDefaultEntries({ serve: true, env: context.env, warn: () => {} });
+  if (rowProblem(without) === problem) return journal;
+  return `--patch 給的檔（${(patches ?? []).join('、')}）`;
 }
 
 /** 疊完的清單上那一列為什麼起不了 `serve`；沒問題回 `undefined`。 */
@@ -686,7 +681,8 @@ export function resolveProcessModel(context: LaunchContext): {
     );
   }
   const setting = processModelSetting(entries);
-  if (context.flag === undefined && context.platform === 'darwin') {
+  // 走到這裡的 macOS 一定沒給旗標（`per-thread` 在上面拋了、`single` 也是）。
+  if (context.platform === 'darwin') {
     if (!setting.composition) {
       throw new Error(
         `設定列 ${PROCESS_MODEL_ENTRY_NAME} 的 composition 關著：macOS 原生只走單一組合行程加宿主，把 composition 打開`,

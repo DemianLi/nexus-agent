@@ -21,4 +21,4 @@ description: "serve 拿掉 single 行程模型：旗標或設定列寫著它、�
 2. `--patch` 檔裡的 `process-model` 那一列寫著 `mode: single` 或 `disabled: true` 的，整列刪掉。檔案只剩這一列時，內容寫 `[]`。
 3. 用 `nexus-plugin` 改過這一列的：停用過的跑 `nexus-plugin enable process-model`，改過設定的跑 `nexus-plugin config reset process-model`。兩種都改過的兩個都跑。容器起不來時怎麼跑 `nexus-plugin`，見[管理插件](../../../operations/plugins.md)。
 4. 確認主機是 Linux，原生執行檔在安裝樹的 `native/`（tar.gz 與 Docker 映像自帶）。
-5. 重啟 `serve`。看到啟動網址、沒有「已經沒有 single 行程模型」，就改好了。
+5. 重啟 `serve`。看到啟動網址，沒有「已經沒有 single 行程模型」或「serve 起不來，也不退回別的模式」，就改好了。

@@ -7,7 +7,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, renameSync } from 'node:fs';
+import { copyFileSync, renameSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -65,7 +65,6 @@ export function buildNative(options: BuildNativeOptions = {}): void {
   }
   const executables = builtExecutables(built.stdout.toString('utf8'));
   const native = join(root, 'harness/native');
-  mkdirSync(native, { recursive: true });
   for (const { path } of NATIVE_BINARIES) {
     const name = path.slice('native/'.length);
     const from = executables.get(name);
@@ -84,8 +83,9 @@ function builtExecutables(output: string): Map<string, string> {
   const found = new Map<string, string>();
   for (const line of output.split('\n')) {
     if (!line.startsWith('{')) continue;
-    const message = JSON.parse(line) as { reason?: string; executable?: string | null };
-    if (message.reason === 'compiler-artifact' && typeof message.executable === 'string') {
+    const message = JSON.parse(line) as { executable?: string | null };
+    // 只有編出執行檔的訊息帶字串的 `executable`。
+    if (typeof message.executable === 'string') {
       found.set(basename(message.executable), message.executable);
     }
   }
