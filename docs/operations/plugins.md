@@ -77,6 +77,8 @@ sudo jq '.rows[] | select(.sync != "same")' /var/lib/nexus-agent/plugin-snapshot
 
 3. 看到「沒有 plugin-snapshot.json」的警告，表示 serve 沒跑過，或你改到別的 home。先確認 `NEXUS_AGENT_HOME` 跟 serve 用的一樣。
 
+還有別的列要用它提供的服務時，`disable` 會被拒絕，什麼都不寫，訊息列出是哪幾列。先停用那幾列，再停用這一列。
+
 一次可能要等幾秒，因為寫進去之前會先試掛一次。有 MCP server 連不上時會更久。
 
 帶 `--workspace` 的 serve 不能停用 `sandbox-policy` 和 `permission-presets`。`nexus-plugin` 帶著同一個 `--workspace` 時會拒絕，什麼都不寫。漏帶 `--workspace` 時只會警告、照樣寫進去，之後每條新對話都開不起來，重啟後 serve 也起不來。

@@ -20,7 +20,6 @@ import {
   DEFAULT_EVENT_INTERCEPT_GRANTS,
 } from './event-intercept-grants.js';
 import type { EventInterceptGrants } from './event-intercept-grants.js';
-import { restrictsTools } from '@nexus/sdk';
 import { KERNEL_DURABLE_HOST_SERVICES, kernelRowOf } from './kernel-tree.js';
 import type { KernelHostService, KernelRow } from './kernel-tree.js';
 import {
@@ -82,6 +81,14 @@ export interface KernelCut {
   readonly row: string;
   readonly service: string;
   readonly cycle: readonly string[];
+}
+
+/** 內核寫的「缺服務 X、Y」（`composition/kernel_host.rs` 的 `listed_row`）裡，這一列宣告必要的是哪幾個。 */
+function missingIn(message: string, manifest: Manifest | undefined): readonly string[] {
+  const listed = `、${message.replace(/^缺服務 /u, '')}、`;
+  return (manifest?.consumes ?? [])
+    .filter(({ token, optional }) => optional !== true && listed.includes(`、${token}、`))
+    .map(({ token }) => token);
 }
 
 export interface LeafTreeOptions {
@@ -556,18 +563,20 @@ export class LeafTree implements FunctionPluginHost {
   #kernelVerdict(row: TreeRowInput): RowVerdict {
     if (row.disabled) return { kind: 'off' };
     const rejected = this.#kernelRejected.get(row.id);
-    if (rejected !== undefined) return { kind: 'dropped', stage: 'apply', message: rejected };
+    if (rejected !== undefined) {
+      return { kind: 'dropped', stage: 'apply', message: rejected, refused: true };
+    }
     if (this.awaitingKernel) return this.#active(treeId(row.id));
     const outcome = this.#kernelOutcomes.get(row.id) ?? {
       kind: 'dropped' as const,
       stage: 'apply' as const,
       message: `組合行程沒有交回 ${row.id} 的結果`,
     };
-    if (outcome.kind === 'dropped') return outcome;
-    return {
-      ...this.#active(treeId(row.id)),
-      ...(restrictsTools(row.manifest) && { fatal: true as const }),
-    };
+    if (outcome.kind === 'dropped') {
+      if (outcome.stage !== 'requires') return outcome;
+      return { ...outcome, missing: missingIn(outcome.message, row.manifest) };
+    }
+    return this.#active(treeId(row.id));
   }
 
   /**

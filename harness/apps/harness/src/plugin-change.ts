@@ -20,6 +20,10 @@
  * 追加一筆 `rejected`**（操作者、要做的操作、列 id、原因原文，**不帶要寫入的值**），再拋 {@link PluginChangeRejected}；
  * 它不折，清單不變。「沒有改變任何東西，沒有寫」（已經是那個狀態）不是拒絕，什麼都不寫。
  *
+ * **不拿走別的列還在用的服務**：改之前與改之後的清單各照宣告算一次（{@link lostServices}），有列的必要服務改之前有版本合的
+ * 提供者、改之後沒有，就拒收。不靠試掛比對：試掛把缺服務當成在等提供者，而且那棵樹上沒有 `memory` 這類只有內核給的服務，
+ * 靠它的列前後都在等，看不出差別。
+ *
  * `apply` 裡才會發生的事（值檢查、`requires` 缺件、撞名）靠試掛（`plugin-trial.ts`）：照 serve 啟動試組那一次組一份寫下去之後的
  * 清單，有新冒出的失敗就拒收。「新」的判法：必掛的列一律算新；樹上的列缺服務是等提供者，不算；同一列、同一步、同一句原因、
  * 宣告也沒變的失敗不算。寫下去之後的那一份有列掉了，才再試掛一次現在的清單當基準。試掛的環境只有呼叫端給的 `--patch` 與
@@ -51,6 +55,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { resolveEntriesPerEntry } from '@nexus/core';
+import semver from 'semver';
 
 import { resolveHarnessHome } from './harness-home.js';
 import {
@@ -63,7 +68,8 @@ import {
   REMOVED_ENTRY_IDS,
   resolveEntryModule,
 } from './plugin-config.js';
-import type { ConfigEntry } from './plugin-config.js';
+import type { ConfigEntry, RowServices } from './plugin-config.js';
+import { KERNEL_HOST_SERVICES } from './kernel-tree.js';
 import {
   appendJournalRecord,
   journalOverrideOf,
@@ -245,6 +251,37 @@ function sameFailure(previous: TrialFailure, failure: TrialFailure): boolean {
   );
 }
 
+/** `consumer` 必要的 `token`，原本由 `providers` 提供。 */
+interface LostService {
+  readonly consumer: string;
+  readonly token: string;
+  readonly providers: readonly string[];
+}
+
+/** `before` 裡有版本合的提供者、`after` 裡沒有的那幾項，照 `after` 的清單順序。只算直接用它的列。 */
+function lostServices(
+  before: readonly RowServices[],
+  after: readonly RowServices[],
+): readonly LostService[] {
+  const host = KERNEL_HOST_SERVICES.map(({ name, version }) => ({ token: name, version }));
+  const providersIn = (
+    rows: readonly RowServices[],
+    { token, range }: RowServices['requires'][number],
+  ): readonly string[] =>
+    [{ id: '宿主', provides: host }, ...rows]
+      .filter(({ provides }) =>
+        provides.some((given) => given.token === token && semver.satisfies(given.version, range)),
+      )
+      .map(({ id }) => id);
+  return after.flatMap(({ id, requires }) => {
+    if (!before.some((row) => row.id === id)) return [];
+    return requires
+      .filter((need) => providersIn(after, need).length === 0)
+      .map((need) => ({ consumer: id, token: need.token, providers: providersIn(before, need) }))
+      .filter(({ providers }) => providers.length > 0);
+  });
+}
+
 function changedKeys(
   before: Record<string, unknown> | null,
   after: Record<string, unknown> | null,
@@ -262,7 +299,8 @@ function changedKeys(
  *
  * @param options - env、`--patch`、時間、誰。
  * @returns 結果；`recorded` 或 `unchanged`（沒有改變任何東西，沒寫）。
- * @throws {PluginChangeRejected} 驗不過：不存在的 id、關不掉的列、設定格式不合、被 `--patch` 蓋掉的設定、試掛時有新冒出的失敗。
+ * @throws {PluginChangeRejected} 驗不過：不存在的 id、關不掉的列、設定格式不合、被 `--patch` 蓋掉的設定、別的列還在用的服務會沒有人提供、
+ *   試掛時有新冒出的失敗。
  *   已記成 `rejected`。
  * @throws {PluginConfigError} 清單本身讀不了。
  * @throws {PluginJournalError} 紀錄壞了（不在壞掉的檔後面追加）、等不到鎖。
@@ -293,7 +331,32 @@ export async function changePlugin(
   };
   // 試掛讀的是鎖裡讀過的同一份清單，警告由那一次收，這裡不重複收。
   const quiet = { ...base, warn: () => {} };
-  const introducedFailures = async (body: JournalBody): Promise<{ rejection?: string }> => {
+  /** 停用這一列之後它還開著的話，是 `--patch` 決定的。 */
+  const heldByPatch = (id: string): boolean => {
+    const own = composeEntries(defaultSources({ serve: true, env, warn: () => {} }), {
+      allowDisabledProtected: true,
+    }).find((entry) => entry.id === id);
+    if (own === undefined) return true;
+    return composeEntries(
+      defaultSources({
+        ...quiet,
+        pending: [{ op: 'disable', id, name: own.name, before: false, after: true }],
+      }),
+      { allowDisabledProtected: true },
+    ).some((entry) => entry.id === id && entry.disabled !== true);
+  };
+  const describeLost = (lost: readonly LostService[]): string[] =>
+    lost.map(({ consumer, token, providers }) => {
+      const from = providers.map((id) => JSON.stringify(id)).join('、');
+      const line = `  ${JSON.stringify(consumer)} 要 ${token}（由 ${from} 提供）`;
+      return heldByPatch(consumer)
+        ? `${line}。這一列由 --patch 決定，nexus-plugin 停不了它，要改那個 --patch 檔`
+        : line;
+    });
+  const introducedFailures = async (
+    body: JournalBody,
+    services: { readonly before: readonly RowServices[]; readonly after: readonly RowServices[] },
+  ): Promise<{ rejection?: string }> => {
     const failing = (
       await trial(defaultSources({ ...quiet, pending: [body] }), trialOptions)
     ).filter((failure) => !failure.pending);
@@ -303,6 +366,10 @@ export async function changePlugin(
       (failure) => failure.required || !before.some((previous) => sameFailure(previous, failure)),
     );
     if (introduced.length === 0) return {};
+    const lost = lostServices(
+      services.before,
+      services.after.filter(({ id }) => !introduced.some((failure) => failure.id === id)),
+    );
     return {
       rejection: [
         '這一筆寫下去之後，試掛時有新的列掛不上：',
@@ -310,6 +377,7 @@ export async function changePlugin(
           (failure) =>
             `  ${JSON.stringify(failure.id)}（${failure.stage}${failure.required ? '，必掛' : ''}）：${failure.message}`,
         ),
+        ...(lost.length > 0 ? ['這些列要用掛不上的那幾列提供的服務：', ...describeLost(lost)] : []),
         'serve 帶了 --patch 或 --workspace 的話，這裡也要帶同一組，試掛的結果才對得上 serve。',
       ].join('\n'),
     };
@@ -321,14 +389,20 @@ export async function changePlugin(
   // 驗不過的那一次：在鎖裡換成一筆 `rejected` 寫下去，寫完再拋這個錯。
   let rejection: PluginChangeRejected | undefined;
   // 上一次放開鎖時要試掛的那一筆，與當時最後一筆的序號。
-  let pending: { body: JournalBody; seq: number | undefined } | undefined;
+  let pending:
+    | {
+        body: JournalBody;
+        seq: number | undefined;
+        services: { before: readonly RowServices[]; after: readonly RowServices[] };
+      }
+    | undefined;
   // 那一筆的試掛結果：有新冒出的失敗時是拒收訊息。
   let verdict: { body: JournalBody; seq: number | undefined; rejection?: string } | undefined;
 
   let record: JournalRecord | undefined;
   for (let pass = 0; ; pass += 1) {
     if (pending !== undefined) {
-      verdict = { ...pending, ...(await introducedFailures(pending.body)) };
+      verdict = { ...pending, ...(await introducedFailures(pending.body, pending.services)) };
       pending = undefined;
     }
     notes.length = 0;
@@ -527,7 +601,24 @@ export async function changePlugin(
           }
         }
 
-        // 5. 試掛：寫下去之後有沒有新冒出的失敗。試掛在鎖外，這裡只認同一份紀錄、同一筆的結果。
+        // 5. 拿走了別的列還在用的服務。現在的清單讀不起來（這一筆多半是在救它）就沒有「改之前」可比。
+        const before = await loadPluginConfig(defaultSources(quiet)).catch((error: unknown) => {
+          if (error instanceof PluginConfigError) return undefined;
+          throw error;
+        });
+        const services = { before: before?.services ?? [], after: loaded.services };
+        const lost = lostServices(services.before, services.after);
+        if (lost.length > 0) {
+          return reject(
+            [
+              '這一筆寫下去之後，還有列要用的服務會沒有人提供：',
+              ...describeLost(lost),
+              '先停用這些列，再下這一筆。',
+            ].join('\n'),
+          );
+        }
+
+        // 6. 試掛：寫下去之後有沒有新冒出的失敗。試掛在鎖外，這裡只認同一份紀錄、同一筆的結果。
         const seq = records.at(-1)?.seq;
         if (
           verdict === undefined ||
@@ -539,12 +630,12 @@ export async function changePlugin(
               `試掛期間清單一直在變（重試 ${TRIAL_RETRY_LIMIT} 次），多半是有人同時在改插件設定。這一筆沒寫；等對方改完，照新的清單重下一次。`,
             );
           }
-          pending = { body, seq };
+          pending = { body, seq, services };
           return undefined;
         }
         if (verdict.rejection !== undefined) return reject(verdict.rejection);
 
-        // 6. 什麼時候生效。
+        // 7. 什麼時候生效。
         const kind = classOfRow(change.id, pluginName);
         const needsRestart =
           kind === 'startup-read' ||

@@ -24,6 +24,7 @@ import { PAIR_KILLED_ON_EXIT } from './serve-composition.js';
 import { EXIT_PROBE, ownExitCode } from './serve-exit-probe.fixture.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
+import { serviceRowsPatch } from './service-rows.fixture.js';
 import { servePid, spawnServe } from './spawn-serve.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -405,6 +406,32 @@ describe.skipIf(COMPOSITION === undefined)('macOS 原生 serve：單一組合行
       .filter((line) => line.includes('[清單]') && line.includes('ring-b → ring-a → ring-b'));
     expect(told).toHaveLength(1);
     expect(told[0]).toContain('ring-b 的選配依賴 ring-a.svc');
+  }, 120_000);
+
+  it('拿掉提供者：對話照開，日誌指名少掉的列與缺的服務、只講一次（#4683）', async () => {
+    const dir = temps.tempDir('nexus-serve-missing-');
+    const patch = join(dir, 'rows.patch.yml');
+    const A = { id: 'row-a', provides: ['a.svc'] };
+    const rest = [
+      { id: 'row-b', needs: ['a.svc'], provides: ['b.svc'] },
+      { id: 'row-c', needs: ['b.svc'] },
+    ];
+    writeFileSync(patch, serviceRowsPatch(dir, [A, ...rest]), { mode: 0o600 });
+    const started = await start(['--patch', patch]);
+    expect(replies(await turnIn(started, 'thread-full'))).toEqual(['組合路徑答得出來。']);
+    const told = (): string[] =>
+      started
+        .log()
+        .split('\n')
+        .filter((line) => line.includes('[清單]') && line.includes('缺服務'));
+    expect(told()).toEqual([]);
+    writeFileSync(patch, serviceRowsPatch(dir, rest), { mode: 0o600 });
+    for (const thread of ['thread-1', 'thread-2']) {
+      expect(replies(await turnIn(started, thread))).toEqual(['組合路徑答得出來。']);
+    }
+    expect(told()).toHaveLength(2);
+    expect(told()[0]).toMatch(/row-b（[^\n]*缺服務 a\.svc/u);
+    expect(told()[1]).toMatch(/row-c（[^\n]*缺服務 b\.svc/u);
   }, 120_000);
 
   it('組合路徑的對照快照：改了 MCP 列是 restart（#4181）', async () => {

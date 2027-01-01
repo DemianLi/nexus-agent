@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { HOOKS } from '@nexus/sdk';
+
 import { createCordisRoot } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
 import { createLeafRoot } from './leaf-root.js';
@@ -11,6 +13,7 @@ import type { KernelRow } from './kernel-tree.js';
 import { createShoutTool, V2_FIXTURE_ID } from './kernel-v2.fixture.js';
 import { loadPluginConfig } from './plugin-config.js';
 import type { KernelRowOutcome, KernelSink } from './leaf-tree.js';
+import { serviceRowsPatch } from './service-rows.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -224,4 +227,76 @@ describe('掉了的列擋不擋對話，看它宣告的接法（#4401）', () =>
     },
     60000,
   );
+
+  /** 一列宣告了這幾種接法的插件，組合模式與 `single` 各讀一次清單，回它組 thread 時掉了能不能少。 */
+  async function fatalWith(hooks: readonly string[]): Promise<readonly boolean[]> {
+    const dir = temps.tempDir('nexus-kernel-rows-', { mode: 0o700 });
+    const module = join(dir, 'hooked.mjs');
+    writeFileSync(
+      module,
+      `import { z } from ${JSON.stringify(import.meta.resolve('zod'))};
+const config = z.strictObject({});
+export const manifest = {
+  id: 'hooked', version: '1.0.0', owner: 't', contract: 'v2', provides: [], consumes: [], config,
+  reload: { code: 'restart', config: 'next-thread' }, capabilities: [],
+  hooks: ${JSON.stringify(Object.fromEntries(hooks.map((hook) => [hook, {}])))},
+};
+for (const hook of Object.keys(manifest.hooks)) manifest.hooks[hook] = { input: config, output: config };
+export const apply = () => {};
+`,
+      { mode: 0o600 },
+    );
+    const row = `- id: hooked\n  name: '${module}'\n`;
+    const { load: leaf } = fixture({ row });
+    const shipped = join(dir, 'cordis.yml');
+    writeFileSync(shipped, row, { mode: 0o600 });
+    const single = createCordisRoot();
+    roots.push(single);
+    const lists = [
+      await leaf(),
+      await loadPluginConfig({ shipped, overlays: [], warn: () => {} }, { tree: single.tree }),
+    ];
+    return lists.map((list) => {
+      expect(list.dropped).toEqual([]);
+      return [...list.rows.values()].some((listed) => listed.fatal === true);
+    });
+  }
+
+  const RESTRICTING = [
+    'tools:gate',
+    'thread:gate',
+    'tools:gateRules',
+    'thread:admit',
+    'thread:tools/execute',
+    'tools/pre-execute',
+    'tools/execute',
+  ];
+
+  it.each(RESTRICTING)('宣告 %s 的列：組 thread 時也不能掉，兩種模式都一樣', async (hook) => {
+    expect(await fatalWith([hook])).toEqual([true, true]);
+  });
+
+  it('其他接法、什麼都沒宣告：組 thread 時掉了照開', async () => {
+    const others = Object.keys(HOOKS).filter((hook) => !RESTRICTING.includes(hook));
+    expect(await fatalWith(others)).toEqual([false, false]);
+    expect(await fatalWith([])).toEqual([false, false]);
+  });
+
+  it('送進內核之前就拒收的標成 refused；在等服務的帶著缺哪幾個，選配的不算', async () => {
+    const dir = temps.tempDir('nexus-kernel-rows-', { mode: 0o700 });
+    const insert = serviceRowsPatch(dir, [
+      { id: 'row-a', provides: ['memory', 'x.svc'] },
+      { id: 'row-b', needs: ['x.svc', 'y.svc', { token: 'z.svc', optional: true }] },
+    ]);
+    const { sink, load } = fixture({
+      row: insert.replace(/^- insert:\n/u, '').replace(/^ {4}/gmu, ''),
+    });
+    sink.outcomes = new Map([
+      ['row-b', { kind: 'dropped', stage: 'requires', message: '缺服務 x.svc、y.svc' }],
+    ]);
+    expect((await load()).dropped).toMatchObject([
+      { id: 'row-a', stage: 'apply', refused: true },
+      { id: 'row-b', stage: 'requires', missing: ['x.svc', 'y.svc'] },
+    ]);
+  });
 });

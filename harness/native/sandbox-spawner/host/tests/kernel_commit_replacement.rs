@@ -353,15 +353,6 @@ fn a_replacement_that_cannot_start_fails_the_commit_and_nothing_waits_forever() 
             node("p", Some("counter"), None, r#"{"give":2,"hang":true}"#),
             "p",
         ),
-        (
-            node(
-                "p",
-                Some("counter"),
-                Some(("relayed", false)),
-                r#"{"give":2}"#,
-            ),
-            "p",
-        ),
     ] {
         let (mut k, mut now) = booted(&base);
         let before = k.report();
@@ -849,58 +840,370 @@ fn a_whole_chain_waits_when_the_provider_at_its_head_is_removed() {
     }
 }
 
-#[test]
-fn a_row_broken_for_another_reason_still_fails_the_commit_and_only_it_is_named() {
-    let new = |name, provides, needs| node(name, provides, Some((needs, false)), "{}");
-    let versioned = |row, major| {
-        with_spec(row, |spec| {
-            spec.inject.to_mut()[0].range = Some(caret(major))
+fn lacks(name: &'static str, provides: Option<&'static str>, needs: &'static str) -> Row {
+    node(name, provides, Some((needs, false)), "{}")
+}
+
+fn versioned(row: Row, major: u64) -> Row {
+    with_spec(row, |spec| {
+        spec.inject.to_mut()[0].range = Some(caret(major))
+    })
+}
+
+/// 提交之後樹上停在等待的列與各自缺的服務，照名字排。
+fn all_waiting(k: &Kernel) -> Vec<(String, Vec<String>)> {
+    let mut rows: Vec<_> = k
+        .report()
+        .into_iter()
+        .filter_map(|row| match row.health {
+            Health::Waiting { missing } => Some((row.name, missing)),
+            _ => None,
         })
-    };
-    let cases: [(&str, Vec<Row>, &[&str]); 5] = [
-        ("依賴名打錯", vec![new("x", None, "countre")], &["x"]),
+        .collect();
+    rows.sort();
+    rows
+}
+
+type Waits = &'static [(&'static str, &'static [&'static str])];
+
+/// 提供者在的時候是什麼樣子，換成哪一份，換完哪幾列在等什麼。
+fn lacking_trees() -> Vec<(&'static str, Vec<Row>, Vec<Row>, Waits)> {
+    vec![
         (
-            "兩列互缺",
-            vec![
-                new("x", Some("left"), "right"),
-                new("y", Some("right"), "left"),
-            ],
-            &["x", "y"],
+            "拿掉提供者",
+            vec![provider(1), consumer(READ)],
+            vec![consumer(READ)],
+            &[("c", &["counter"])],
+        ),
+        (
+            "隔一層",
+            vec![provider(1), relay("c", 1), end_of_chain(2)],
+            vec![relay("c", 1), end_of_chain(2)],
+            &[("c", &["counter"]), ("d", &["relayed"])],
+        ),
+        (
+            "服務名打錯的新列",
+            vec![provider(1), consumer(READ)],
+            vec![provider(1), consumer(READ), lacks("x", None, "countre")],
+            &[("x", &["countre"])],
+        ),
+        (
+            "原本起著的列改成要沒有人提供的服務",
+            vec![provider(1), consumer(READ)],
+            vec![lacks("p", Some("counter"), "countre"), consumer(READ)],
+            &[("c", &["counter"]), ("p", &["countre"])],
         ),
         (
             "拿掉的提供者本來就不合它要的版本",
-            vec![versioned(new("x", None, "counter"), 2)],
-            &["x"],
+            vec![provider(1)],
+            vec![versioned(lacks("x", None, "counter"), 2)],
+            &[("x", &["counter"])],
         ),
         (
-            "新的提供者自己缺依賴，等它的列也不放行",
-            vec![new("x", Some("extra"), "countre"), new("y", None, "extra")],
-            &["x", "y"],
+            "新的提供者自己缺依賴",
+            vec![provider(1)],
+            vec![
+                lacks("y", None, "extra"),
+                lacks("x", Some("extra"), "countre"),
+            ],
+            &[("x", &["countre"]), ("y", &["extra"])],
         ),
         (
             "除了拿掉的那一個，還缺別的",
-            vec![with_spec(new("x", None, "counter"), |spec| {
+            vec![provider(1)],
+            vec![with_spec(lacks("x", None, "counter"), |spec| {
                 spec.inject.to_mut().push(Inject::new("countre"))
             })],
-            &["x"],
+            &[("x", &["counter", "countre"])],
         ),
-    ];
-    for (what, extra, blamed) in cases {
-        let (mut k, mut now) = broken(|give| vec![provider(give), consumer(READ)]);
-        let before = k.report();
-        let error = commit(&mut k, &mut now, [vec![consumer(READ)], extra].concat())
-            .expect_err("有別的列壞了");
-        assert_eq!(unstable(&error), blamed, "{what}");
-        assert_eq!(k.report(), before, "{what}");
-    }
+        (
+            "本來就在等的列沒動，新加的列靠它",
+            vec![lacks("m", Some("relayed"), "countre")],
+            vec![lacks("m", Some("relayed"), "countre"), end_of_chain(1)],
+            &[("d", &["relayed"]), ("m", &["countre"])],
+        ),
+        (
+            "改一列本來就在等的",
+            vec![consumer(READ)],
+            vec![consumer(READ_2)],
+            &[("c", &["counter"])],
+        ),
+        (
+            "靠一列馬上要停下來的",
+            vec![provider(1), relay("c", 1)],
+            vec![relay("c", 1), end_of_chain(2)],
+            &[("c", &["counter"]), ("d", &["relayed"])],
+        ),
+        (
+            "兩個提供者都只是缺服務",
+            vec![provider(1)],
+            vec![
+                relay("c", 1),
+                lacks("q", Some("relayed"), "countre"),
+                end_of_chain(2),
+            ],
+            &[
+                ("c", &["counter"]),
+                ("d", &["relayed"]),
+                ("q", &["countre"]),
+            ],
+        ),
+        (
+            "在等的列一直綁不上的那個提供者也拿掉了",
+            vec![
+                provider(1),
+                versioned(lacks("m", Some("relayed"), "counter"), 2),
+            ],
+            vec![
+                versioned(lacks("m", Some("relayed"), "counter"), 2),
+                end_of_chain(1),
+            ],
+            &[("d", &["relayed"]), ("m", &["counter"])],
+        ),
+        (
+            "在等的列缺的這次補上，新加的列靠它",
+            vec![relay("c", 1)],
+            vec![relay("c", 1), provider(1), end_of_chain(2)],
+            &[],
+        ),
+        (
+            "選配依賴的版本不合不影響放行",
+            vec![provider(1)],
+            vec![
+                provider(1),
+                with_spec(lacks("x", None, "countre"), |spec| {
+                    spec.inject
+                        .to_mut()
+                        .push(Inject::with_range("counter", caret(9)).optional())
+                }),
+            ],
+            &[("x", &["countre"])],
+        ),
+        (
+            "自己提供的不算別的列",
+            vec![provider(1)],
+            vec![lacks("x", Some("counter"), "counter")],
+            &[("x", &["counter"])],
+        ),
+    ]
 }
 
 #[test]
-fn a_replacement_that_lacks_a_dependency_does_not_count_as_removed() {
-    let (mut k, mut now) = broken(|give| vec![provider(give), consumer(READ)]);
-    let replacement = node("q", Some("counter"), Some(("countre", false)), "{}");
-    let error = commit(&mut k, &mut now, vec![replacement, consumer(READ)]).expect_err("q 缺依賴");
-    assert_eq!(unstable(&error), ["c", "q"]);
+fn the_same_rows_wait_from_an_empty_tree_and_from_the_old_one() {
+    for (what, before, rows, waits) in lacking_trees() {
+        let expected: Vec<(String, Vec<String>)> = waits
+            .iter()
+            .map(|(name, missing)| {
+                let missing = missing.iter().map(|s| s.to_string()).collect();
+                (name.to_string(), missing)
+            })
+            .collect();
+        for (from, start) in [("空樹", Vec::new()), ("舊樹", before)] {
+            let (mut k, mut now) = booted(&start);
+            assert_eq!(
+                commit(&mut k, &mut now, rows.clone()),
+                Ok(()),
+                "{what}，從{from}"
+            );
+            assert_eq!(all_waiting(&k), expected, "{what}，從{from}");
+        }
+    }
+}
+
+/// 主體被封住的候選再也不會 apply：不擋別的列，也不講成缺服務。
+#[test]
+fn a_sealed_candidate_neither_fails_the_commit_nor_counts_as_lacking() {
+    let (mut k, mut now) = booted(&[provider(1)]);
+    k.set_log(|line| support::log(line));
+    support::take_log();
+    let team = owned("g", "t/a", vec![consumer(READ)]);
+    let slow = node("e", None, None, r#"{"slow":3}"#);
+    k.commit(&Tree::new(vec![provider(1), team, slow])).unwrap();
+    k.run(now);
+    k.seal(&Subject::parse("t/a").unwrap());
+    settle(&mut k, &mut now);
+    let events = k.drain_events();
+    let committed = |e: &KernelEvent| matches!(e, KernelEvent::Committed { .. });
+    assert!(events.iter().any(committed), "{events:?}");
+    assert_eq!(health(&k, "e"), Health::Active);
+    assert_eq!(support::take_log(), Vec::<String>::new());
+}
+
+#[test]
+fn a_row_that_only_optionally_needs_a_stopping_row_is_not_reported_as_lacking() {
+    let (mut k, mut now) = booted(&[provider(1), relay("n", 1)]);
+    k.set_log(|line| support::log(line));
+    support::take_log();
+    let x = node("x", None, Some(("relayed", true)), "{}");
+    assert_eq!(commit(&mut k, &mut now, vec![relay("n", 1), x]), Ok(()));
+    assert_eq!(health(&k, "x"), Health::Active);
+    assert_eq!(support::take_log(), Vec::<String>::new());
+}
+
+/// 有提供者卻綁不上、或必要依賴繞成一圈的：從哪一棵樹換過去都整份退回，舊樹不動。
+#[test]
+fn a_row_whose_provider_is_there_but_unusable_fails_from_either_tree() {
+    let stale = || versioned(relay("n", 1), 1);
+    let old = |version| {
+        let config = format!(r#"{{"give":1,"version":"{version}"}}"#);
+        with_spec(node("p", Some("counter"), None, &config), |spec| {
+            spec.provides.to_mut()[0].version = Version::parse(version).unwrap();
+        })
+    };
+    let both_shared = || -> Vec<Row> {
+        let shared = |name, give: i64| {
+            let config = format!(r#"{{"give":{give},"share":"t/a"}}"#);
+            node(name, Some("counter"), None, &config)
+        };
+        vec![
+            owned("u", "t", vec![shared("q", 2)]),
+            owned("v", "t/b", vec![shared("r", 3)]),
+        ]
+    };
+    let ambiguous = |more: Vec<Row>| {
+        let rows = [vec![relay("m", 1)], more].concat();
+        vec![owned("g", "t/a", rows)]
+    };
+    // n 同時靠 counter 與 passed；provider 換成要靠 d 的，d 又靠 n。
+    let both = || {
+        with_spec(relay("n", 1), |spec| {
+            spec.inject.to_mut().push(Inject::new("passed"))
+        })
+    };
+    type Case = (
+        &'static str,
+        Vec<Row>,
+        Vec<Row>,
+        &'static [&'static str],
+        &'static [&'static str],
+    );
+    let cases: Vec<Case> = vec![
+        (
+            "兩列互缺",
+            vec![provider(1)],
+            vec![
+                lacks("x", Some("left"), "right"),
+                lacks("y", Some("right"), "left"),
+            ],
+            &["x", "y"],
+            &["x", "y"],
+        ),
+        (
+            "跟一列本來就在等、這次沒動的繞成圈",
+            vec![lacks("m", Some("left"), "right")],
+            vec![
+                lacks("m", Some("left"), "right"),
+                lacks("d", Some("right"), "left"),
+            ],
+            &["d", "m"],
+            &["d"],
+        ),
+        (
+            "兩個提供者，一個只是缺服務、一個在圈裡",
+            vec![],
+            vec![
+                relay("c", 1),
+                lacks("q", Some("relayed"), "right"),
+                lacks("r", Some("right"), "relayed"),
+                end_of_chain(1),
+            ],
+            &["d", "q", "r"],
+            &["d", "q", "r"],
+        ),
+        (
+            "起著的提供者版本不合",
+            vec![old("1.0.0")],
+            vec![old("1.0.0"), versioned(consumer(READ), 2)],
+            &["c"],
+            &["c"],
+        ),
+        (
+            "缺的一個沒有人提供，另一個版本不合",
+            vec![old("1.0.0")],
+            vec![
+                old("1.0.0"),
+                with_spec(versioned(consumer(READ), 2), |spec| {
+                    spec.inject.to_mut().push(Inject::new("countre"))
+                }),
+            ],
+            &["c"],
+            &["c"],
+        ),
+        (
+            "宣告了卻沒有真的提供",
+            vec![],
+            vec![node("p", Some("counter"), None, "{}"), consumer(READ)],
+            &["c"],
+            &["c"],
+        ),
+        (
+            "在等的列，這次補上的提供者宣告了卻沒有真的提供",
+            vec![relay("m", 1)],
+            vec![
+                relay("m", 1),
+                node("p", Some("counter"), None, "{}"),
+                end_of_chain(2),
+            ],
+            &["d", "m"],
+            &["d"],
+        ),
+        (
+            "在等的列，這次補上的提供者版本不合",
+            vec![versioned(relay("m", 1), 2)],
+            vec![versioned(relay("m", 1), 2), old("1.0.0"), end_of_chain(2)],
+            &["d", "m"],
+            &["d"],
+        ),
+        (
+            "新加的列靠一列分不出要綁哪一個的",
+            [both_shared(), ambiguous(vec![])].concat(),
+            [both_shared(), ambiguous(vec![end_of_chain(2)])].concat(),
+            &["d", "m"],
+            &["d"],
+        ),
+        (
+            "新加的列靠一列跟不上提供者新版本的",
+            vec![old("1.0.0"), stale()],
+            vec![old("2.0.0"), stale(), end_of_chain(2)],
+            &["d", "n"],
+            &["d"],
+        ),
+        (
+            "靠一列馬上要停下來的，又跟它繞成圈",
+            vec![
+                provider(1),
+                node("z", Some("passed"), None, r#"{"pass":true}"#),
+                both(),
+            ],
+            vec![
+                with_spec(provider(2), |spec| {
+                    spec.inject.to_mut().push(Inject::new("carried"))
+                }),
+                both(),
+                node(
+                    "d",
+                    Some("carried"),
+                    Some(("relayed", false)),
+                    r#"{"carry":true}"#,
+                ),
+            ],
+            &["d", "n", "p"],
+            &["d", "p"],
+        ),
+    ];
+    for (what, before, rows, blamed_empty, blamed_old) in cases {
+        for (from, start, blamed) in [
+            ("空樹", Vec::new(), blamed_empty),
+            ("舊樹", before, blamed_old),
+        ] {
+            let (mut k, mut now) = booted(&start);
+            let report = k.report();
+            let error = commit(&mut k, &mut now, rows.clone())
+                .expect_err(&format!("{what}，從{from}：要整份退回"));
+            assert_eq!(unstable(&error), blamed, "{what}，從{from}");
+            assert_eq!(k.report(), report, "{what}，從{from}");
+        }
+    }
 }
 
 #[test]
@@ -1055,20 +1358,14 @@ fn a_waiting_row_does_not_bind_the_old_provider_while_its_group_is_closing() {
     assert_eq!(health(&k, "c"), waiting("counter"));
 }
 
-/// 記錄現況：提供者已經不在樹上之後，再改等它的那一列，仍整份退回。
+/// 提供者還在：`c` 的主體本來就看不到它的，等同沒有人提供；看得到卻不給綁的，整份退回。
 #[test]
-fn changing_a_row_that_already_waits_still_fails_the_commit() {
-    let (mut k, mut now) = broken(|give| vec![provider(give), consumer(READ)]);
-    commit(&mut k, &mut now, vec![consumer(READ)]).unwrap();
-    let error = commit(&mut k, &mut now, vec![consumer(READ_2)]).expect_err("沒有要收掉的提供者");
-    assert_eq!(unstable(&error), ["c"]);
-    assert_eq!(health(&k, "c"), waiting("counter"));
-}
-
-/// 拿掉的提供者本來就給不了 `c` 的，不算數；給得了的那一種放行。
-#[test]
-fn only_a_removed_provider_the_row_could_have_bound_counts() {
-    let failed = r#"{"boom":true}"#;
+fn a_provider_that_stays_blocks_only_the_rows_it_offers_to() {
+    enum Outcome {
+        Binds,
+        Waits,
+        Fails,
+    }
     let live = r#"{"give":1}"#;
     let to_a = r#"{"give":1,"share":"tenant/a"}"#;
     let allow = |provider: &str| Policy {
@@ -1083,43 +1380,75 @@ fn only_a_removed_provider_the_row_could_have_bound_counts() {
         }],
     };
     let cases = [
-        ("起著、別的主體、沒共享", "tenant/b", live, None, false),
-        ("起著、別的主體、共享給它", "tenant/b", to_a, None, true),
-        ("失敗了、別的主體", "tenant/b", failed, None, false),
-        ("失敗了、同主體", "tenant/a", failed, None, true),
-        ("起著、政策不准", "tenant/a", live, Some("other"), false),
-        ("起著、政策准", "tenant/a", live, Some("p"), true),
-        ("失敗了、政策不准", "tenant/a", failed, Some("other"), false),
-        ("失敗了、政策准", "tenant/a", failed, Some("p"), true),
+        ("別的主體、沒共享", "tenant/b", live, None, Outcome::Waits),
+        ("別的主體、共享給它", "tenant/b", to_a, None, Outcome::Binds),
+        (
+            "別的主體、共享給它、政策不准",
+            "tenant/b",
+            to_a,
+            Some("other"),
+            Outcome::Fails,
+        ),
+        (
+            "同主體、政策不准",
+            "tenant/a",
+            live,
+            Some("other"),
+            Outcome::Fails,
+        ),
+        (
+            "同主體、政策准",
+            "tenant/a",
+            live,
+            Some("p"),
+            Outcome::Binds,
+        ),
     ];
-    for (what, subject, config, policy, released) in cases {
+    for (what, subject, config, policy, outcome) in cases {
         let mut now = Instant::now();
         let mut k = Booting::new(Limits::default(), now);
         k.set_log(|_| {});
         if let Some(provider) = policy {
             k.set_policy(allow(provider)).unwrap();
         }
-        let p = node("p", Some("counter"), None, config);
-        k.load(k.root(), &[owned("old", subject, vec![p])]).unwrap();
+        let p = || {
+            owned(
+                "old",
+                subject,
+                vec![node("p", Some("counter"), None, config)],
+            )
+        };
+        k.load(k.root(), &[p()]).unwrap();
         settle(&mut k, &mut now);
         k.drain_events();
-        let rows = vec![owned("g", "tenant/a", vec![consumer(READ)])];
+        let rows = vec![p(), owned("g", "tenant/a", vec![consumer(READ)])];
         let result = commit(&mut k, &mut now, rows);
-        if released {
-            assert_eq!(result, Ok(()), "{what}");
-            assert_eq!(health(&k, "c"), waiting("counter"), "{what}");
-        } else {
-            assert_eq!(unstable(&result.expect_err(what)), ["c"], "{what}");
+        match outcome {
+            Outcome::Binds => assert_eq!(health(&k, "c"), Health::Active, "{what}：{result:?}"),
+            Outcome::Waits => assert_eq!(health(&k, "c"), waiting("counter"), "{what}：{result:?}"),
+            Outcome::Fails => assert_eq!(unstable(&result.expect_err(what)), ["c"], "{what}"),
         }
     }
 }
 
+/// 接線指的那一列才算提供者：別的列給得了也不看。
 #[test]
 fn a_wired_candidate_only_counts_the_row_it_is_wired_to() {
-    for (target, released) in [("p", true), ("other", false)] {
-        let other = || node("other", None, None, "{}");
-        let (mut k, mut now) = booted(&[provider(1), other()]);
-        k.commit(&Tree::new(vec![other(), consumer(READ)])).unwrap();
+    let shared = || node("q", Some("counter"), None, r#"{"give":3,"share":""}"#);
+    let elsewhere = || owned("u", "t", vec![shared()]);
+    let other = || node("other", None, None, "{}");
+    for (what, target, expected) in [
+        (
+            "指到拿掉的列：切換後接線沒了，照平常解析",
+            "p",
+            Health::Active,
+        ),
+        ("指到沒提供它的列", "other", waiting("counter")),
+        ("指到提供它的列", "q", Health::Active),
+    ] {
+        let (mut k, mut now) = booted(&[provider(1), other(), elsewhere()]);
+        k.commit(&Tree::new(vec![other(), elsewhere(), consumer(READ)]))
+            .unwrap();
         let (c, provider) = (find(&k, "c"), find(&k, target));
         k.wire(c, "counter", provider).unwrap();
         settle(&mut k, &mut now);
@@ -1127,17 +1456,9 @@ fn a_wired_candidate_only_counts_the_row_it_is_wired_to() {
             .drain_events()
             .iter()
             .any(|e| matches!(e, KernelEvent::Committed { .. }));
-        assert_eq!(switched, released, "{target}");
+        assert!(switched, "{what}");
+        assert_eq!(health(&k, "c"), expected, "{what}");
     }
-}
-
-#[test]
-fn a_row_waits_for_every_candidate_that_would_provide_the_service() {
-    let (mut k, mut now) = booted(&[provider(1)]);
-    let lacking = node("q", Some("relayed"), Some(("countre", false)), "{}");
-    let rows = vec![relay("c", 1), lacking, end_of_chain(2)];
-    let error = commit(&mut k, &mut now, rows).expect_err("q 缺依賴");
-    assert_eq!(unstable(&error), ["d", "q"]);
 }
 
 #[test]
@@ -1149,39 +1470,6 @@ fn a_row_that_was_already_waiting_is_not_reported_again() {
     support::take_log();
     assert_eq!(commit(&mut k, &mut now, vec![consumer(READ)]), Ok(()));
     assert_eq!(support::take_log(), Vec::<String>::new());
-}
-
-#[test]
-fn a_removed_provider_only_counts_within_the_version_range() {
-    let live = r#"{"give":1,"version":"1.2.0"}"#;
-    let failed = r#"{"boom":true}"#;
-    let cases = [
-        ("起著、合範圍", live, 1, true),
-        ("起著、不合範圍", live, 2, false),
-        ("起著、沒有版本", r#"{"give":1}"#, 1, false),
-        ("失敗了、宣告的版本合範圍", failed, 1, true),
-        ("失敗了、宣告的版本不合", failed, 2, false),
-    ];
-    for (what, config, major, released) in cases {
-        let (mut k, mut now) = booted(&[node("p", Some("counter"), None, config)]);
-        let row = with_spec(consumer(READ), |spec| {
-            let inject = spec.inject.to_mut();
-            inject[0].range = Some(caret(major));
-            inject.push(Inject::with_range("elsewhere", caret(9)).optional());
-        });
-        let result = commit(&mut k, &mut now, vec![row]);
-        assert_eq!(result.is_ok(), released, "{what}：{result:?}");
-    }
-}
-
-/// 還在樹上、自己也在等的列，不算拿掉的提供者。
-#[test]
-fn a_row_that_stays_and_waits_does_not_excuse_the_row_below_it() {
-    let stuck = || node("m", Some("relayed"), Some(("countre", false)), "{}");
-    let (mut k, mut now) = booted(&[provider(1), stuck()]);
-    let rows = vec![stuck(), end_of_chain(1)];
-    let error = commit(&mut k, &mut now, rows).expect_err("m 還在等");
-    assert_eq!(unstable(&error), ["d"]);
 }
 
 struct Parent;

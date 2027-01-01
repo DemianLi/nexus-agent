@@ -14,6 +14,7 @@
  *
  * - **必掛的列掉了，只讓這一條 thread 建不起來**：拋跟啟動那一次同一種 `StartupError`，伺服器照常，下一條再讀一次。
  *   不沿用上一份讀得起來的清單：那會讓「改壞了」靜靜不生效。
+ * - **組 thread 時才掉、又擋得住工具的列**：啟動試組掉了照樣起來，之後每一條 thread 都再組裝它一次，掉了那條就建不起來。
  * - **可少掛的列，同一列的設定沒變就一直算沒掛**：啟動試組掉了的列、讀清單時掉了的列，都以「列 id 加那一列疊完的宣告」
  *   記成已知，不每條 thread 重試、各印一次——同啟動那一段的性質。那一列的宣告一改，下一條 thread 就重新試它；重試又
  *   掉了，新的宣告也記成已知（{@link ThreadPluginReader.noteDropped}），讀清單時新掉的列在伺服器日誌記一次；
@@ -73,6 +74,7 @@ import {
 import { buildPluginSnapshot, mcpDigestAt } from './plugin-snapshot.js';
 import type { PluginSnapshot, SnapshotSource } from './plugin-snapshot.js';
 import { rowKey, snapshotOf, snapshotsDiffer } from './plugin-row-state.js';
+import type { RowGap, RowGaps } from './row-gaps.js';
 import {
   auditStartupEntries,
   describeDrop,
@@ -118,7 +120,7 @@ export interface ThreadPluginListOptions {
   /**
    * 啟動試組掉了的列（`assemblyDropsOf(startup, trial.dropped)`），帶著掉在哪一步。省略時對照快照把它們記成 `apply`。
    */
-  readonly trialDrops?: readonly (Pick<StartupDrop, 'id' | 'stage'> & {
+  readonly trialDrops?: readonly (Pick<StartupDrop, 'id' | 'stage' | 'fatal'> & {
     readonly message?: string;
   })[];
   /**
@@ -132,6 +134,10 @@ export interface ThreadPluginListOptions {
    * **不拋**：寫不出來不能讓一條 thread 建不起來，由實作自己吞掉並記日誌。省略就不算。
    */
   readonly publishSnapshot?: (snapshot: PluginSnapshot) => Promise<void> | void;
+  /** 對話行程用：每讀一次清單，把缺服務的與內核不收的整份交出去（沒有就是空的），由前台講。 */
+  readonly onGaps?: (gaps: readonly RowGap[]) => void;
+  /** 前台用：缺服務的列哪些講過，跟 {@link onGaps} 交來的共用一份。 */
+  readonly toldGaps?: RowGaps;
   /** serve 實際跑在組合模式：對照快照把改過的 MCP 列記成待重啟。 */
   readonly composition?: boolean;
   /** 算快照用的時間，測試給固定的。省略即現在。 */
@@ -261,6 +267,12 @@ function toldKey(loaded: LoadedPluginConfig, drop: StartupDrop): string {
   return drop.stage === 'requires' ? `${key}\n${drop.message}` : key;
 }
 
+function gapsOf(dropped: readonly StartupDrop[]): readonly RowGap[] {
+  return dropped
+    .filter(({ missing, refused }) => missing !== undefined || refused === true)
+    .map(({ id, missing }) => ({ id, services: missing ?? [] }));
+}
+
 /** `single` 下「已儲存，待重啟」講的生效時機。 */
 const SINGLE_STARTUP_READ_EFFECT = '這一列在啟動時讀一次，新對話照舊用啟動時的值';
 
@@ -275,6 +287,9 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   // 讀清單時掉的列由 `loadDefaultPlugins` 自己標成停用，這裡只管講不講：`told` 是上一次讀清單掉了的那幾列（{@link toldKey}）。
   // 試組在組裝時才掉的（`knownAssembly`）要這裡標成停用，以後的 thread 才不重試。
   let told = new Set(startup.dropped.map((drop) => toldKey(startup, drop)));
+  for (const { id, missing } of startup.dropped) {
+    if (missing !== undefined) options.toldGaps?.claim(id, missing);
+  }
   const knownAssembly = new Set<string>();
   // **掉在 `requires` 的那幾格當時紀錄裡最新一筆被接受的 `seq`**：鍵同 `knownAssembly`（列 id 加宣告），沒有那一格
   // 的就是掉在別的階段（`module`、`config`、`apply`），宣告不變就一直算沒掛。有那一格的，讀清單時紀錄裡最新被接受的
@@ -282,12 +297,18 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   const requiresSeq = new Map<string, number | null>();
   // 啟動試組掉過的列 id：只有它們重試又掉時記新的宣告。
   const assemblyIds = new Set<string>();
+  // 試組掉了、而且不能少的列（擋得住工具的）：不當成已知，每條 thread 都再組裝它一次，掉了那條就不開。
+  const trialClosing = new Set<string>();
   const trialDropById = new Map((options.trialDrops ?? []).map((drop) => [drop.id, drop]));
   for (const entry of options.trialDropped) {
     const id = startup.rows.get(entry)?.id;
     if (id === undefined) continue;
     assemblyIds.add(id);
     const key = rowKey(startup, id);
+    if (trialDropById.get(id)?.fatal === true) {
+      trialClosing.add(key);
+      continue;
+    }
     knownAssembly.add(key);
     if (trialDropById.get(id)?.stage === 'requires') requiresSeq.set(key, startup.acceptedSeq);
   }
@@ -384,7 +405,8 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     const drops = loaded.dropped.map(({ id, stage }) => ({ id, stage }));
     for (const entry of plugins) {
       const row = loaded.rows.get(entry);
-      if (row === undefined || entry.disabled !== true || droppedIds.has(row.id)) continue;
+      if (row === undefined || droppedIds.has(row.id)) continue;
+      if (entry.disabled !== true && !trialClosing.has(rowKey(loaded, row.id))) continue;
       const declared = loaded.entries.find((candidate) => candidate.id === row.id);
       if (declared?.disabled === true) continue;
       const stage = assemblyStage.get(rowKey(loaded, row.id));
@@ -454,6 +476,9 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     const dropped = new Map(loaded.dropped.map((drop) => [toldKey(loaded, drop), drop]));
     for (const [key, drop] of dropped) {
       if (told.has(key)) continue;
+      if (drop.missing !== undefined && options.toldGaps?.claim(drop.id, drop.missing) === false) {
+        continue;
+      }
       const until = drop.stage === 'requires' ? '它或它依賴的列改了' : '它的設定改了';
       logWarn(`[清單] 這一列沒掛上，之後的 thread 也不掛，直到${until}：${describeDrop(drop)}`);
     }
@@ -488,6 +513,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   return {
     async read() {
       const loaded = await options.load(warn);
+      options.onGaps?.(gapsOf(loaded.dropped));
       try {
         auditStartupEntries(loaded, audit);
       } catch (error) {

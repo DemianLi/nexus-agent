@@ -13,6 +13,7 @@ import {
   type PluginFailureFrame,
 } from './front-plugin-failures.js';
 import { FrontForwarder } from './front-forward.js';
+import { RowGaps } from './row-gaps.js';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -102,7 +103,7 @@ describe('PluginFailureOutbox＋FrontPluginFailures', () => {
     });
     subject.up('t1', upstream.socket);
     await expect.poll(() => upstream.state.acks).toBe(2);
-    expect(seen.map((frame) => [frame.kind, frame.row.id, frame.seq])).toEqual([
+    expect(seen.map((frame) => [frame.kind, 'row' in frame && frame.row.id, frame.seq])).toEqual([
       ['failed', 'row-a', 1],
       ['self-disabled', 'row-b', 2],
     ]);
@@ -189,7 +190,7 @@ describe('PluginFailureOutbox＋FrontPluginFailures', () => {
     expect(upstream.warnings).toHaveLength(1);
     const seen: string[] = [];
     const { subject } = front((_threadId, frame) => {
-      seen.push(frame.row.id);
+      if ('row' in frame) seen.push(frame.row.id);
       return Promise.resolve();
     });
     subject.up('t1', upstream.socket);
@@ -229,6 +230,7 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     });
     const noted: unknown[] = [];
     const warnings: string[] = [];
+    const gaps = new RowGaps();
     let rereads = 0;
     wireFrontPluginFailures(
       link,
@@ -245,8 +247,9 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
         flush: () => Promise.resolve(),
       },
       (line) => warnings.push(line),
+      gaps,
     );
-    return { link, noted, warnings, rereads: () => rereads };
+    return { link, gaps, noted, warnings, rereads: () => rereads };
   }
 
   it('不在前台清單上的列丟掉、同一個 id 只講一次；記進去的模組名取前台那份', async () => {
@@ -349,6 +352,108 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     link.up('t1', upstream.socket);
     await expect.poll(() => upstream.state.acks).toBe(1);
     expect(warnings).toHaveLength(1);
+  });
+
+  /** 一條新對話：一個行程，讀一次清單，回報這幾列。 */
+  async function report(
+    link: FrontPluginFailures,
+    thread: string,
+    gaps: Parameters<PluginFailureOutbox['noteGaps']>[0],
+  ): Promise<PluginFailureOutbox> {
+    const upstream = await conversation(thread);
+    upstream.outbox.noteGaps(gaps);
+    link.up(thread, upstream.socket);
+    await expect.poll(() => upstream.state.acks).toBe(1);
+    return upstream.outbox;
+  }
+
+  it('缺服務的列：指名列與每一個服務，連開三條只講一次；好了之後又缺再講；不進變更紀錄', async () => {
+    const { link, noted, warnings } = wired(KNOWN);
+    const lacking = [
+      { id: 'row-a', services: [] },
+      { id: 'row-b', services: ['x.svc', 'y.svc'] },
+    ];
+    for (const thread of ['t1', 't2', 't3']) await report(link, thread, lacking);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toMatch(/row-a[^]*內核不收/u);
+    expect(warnings[1]).toMatch(/row-b[^]*x\.svc、y\.svc/u);
+    await report(link, 't4', []);
+    expect(warnings).toHaveLength(2);
+    await report(link, 't5', [{ id: 'row-b', services: ['y.svc'] }]);
+    expect(warnings).toHaveLength(3);
+    expect(noted).toEqual([]);
+  });
+
+  it('缺服務的列：前台自己重讀講過的不再講，多缺一個服務才講', async () => {
+    const { link, gaps, warnings } = wired(KNOWN);
+    expect(gaps.claim('row-b', ['x.svc'])).toBe(true);
+    await report(link, 't1', [{ id: 'row-b', services: ['x.svc'] }]);
+    expect(warnings).toEqual([]);
+    expect(gaps.claim('row-b', ['x.svc'])).toBe(false);
+    await report(link, 't2', [{ id: 'row-b', services: ['x.svc', 'y.svc'] }]);
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('缺服務的列：同一個行程跟上次一樣就不再送，不一樣才送', async () => {
+    const { link, warnings } = wired(KNOWN);
+    const outbox = await report(link, 't1', []);
+    outbox.noteGaps([]);
+    outbox.noteGaps([{ id: 'row-b', services: ['x.svc'] }]);
+    await expect.poll(() => warnings.length).toBe(1);
+    outbox.noteSelfDisabled({ id: 'row-b', module: '@nexus/plugin-b' });
+    expect(outbox.ack(outbox.boot, 3)).toBe(true);
+  });
+
+  it('缺服務的列：不在前台清單上的不講；控制字元換掉；一個行程講到上限就停', async () => {
+    const { link, warnings } = wired(KNOWN);
+    await report(link, 't1', [
+      { id: 'ghost', services: ['x.svc'] },
+      { id: 'row-b', services: ['假的\n[清單] 另一行'] },
+    ]);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain('不在清單上的列 "ghost"');
+    expect(warnings[1]).not.toContain('\n');
+    const upstream = await conversation('t2', { maxPending: 400 });
+    link.up('t2', upstream.socket);
+    for (let i = 0; i < 100; i += 1) {
+      upstream.outbox.noteGaps([{ id: 'row-b', services: [`s${String(i)}`] }]);
+    }
+    await expect.poll(() => upstream.state.acks, { timeout: 10_000 }).toBe(100);
+    expect(warnings).toHaveLength(2 + 64);
+  });
+
+  it.each([
+    ['rows 不是陣列', { rows: 'row-b' }],
+    ['列不是物件', { rows: [null] }],
+    ['列 id 是空的', { rows: [{ id: '', services: [] }] }],
+    ['services 不是陣列', { rows: [{ id: 'row-b', services: 'x' }] }],
+    ['服務名是空的', { rows: [{ id: 'row-b', services: [''] }] }],
+    ['服務名太長', { rows: [{ id: 'row-b', services: ['x'.repeat(513)] }] }],
+    ['服務太多', { rows: [{ id: 'row-b', services: Array.from({ length: 513 }, () => 'x') }] }],
+    ['列太多', { rows: Array.from({ length: 513 }, () => ({ id: 'row-b', services: ['x'] })) }],
+  ])('缺服務的回報看不懂（%s）：不印、不回條', async (_, bad) => {
+    const { link, warnings } = wired(KNOWN);
+    const upstream = await conversation('t1');
+    const stream = upstream.outbox.stream.bind(upstream.outbox);
+    upstream.outbox.stream = () => {
+      const frame = { boot: upstream.outbox.boot, seq: 9, kind: 'gaps', ...bad };
+      const real = stream().body!.getReader();
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start: (controller) =>
+            controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`)),
+          pull: async (controller) => {
+            const { value } = await real.read();
+            if (value !== undefined) controller.enqueue(value);
+          },
+        }),
+      );
+    };
+    upstream.outbox.noteGaps([{ id: 'row-b', services: ['好的那一筆'] }]);
+    link.up('t1', upstream.socket);
+    await expect.poll(() => upstream.state.acks).toBe(1);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('好的那一筆');
   });
 
   it('對話行程結束（非逐出、非停機）時重讀一次清單補記；同時只有一次在跑', async () => {

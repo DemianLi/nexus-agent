@@ -95,8 +95,10 @@ import {
   findJsExpr,
   isFunctionPluginModule,
   isKernelRow,
+  isModelRow,
   MODEL_ROW_SERVICES,
 } from './plugin-host.js';
+import { KERNEL_DURABLE_HOST_SERVICES } from './kernel-tree.js';
 import type { ModelRowServices } from './plugin-host.js';
 import { isV2Module } from './v2-module.js';
 import type {
@@ -1661,6 +1663,10 @@ export interface StartupDrop {
   readonly message: string;
   /** 不在必掛名單上、但這一列裝不上也不能開對話（擋得住或藏得掉工具呼叫的插件）。 */
   readonly fatal?: true;
+  /** 樹上的列在等服務而掉了時，缺的服務名。 */
+  readonly missing?: readonly string[];
+  /** 組合模式下，送進內核之前就被拒收。前台的 Cordis 樹看不出來。 */
+  readonly refused?: true;
   /**
    * 帶堆疊與 `cause` 鏈的全文（`formatActivationError`），多行。**只有 Cordis 樹的稽核（`auditTreeEntries`）填**，且只進起不來那則
    * 訊息（`startupDiagnostic`）；`message` 維持一行，回到網頁的路徑與警告一律只用 `message`。
@@ -1677,6 +1683,13 @@ export interface StartupDrop {
 export interface IgnoredConfig {
   readonly id: string;
   readonly module: string;
+}
+
+/** 一列啟用著的樹上插件，宣告提供與必要的服務。 */
+export interface RowServices {
+  readonly id: string;
+  readonly provides: readonly { readonly token: string; readonly version: string }[];
+  readonly requires: readonly { readonly token: string; readonly range: string }[];
 }
 
 export interface LoadedPluginConfig {
@@ -1728,6 +1741,11 @@ export interface LoadedPluginConfig {
    * 重試」用（`thread-plugin-list.ts`），不屬於對外報的那份。
    */
   readonly acceptedSeq: number | null;
+  /**
+   * 啟用、設定驗得過的樹上插件各宣告了什麼服務，照清單順序；只看宣告，不看掛不掛得上。模型供應端的服務別的列取不到，不算。
+   * `session-persistence` 那一列算提供 {@link KERNEL_DURABLE_HOST_SERVICES}：宿主只在它掛著時才提供。
+   */
+  readonly services: readonly RowServices[];
 }
 
 /**
@@ -1850,12 +1868,13 @@ async function loadPluginConfigOnce(
   });
   // 這一份清單掛不掛落盤：樹在推給 Include 之前據它掛上或拿掉 `session-durability`。判準同 `settings/startup.ts` 的
   // `startupEntryMounted`（名字對、沒停用），另加設定驗不過的也算沒掛（相容層會把它標成停用）。
-  const durable = loaded.some(
-    ({ entry }, index) =>
-      entry.plugin.name === SESSION_PERSISTENCE_PLUGIN_NAME &&
-      resolutions[index]?.disabled === false &&
-      resolutions[index]?.configError === undefined,
-  );
+  const mounts = loaded.flatMap(({ entry }, index) => {
+    const resolution = resolutions[index];
+    return resolution?.disabled === false && resolution.configError === undefined
+      ? [{ id: resolution.origin.id, plugin: entry.plugin }]
+      : [];
+  });
+  const durable = mounts.some(({ plugin }) => plugin.name === SESSION_PERSISTENCE_PLUGIN_NAME);
   const snapshot: TreeSnapshot | undefined =
     tree === undefined
       ? undefined
@@ -1916,6 +1935,8 @@ async function loadPluginConfigOnce(
         stage: verdict.stage,
         message: verdict.message,
         ...(restricting && { fatal: true as const }),
+        ...(verdict.missing !== undefined && { missing: verdict.missing }),
+        ...(verdict.refused && { refused: verdict.refused }),
         entry: off,
       });
       return off;
@@ -1929,7 +1950,7 @@ async function loadPluginConfigOnce(
     rows.set(bound, {
       id: origin.id,
       module: row.name,
-      ...(verdict.fatal && { fatal: verdict.fatal }),
+      ...(restricting && { fatal: true as const }),
     });
     return bound;
   });
@@ -1945,7 +1966,28 @@ async function loadPluginConfigOnce(
     ids,
     layers: report,
     acceptedSeq,
+    services: mounts.flatMap(servicesOf),
   };
+}
+
+function servicesOf({
+  id,
+  plugin,
+}: {
+  readonly id: string;
+  readonly plugin: PluginEntry['plugin'];
+}): readonly RowServices[] {
+  if (plugin.name === SESSION_PERSISTENCE_PLUGIN_NAME) {
+    const provides = KERNEL_DURABLE_HOST_SERVICES.map(({ name, version }) => ({
+      token: name,
+      version,
+    }));
+    return [{ id, provides, requires: [] }];
+  }
+  const meta = bridgeOf(plugin);
+  if (meta === undefined || isModelRow(meta)) return [];
+  const requires = meta.manifest.consumes.filter(({ optional }) => optional !== true);
+  return [{ id, provides: meta.manifest.provides, requires }];
 }
 
 /**

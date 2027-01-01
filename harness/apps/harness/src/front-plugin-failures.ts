@@ -1,6 +1,6 @@
 /**
- * per-thread 的「掛不上的列」、「插件自己停用」與「選配依賴繞成一圈、沒接上」回前台：對話行程不寫變更紀錄，
- * 發現了就推給前台，前兩種由前台自己的 `plugin-failure-recorder` 記，第三種印進伺服器日誌。
+ * per-thread 的「掛不上的列」、「插件自己停用」、「選配依賴繞成一圈、沒接上」與「內核那邊缺服務」回前台：對話行程不寫變更紀錄，
+ * 發現了就推給前台，前兩種由前台自己的 `plugin-failure-recorder` 記，後兩種印進伺服器日誌。
  *
  * - **對話行程這一側**（{@link PluginFailureOutbox}）：頂替 {@link FailureRecorder}。每一筆帶這個行程的 `boot` 與遞增的 `seq`，
  *   留著，直到前台回條（`POST`）才放掉；前台每次接上（`up` 之後，或斷線重連）把留著的整份重送。
@@ -27,6 +27,8 @@ import { describeKernelCut } from './plugin-host.js';
 import type { KernelCutEvent } from './plugin-host.js';
 import type { FailureDiscovery } from './plugin-journal.js';
 import type { DeathCause } from './supervisor-protocol.js';
+import { describeGap } from './row-gaps.js';
+import type { RowGap, RowGaps } from './row-gaps.js';
 import type { ThreadPluginReader } from './thread-plugin-list.js';
 import { internalThreadPath } from './wire-handler.js';
 
@@ -47,6 +49,7 @@ const MAX_SELF_DISABLED_KEYS = 1024;
 const MAX_CYCLE_ROWS = 512;
 /** 前台一輩子最多講這麼多條不同的圈：內容是對話行程給的，不讓它灌爆日誌。 */
 const MAX_TOLD_CUTS = 256;
+const MAX_GAPS = 512;
 
 const STAGES = ['module', 'config', 'apply', 'requires'] as const;
 const DISCOVERIES = ['startup', 'reread', 'thread-assembly'] as const;
@@ -72,10 +75,28 @@ export type PluginFailureFrame =
       readonly row: Pick<KernelCutEvent, 'id' | 'module'>;
       readonly service: string;
       readonly cycle: readonly string[];
+    }
+  | {
+      readonly boot: string;
+      readonly seq: number;
+      readonly kind: 'gaps';
+      /** 這個行程讀一次清單的整份；空的是每一列都掛上了。 */
+      readonly rows: readonly RowGap[];
     };
 
 function isNonEmptyString(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max;
+}
+
+function isGap(value: unknown): value is RowGap {
+  if (typeof value !== 'object' || value === null) return false;
+  const { id, services } = value as Record<string, unknown>;
+  return (
+    isNonEmptyString(id, 512) &&
+    Array.isArray(services) &&
+    services.length <= MAX_GAPS &&
+    services.every((service) => isNonEmptyString(service, 512))
+  );
 }
 
 function isFrame(value: unknown): value is PluginFailureFrame {
@@ -83,6 +104,9 @@ function isFrame(value: unknown): value is PluginFailureFrame {
   const frame = value as Record<string, unknown>;
   if (!isNonEmptyString(frame.boot, 64)) return false;
   if (!Number.isSafeInteger(frame.seq) || (frame.seq as number) < 1) return false;
+  if (frame.kind === 'gaps') {
+    return Array.isArray(frame.rows) && frame.rows.length <= MAX_GAPS && frame.rows.every(isGap);
+  }
   const row = frame.row;
   if (typeof row !== 'object' || row === null) return false;
   const fields = row as Record<string, unknown>;
@@ -136,6 +160,7 @@ export class PluginFailureOutbox implements FailureRecorder {
   #seq = 0;
   #subscriber: ReadableStreamDefaultController<Uint8Array> | undefined;
   #overflowNoted = false;
+  #sentGaps: string | undefined;
 
   constructor(options: PluginFailureOutboxOptions) {
     this.#waitMs = options.waitMs ?? PLUGIN_FAILURE_ACK_WAIT_MS;
@@ -180,6 +205,15 @@ export class PluginFailureOutbox implements FailureRecorder {
       service,
       cycle,
     }));
+  }
+
+  /** 這個行程讀一次清單，哪幾列在內核那邊缺服務或不收。跟上一次一樣就不送；第一次一定送，前台才知道好了。 */
+  noteGaps(rows: readonly RowGap[]): void {
+    const sent = rows.slice(0, MAX_GAPS);
+    const key = JSON.stringify(sent);
+    if (key === this.#sentGaps) return;
+    this.#sentGaps = key;
+    this.#enqueue((seq) => ({ boot: this.boot, seq, kind: 'gaps', rows: sent }));
   }
 
   /** 前台接著時，等現在留著的都有回條（上限 `waitMs`）；沒接著不等。不 reject。 */
@@ -426,6 +460,7 @@ export class FrontPluginFailures {
  *   不取葉子送的。其餘欄位（階段、原因原文、新掉與否）照收，記不記由紀錄判（`failureTriggerOf`），被攻破的葉子最多讓紀錄多幾筆
  *   只記不折的列，改不了清單。
  * - **選配依賴沒接上的只印進日誌**，同一條（服務、圈上的列；沒接上的是圈的第一列）只講一次，不管哪一條對話報的。
+ * - **缺服務的列只印進日誌**，哪些講過跟前台自己重讀清單共用一份（`row-gaps.ts`）。
  * - **`self-disabled` 同一個行程同一列只收一筆**：這一種沒有鎖裡的去重，擋住葉子灌紀錄。
  * - **對話行程結束時前台重讀一次清單補記**：留著的只活在那個行程的記憶體，行程在送出之前就死掉的那一筆送不到，
  *   必掛的列掉了的那一筆就是這樣漏的。`evicted`、`shutdown` 是正常收掉，不重讀。
@@ -435,6 +470,7 @@ export function wireFrontPluginFailures(
   threadPluginList: Pick<ThreadPluginReader, 'knownRows' | 'read'>,
   recorder: FailureRecorder,
   warn: (line: string) => void,
+  gaps: RowGaps,
 ): void {
   const unknown = new Map<string, number>();
   const selfDisabled = new Set<string>();
@@ -451,18 +487,28 @@ export function wireFrontPluginFailures(
     cache = { at: Date.now(), rows };
     return rows.get(id);
   }
+  /** 列 id 在前台的清單上的話，它的模組名；不在的講一次。 */
+  async function listedModule(threadId: string, id: string): Promise<string | undefined> {
+    const module = await moduleOf(id);
+    if (module !== undefined) return module;
+    if (!unknown.has(id)) {
+      if (unknown.size >= MAX_UNKNOWN_ROWS) unknown.clear();
+      warn(`[變更紀錄] thread "${threadId}" 的對話行程回報了不在清單上的列 "${id}"，不記`);
+    }
+    unknown.set(id, Date.now());
+    return undefined;
+  }
   link.handleWith(async (threadId, frame) => {
-    const module = await moduleOf(frame.row.id);
-    if (module === undefined) {
-      if (!unknown.has(frame.row.id)) {
-        if (unknown.size >= MAX_UNKNOWN_ROWS) unknown.clear();
-        warn(
-          `[變更紀錄] thread "${threadId}" 的對話行程回報了不在清單上的列 "${frame.row.id}"，不記`,
-        );
+    if (frame.kind === 'gaps') {
+      const listed: RowGap[] = [];
+      for (const gap of frame.rows) {
+        if ((await listedModule(threadId, gap.id)) !== undefined) listed.push(gap);
       }
-      unknown.set(frame.row.id, Date.now());
+      for (const gap of gaps.report(frame.boot, listed)) warn(`[清單] ${describeGap(gap)}`);
       return;
     }
+    const module = await listedModule(threadId, frame.row.id);
+    if (module === undefined) return;
     if (frame.kind === 'cut') {
       const cut = { id: frame.row.id, service: frame.service, cycle: frame.cycle };
       const key = JSON.stringify([cut.service, cut.cycle]);
