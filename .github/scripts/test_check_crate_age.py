@@ -222,7 +222,7 @@ class Exceptions(Repo):
         for reason in ('', ' \n'):
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, '要寫理由'):
                 read_exceptions(self.entry('hot@1.0.0', reason))
-        for text in ('{"exceptions": [{"crate": "hot@1.0.0"}]}', self.entry('hot@1.0.0', None), self.entry(1), '{"exceptions": ["hot@1.0.0"]}'):
+        for text in ('{"exceptions": [{"crate": "hot@1.0.0"}]}', self.entry('hot@1.0.0', None), self.entry(1), '{"exceptions": ["hot@1.0.0"]}', '{"exceptions": [["crate", "reason"]]}'):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'crate 與 reason'):
                 read_exceptions(text)
 
