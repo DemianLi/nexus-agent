@@ -336,6 +336,7 @@ export function createPresentDelivery(maxFiles: number, lookups: PresentLookups)
   >();
   const presentTool = zodTool({
     name: PRESENT_TOOL_NAME,
+    replay: 'repeatable',
     description: PRESENT_TOOL_DESCRIPTION,
     schema: presentToolSchema,
     run: async ({ files: requested }, exec): Promise<NexusToolResult> => {

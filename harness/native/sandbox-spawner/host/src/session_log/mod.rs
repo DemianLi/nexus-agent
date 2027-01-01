@@ -5,6 +5,8 @@
 //!
 //! 和 TS 的差別：續接的撕裂尾巴在 [`Writer::open`] 就截（TS 等到第一次寫），所以只在確定要寫時才開。
 
+#![forbid(unsafe_code)]
+
 mod closers;
 mod scan;
 mod spec;

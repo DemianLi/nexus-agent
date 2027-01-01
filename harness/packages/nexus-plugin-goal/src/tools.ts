@@ -611,6 +611,7 @@ export function createGoalTools(
   const { blockedAfterConsecutiveRounds } = resolveGoalToolPolicy(policy);
   const get: NexusTool = {
     name: GOAL_GET_TOOL_NAME,
+    replay: 'repeatable',
     description: GET_DESCRIPTION,
     parameters: z.toJSONSchema(getSchema, { io: 'input' }) as JsonSchema,
     execute: async (_args, exec) => {
@@ -622,6 +623,7 @@ export function createGoalTools(
 
   const create = zodTool({
     name: GOAL_CREATE_TOOL_NAME,
+    replay: 'repeatable',
     description: CREATE_DESCRIPTION,
     schema: createSchema,
     run: async (args, exec) => {
@@ -646,6 +648,7 @@ export function createGoalTools(
 
   const update = zodTool({
     name: GOAL_UPDATE_TOOL_NAME,
+    replay: 'repeatable',
     description: updateDescription(blockedAfterConsecutiveRounds),
     schema: updateSchema,
     run: async (args: UpdateArgs, exec) => {

@@ -128,7 +128,7 @@ mod cut {
     /// 會讓每一種形式都不一樣的憑證：引號、反斜線、`/`、空白、非 ASCII；結尾又是自己的開頭。
     const TRICKY: &str = "FAKE\"a\\b/c d\u{e9}-1-FAKE";
     /// server 回顯 [`TRICKY`] 的樣子。每一種手寫，不從遮蔽器取。
-    const SHOWN: [(&str, &str); 12] = [
+    const SHOWN: [(&str, &str); 19] = [
         ("原值", "FAKE\"a\\b/c d\u{e9}-1-FAKE"),
         ("連同 prefix", "Key-FAKE\"a\\b/c d\u{e9}-1-FAKE"),
         ("UTF-8 當成 Latin-1", "FAKE\"a\\b/c d\u{c3}\u{a9}-1-FAKE"),
@@ -139,6 +139,28 @@ mod cut {
         ("JSON，跳脫斜線", "FAKE\\\"a\\\\b\\/c d\u{e9}-1-FAKE"),
         ("JSON，只用 ASCII，小寫", r#"FAKE\"a\\b/c d\u00e9-1-FAKE"#),
         ("JSON，只用 ASCII，大寫", r#"FAKE\"a\\b/c d\u00E9-1-FAKE"#),
+        ("JSON 兩層", r#"FAKE\\\"a\\\\b/c dé-1-FAKE"#),
+        (
+            "JSON 兩層，只用 ASCII，跳脫斜線",
+            r#"FAKE\\\"a\\\\b\\\/c d\\u00e9-1-FAKE"#,
+        ),
+        ("UTF-8 當成 Latin-1，再 JSON", r#"FAKE\"a\\b/c dÃ©-1-FAKE"#),
+        (
+            "UTF-8 當成 Latin-1，再百分號",
+            "FAKE%22a%5Cb%2Fc%20d%C3%83%C2%A9-1-FAKE",
+        ),
+        (
+            "JSON 再百分號，大寫",
+            "FAKE%5C%22a%5C%5Cb%2Fc%20d%C3%A9-1-FAKE",
+        ),
+        (
+            "JSON 再百分號，小寫",
+            "FAKE%5c%22a%5c%5cb%2fc%20d%c3%a9-1-FAKE",
+        ),
+        (
+            "JSON 兩層只用 ASCII，再 form",
+            "FAKE%5C%5C%5C%22a%5C%5C%5C%5Cb%2Fc+d%5C%5Cu00e9-1-FAKE",
+        ),
         ("網址 query 的短值", "q7x"),
         // 切在四個位元組的字元中間時，rmcp 退到字元開頭，留下的最少。
         (
@@ -469,6 +491,59 @@ mod http {
             let mut station = Station::start();
             open(&mut station, server(port, "fake", json!({})));
             assert_redacted(&call(&mut station, 2, "t"));
+        }
+    }
+
+    /// server 把收到的憑證編過才放進錯誤：JSON 包幾層、當成 Latin-1 讀、JSON 之後再百分號或 form 編碼。
+    /// 每一種的樣子手寫，不從遮蔽器取；server 先核對收到的就是那個值，證明它真的走到線上。
+    #[test]
+    fn 編過的憑證_回呼叫端的文字與日誌都遮() {
+        const KEY: &str = r#"FAKE"a\b/c dé-exit"#;
+        const SHOWN: [&str; 9] = [
+            r#"FAKE\"a\\b/c dé-exit"#,
+            r#"FAKE\\\"a\\\\b/c dé-exit"#,
+            r#"FAKE\\\\\\\"a\\\\\\\\b\\\\\\\/c d\\\\u00e9-exit"#,
+            r#"FAKE"a\b/c dÃ©-exit"#,
+            r#"FAKE\"a\\b/c d\u00c3\u00a9-exit"#,
+            "FAKE%22a%5Cb%2Fc%20d%C3%83%C2%A9-exit",
+            "FAKE%5C%22a%5C%5Cb%2Fc%20d%C3%A9-exit",
+            "FAKE%5c%22a%5c%5cb%2fc%20d%c3%a9-exit",
+            "FAKE%5C%5C%5C%22a%5C%5C%5C%5Cb%2Fc+d%5C%5Cu00E9-exit",
+        ];
+        let echoing = |method: &'static str, shown: &'static str| {
+            let base = handler(FakeMcp::with_tools(true, &["t"]), Arc::default());
+            let port = PlainServer::start(Arc::new(move |request: &Request| {
+                let message: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+                if message["method"] != method {
+                    return base(request);
+                }
+                assert_eq!(request.header("x-key"), Some(KEY));
+                let body = json!({ "jsonrpc": "2.0", "id": message["id"], "error": {
+                    "code": -32603, "message": format!(r"找不到 C:\srv <{shown}> 完"),
+                } });
+                Response::new(200, "application/json", body.to_string())
+            }))
+            .port;
+            let connection = json!({
+                "transport": "http",
+                "url": format!("http://127.0.0.1:{port}/mcp"),
+                "headers": { "X-Key": KEY },
+                "credentialHeaders": { "X-Key": "" },
+            });
+            server(port, "fake", json!({ "connection": connection }))
+        };
+        for shown in SHOWN {
+            let (warning, line) =
+                open_failing(&mut Station::start(), 1, echoing("tools/list", shown));
+            let mut station = Station::start();
+            open(&mut station, echoing("tools/call", shown));
+            for text in [warning, line, call(&mut station, 2, "t")] {
+                assert!(
+                    text.contains(r"找不到 C:\srv <[redacted]> 完"),
+                    "{shown}：{text}"
+                );
+                assert!(!text.contains("FAKE") && !text.contains("-exit"), "{text}");
+            }
         }
     }
 

@@ -54,6 +54,7 @@ const diagramArgsSchema = z.object({
 export function createDiagramTool(): NexusTool {
   return {
     name: DIAGRAM_TOOL_NAME,
+    replay: 'repeatable',
     description: DIAGRAM_TOOL_DESCRIPTION,
     rawParameters: true,
     parameters: {

@@ -148,6 +148,20 @@ jobs:
         if: github.base_ref != 'main' && (steps.guardrails.outputs.changed == 'true' || steps.plan.outputs.mode == 'full')
         uses: ./.github/actions/standard-check
 
+      # 會下載 cargo-deny、連 crates.io，所以只在 PR 動到 Rust 相依檔或這支檢查自己，以及完整一輪時跑；單看 mode 是 full 不跑。
+      # 已知漏洞不在這裡查（audit.yml、release.yml）。規則見腳本檔頭。
+      - name: 有沒有改到 Rust 相依
+        id: rust-deps
+        run: |
+          if grep -Eq '(^|/)(Cargo\.(lock|toml)|\.?deny(\.exceptions)?\.toml)"?$|^\.github/scripts/(test_)?(check_cargo_deny|cargo_deny_samples)\.py$' changed.txt; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Rust 相依的授權、來源與禁用清單
+        if: inputs.full || steps.rust-deps.outputs.changed == 'true'
+        run: python3 .github/scripts/check_cargo_deny.py policy
+
       # 全跑時 test-harness 四片要讀的耗時（#2093）：develop-cache.yml 替排隊合併合進來的 develop commit 每片各存一份，這裡只查鍵、不下載。PR 先找分歧點那一份，
       # 沒有（或不是 PR）就退回最近的一份；都沒有時（GitHub 會清掉 7 天沒人取的快取）四片退回 vitest 的雜湊切法。
       # 四片拿這裡查到的同一組鍵去取，讀到的是同一份資料，切法才一致。

@@ -1187,6 +1187,38 @@ class AuditWiring(unittest.TestCase):
         self.assertEqual(len(scans), 1)
         self.assertNotIn('if', scans[0])
 
+    CARGO = 'python3 .github/scripts/check_cargo_deny.py'
+
+    def test_release_scans_rust_before_pack_even_when_npm_is_red(self) -> None:
+        steps = load(CI.with_name('release.yml'))['jobs']['release']['steps']
+        names = [s.get('name') for s in steps]
+        scan = steps[names.index('Rust 漏洞掃描')]
+        self.assertEqual(scan, {'name': 'Rust 漏洞掃描', 'if': '${{ !cancelled() }}', 'run': f'{self.CARGO} advisories'})
+        self.assertLess(names.index('漏洞掃描'), names.index('Rust 漏洞掃描'))
+        self.assertLess(names.index('Rust 漏洞掃描'), names.index('打包'))
+        # 帶條件的步驟在 Rust 那一步紅了之後可能照跑，打包與發版不能有。
+        for step in steps[names.index('Rust 漏洞掃描') + 1:]:
+            self.assertNotIn('if', step)
+
+    def test_daily_rust_scan_does_not_wait_for_npm(self) -> None:
+        jobs = load(CI.with_name('audit.yml'))['jobs']
+        self.assertEqual(set(jobs), {'audit', 'cargo-audit'})
+        for job in jobs.values():
+            self.assertEqual(set(job), {'name', 'runs-on', 'timeout-minutes', 'steps'})
+        self.assertEqual(jobs['cargo-audit']['steps'][-1], {'name': 'Rust 漏洞掃描', 'run': f'{self.CARGO} advisories'})
+
+    def test_a_red_scan_is_never_let_through(self) -> None:
+        for name in ('audit.yml', 'release.yml'):
+            for job_name, job in load(CI.with_name(name))['jobs'].items():
+                for part in (job, *job['steps']):
+                    with self.subTest(workflow=name, job=job_name, step=part.get('name')):
+                        self.assertNotIn('continue-on-error', part)
+
+    def test_pull_requests_never_scan_rust_vulnerabilities(self) -> None:
+        text = CI.read_text(encoding='utf-8')
+        self.assertIn(f'{self.CARGO} policy', text)
+        self.assertNotIn('check_cargo_deny.py advisories', text)
+
 
 if __name__ == '__main__':
     unittest.main()

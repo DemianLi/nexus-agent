@@ -3,7 +3,7 @@
 //! - 尾段：最後 [`MAX_LINES`] 行、最多 [`MAX_BYTES`] 位元組，取先到的。記憶體只有尾段加上「還不能確定要不要遮」的那一小段（最長的待遮值減一個位元組）。
 //! - 遮：子行程的每個環境變數值與每個參數，長度至少 [`MIN_VALUE_CODE_POINTS`] 個 code point 的，換成 [`MASK`]。只保證這兩處：server 自己從設定檔或別處讀進來的秘密遮不到。
 //! - 先遮後截：位元組進來時，尾端留住最長待遮值減一個位元組不放，前面已經確定的部分遮完才進尾段。所以一個值被切在兩次讀取之間、或被尾段的上限切開，都不會留下半截原文。
-//!   還沒讀到 EOF 就要取尾段時，留住的那一段整段遮完，尾端若是某個值的開頭幾個位元組也換成 [`MASK`]。
+//!   取尾段與讀到 EOF 時，留住的那一段整段遮完，尾端若是某個值的開頭幾個位元組也換成 [`MASK`]：server 可能寫到一半就結束。
 
 use std::io;
 use std::process::ChildStderr;
@@ -15,7 +15,7 @@ use tokio::net::unix::pipe::Receiver;
 use tokio::sync::watch;
 
 use super::config::Stdio;
-use super::redact::{merged, partial_suffix, MIN_VALUE_CODE_POINTS};
+use super::redact::{merged, MIN_VALUE_CODE_POINTS};
 
 /// 尾段最多幾行。
 pub const MAX_LINES: usize = 20;
@@ -69,6 +69,7 @@ impl StderrTail {
                 patterns,
                 longest,
                 pending: Vec::new(),
+                covered: 0,
                 kept: Vec::new(),
             })),
             idle: watch::channel(true).0,
@@ -142,6 +143,8 @@ struct State {
     longest: usize,
     /// 還沒遮的原文：尾端可能是某個值的開頭，要等後面的位元組進來才知道。
     pending: Vec<u8>,
+    /// `pending` 開頭幾個位元組屬於已經換成 [`MASK`] 的那一段：不再輸出，留著是因為它們可能又是下一個值的開頭。
+    covered: usize,
     /// 遮過的尾段，最多 [`MAX_BYTES`]。
     kept: Vec<u8>,
 }
@@ -160,21 +163,64 @@ impl State {
             }
             safe -= 1;
         }
-        // 從 `safe` 之前開始的命中，最長也在 `pending` 裡結束：延到它結束，整個一起遮。
-        for (start, end) in spans(&self.pending, &self.patterns) {
-            if start < safe && end > safe {
-                safe = end;
-            }
+        if safe == 0 {
+            return;
         }
-        let ready: Vec<u8> = self.pending.drain(..safe).collect();
-        let masked = mask(&ready, &spans(&ready, &self.patterns));
+        // 從 `safe` 之前開始的命中，最長也在 `pending` 裡結束，所以這時已經認得出來。
+        let (masked, end) = self.mask(safe, &self.spans(None));
+        self.pending.drain(..safe);
+        self.covered = end.saturating_sub(safe);
         self.keep(&masked);
     }
 
     fn flush(&mut self) {
-        let rest = std::mem::take(&mut self.pending);
-        let masked = mask(&rest, &spans(&rest, &self.patterns));
+        let masked = self.mask_all();
+        self.pending.clear();
+        self.covered = 0;
         self.keep(&masked);
+    }
+
+    /// `pending` 裡要遮的區間：每個值的所有命中（同一個值自己重疊的也算）、已經換掉的開頭，與 `cut`。
+    fn spans(&self, cut: Option<(usize, usize)>) -> Vec<(usize, usize)> {
+        let text = self.pending.as_slice();
+        let mut found: Vec<(usize, usize)> = cut.into_iter().collect();
+        if self.covered > 0 {
+            found.push((0, self.covered));
+        }
+        for pattern in &self.patterns {
+            if pattern.is_empty() || pattern.len() > text.len() {
+                continue;
+            }
+            for start in 0..=text.len() - pattern.len() {
+                if text[start..].starts_with(pattern) {
+                    found.push((start, start + pattern.len()));
+                }
+            }
+        }
+        merged(found)
+    }
+
+    /// `pending` 的前 `upto` 個位元組遮過的樣子，與最後那段遮掉的在哪裡結束（可能超過 `upto`）。
+    fn mask(&self, upto: usize, spans: &[(usize, usize)]) -> (Vec<u8>, usize) {
+        let mut out = Vec::with_capacity(upto);
+        let mut at = 0;
+        for &(start, end) in spans.iter().take_while(|(start, _)| *start < upto) {
+            out.extend_from_slice(&self.pending[at..start]);
+            if start > 0 || self.covered == 0 {
+                out.extend_from_slice(MASK.as_bytes());
+            }
+            at = end;
+        }
+        out.extend_from_slice(&self.pending[at.min(upto)..upto]);
+        (out, at)
+    }
+
+    /// 整個 `pending` 遮過的樣子，後面不會再接：尾端若是某個值的開頭也遮。
+    fn mask_all(&self) -> Vec<u8> {
+        let len = self.pending.len();
+        let partial = partial_suffix(&self.pending, &self.patterns);
+        let cut = (partial > 0).then_some((len - partial, len));
+        self.mask(len, &self.spans(cut)).0
     }
 
     fn keep(&mut self, masked: &[u8]) {
@@ -186,14 +232,8 @@ impl State {
     }
 
     fn text(&self) -> String {
-        let mut spans = spans(&self.pending, &self.patterns);
-        let partial = partial_suffix(&self.pending, self.patterns.iter().map(Vec::as_slice));
-        if partial > 0 {
-            spans.push((self.pending.len() - partial, self.pending.len()));
-            spans = merged(spans);
-        }
         let mut all = self.kept.clone();
-        all.extend_from_slice(&mask(&self.pending, &spans));
+        all.extend_from_slice(&self.mask_all());
         tail_of(&all)
     }
 }
@@ -214,32 +254,17 @@ fn is_continuation(byte: u8) -> bool {
     byte & 0xC0 == 0x80
 }
 
-/// 每個值在 `text` 裡的所有命中（同一個值自己重疊的也算），合併重疊與相鄰的，依起點排好。
-fn spans(text: &[u8], patterns: &[Vec<u8>]) -> Vec<(usize, usize)> {
-    let mut found = Vec::new();
-    for pattern in patterns {
-        if pattern.is_empty() || pattern.len() > text.len() {
-            continue;
-        }
-        for start in 0..=text.len() - pattern.len() {
-            if text[start..].starts_with(pattern) {
-                found.push((start, start + pattern.len()));
-            }
-        }
-    }
-    merged(found)
-}
-
-fn mask(text: &[u8], spans: &[(usize, usize)]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len());
-    let mut at = 0;
-    for &(start, end) in spans {
-        out.extend_from_slice(&text[at..start]);
-        out.extend_from_slice(MASK.as_bytes());
-        at = end;
-    }
-    out.extend_from_slice(&text[at..]);
-    out
+/// `text` 的結尾若是某個值的開頭幾個位元組（不是整個值），回最長的那個長度。
+fn partial_suffix(text: &[u8], patterns: &[Vec<u8>]) -> usize {
+    patterns
+        .iter()
+        .filter_map(|pattern| {
+            (1..pattern.len().min(text.len() + 1))
+                .rev()
+                .find(|&k| text.ends_with(&pattern[..k]))
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -267,15 +292,28 @@ mod tests {
     }
 
     #[test]
-    fn 沒讀到_eof_時尾端的半個值也遮掉() {
-        let tail = fed(&[SECRET], &[format!("x {}", &SECRET[..10]).as_bytes()]);
-        assert_eq!(tail.text(), "x ***");
-        tail.finish();
-        assert_eq!(
-            tail.text(),
-            format!("x {}", &SECRET[..10]),
-            "EOF 之後半截就只是半截，不是值"
-        );
+    fn 尾端的半個值遮掉_讀到_eof_前後都一樣() {
+        for seen in 1..=SECRET.len() {
+            let tail = fed(&[SECRET], &[format!("x {}", &SECRET[..seen]).as_bytes()]);
+            assert_eq!(tail.text(), "x ***", "{seen} 個位元組，還沒 EOF");
+            tail.finish();
+            assert_eq!(tail.text(), "x ***", "{seen} 個位元組，EOF 之後");
+        }
+    }
+
+    /// 值的結尾又是自己的開頭，接在完整的值後面的半個就疊在它上面：切在哪裡、分幾次讀到都一樣。
+    #[test]
+    fn 尾端的半個值疊在完整的值上也整段遮掉() {
+        let value = "FAKE-tail-FAKE";
+        let twice = b"x FAKE-tail-FAKE-tail-FAKE";
+        for end in 2 + value.len()..=twice.len() {
+            for cut in 0..end {
+                let tail = fed(&[value], &[&twice[..cut], &twice[cut..end]]);
+                assert_eq!(tail.text(), "x ***", "{end} 個位元組，分在 {cut}，還沒 EOF");
+                tail.finish();
+                assert_eq!(tail.text(), "x ***", "{end} 個位元組，分在 {cut}，EOF 之後");
+            }
+        }
     }
 
     /// 共用樣本 `credentials-vectors.json` 的 `stderrTail[]`；TS 的 `stderr-tail.test.ts` 跑同一份。
@@ -320,6 +358,19 @@ mod tests {
             let tail = fed(&[value], &[&bytes[..cut], &bytes[cut..]]);
             tail.finish();
             assert_eq!(tail.text(), "pw=***!", "切在 {cut}");
+        }
+    }
+
+    #[test]
+    fn 遮過的值後面一次只來一個位元組_還是同一段() {
+        let value = "密碼密碼密碼密碼";
+        for more in 0..="密碼密碼".len() {
+            let tail = fed(&[value], &[format!("pw={value}").as_bytes()]);
+            for byte in &"密碼密碼".as_bytes()[..more] {
+                tail.push(&[*byte]);
+                tail.push(&[]);
+            }
+            assert_eq!(tail.text(), "pw=***", "多 {more} 個位元組");
         }
     }
 

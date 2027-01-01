@@ -428,6 +428,11 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **委派快照收回（`@nexus/permission-presets` 1.2.0，#1739）**：`PermissionPresetsService` 多一個純函式 `narrowDelegated(sandbox)`（只增不減，`^1.0.0`／`^1.1.0` 的舊消費者不受影響；宿主範圍抬到 `^1.2.0`）。背景子代理被叫醒時，宿主在 `SandboxModeController.delegateFromLog` 讀回自己日誌上的委派沙箱之後問它：比表裡每一組都寬就回要收到的那一格（條件與目標同 `narrowingOf`：`defaultPreset`，沒設是表裡檔案政策最寬的一組），否則 `undefined`。只收沙箱、核准不動；只看「表＋這一格快照」，不讀 root 當下的狀態、不碰日誌（子代理日誌仍記委派當時那一格）；同步子代理走 `delegate`，不過這一道。宿主在 `presets.start` 之後把它包成 `setDelegationCeiling` 交給控制器。偏離登記見偏離表與插件檔頭第 10 條。
   - **紅燈**：`harness/packages/nexus-plugin-permission-presets/src/index.test.ts`（一致性、套一次服務兩條 thread、參與者含 R2、`/permission`）、`harness/apps/harness/src/cordis-registry-session.test.ts`（登記簿）；宿主端——`permission-presets-on-tree.test.ts`（三顆事件順序、冷復活、目錄來自服務、工作區根沒交到樹上）、`permission-presets.test.ts`（`--sandbox`、續接、必掛名單、wire）、`serve-plugin-failed-record.test.ts`（矛盾時紀錄指名 `permission-presets`）、`permission-presets-audit.test.ts`（`apply` 拋 → 稽核接住，CLI 啟動、serve 起動、serve 中途換設定後組 thread 三處；換表後開著的 thread 照舊表、新 thread 用新表）。既有測試：D1 `sandbox-mode.test.ts:68`、E2 `serve-idle-eviction.test.ts:99`。
 
+### 工具的重做標示
+
+`NexusTool` 選填 `replay`（契約 `2.15.0`），說呼叫結果不明時能不能重做：`repeatable` 可以重做、`check-first` 先看現況、`never` 不能重做。省略當 `never`；`mcp__*`、`page__*` 一律 `never`。查的是某一層（root 或某個子代理）實際掛著的工具，那一層沒掛的也是 `never`。不走 `NexusTool` 的內建工具寫在 `harness/apps/harness/src/tool-replay.ts`。出貨的工具漏標，工具目錄的測試紅（目錄列不出的 MCP 資源工具由 `nexus-plugin-mcp` 的 `resources.test.ts` 守）。
+**今天宿主不照它擋任何呼叫**，不要當成防重做的保護。標錯要到擋的那一步上線才有後果：有副作用的工具標成 `repeatable` 會被自己重做。
+
 ## 契約版本走 semver
 
 提供者繼承 `ContractService`（`@nexus/sdk/contract`；建構時給 token，服務名與契約版本都取自 token）；消費者在 `inject` 宣告範圍。範圍不含提供者的
