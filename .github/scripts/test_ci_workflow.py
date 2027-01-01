@@ -427,16 +427,18 @@ def name_pattern(path: str) -> str:
 
 
 CI_PATH_RE = re.compile(r'\.github(?![\w-])[^\s"\'`)]*')
-# `check_*.py`、`f'check_{name}.py'`、`'check_' + name`：說不出是哪一支。
-CHECK_GLOB_RE = re.compile(r'(?<![\w-])check_(?!\w)\S*')
+# `check_*.py`、`f'check_{name}.py'`、`'check_' + name`，前面有 `test_` 的也算：說不出是哪一支。
+CHECK_GLOB_RE = re.compile(r'(?<![\w-])(?:test_)?check_(?!\w)\S*')
 
 
 def sandbox_inputs(read: Callable[[str], str]) -> tuple[set[str], set[str]]:
     """沙箱與打包那兩個 job 用得到的檔，以及說不出是哪個檔的寫法（`.github` 的萬用字元、整個目錄、變數，與 `check_*`）。
 
     從 ci.yml 的兩個 job 出發，沿著本地 action、`.github/scripts`、`pnpm run` 的腳本與 crate 的 bundle.sh 一路找。
-    只看名字有沒有出現在程式碼裡，註解與說明不算。看不到的：不帶 `.github` 也不帶 `check_` 的寫法（例如 `glob('*.py')`、只寫 `fixtures` 目錄），
-    以及這兩個 job 跑的 vitest 與 Rust 測試自己讀的檔。
+    只看名字有沒有出現在程式碼裡，註解與說明不算。看不到的：
+    - 名字不完整、又不帶 `.github` 或 `check_` 的寫法，例如 `glob('*.py')`、只寫 `fixtures` 目錄；
+    - 這兩個 job 跑的 vitest 與 Rust 測試自己讀的檔；
+    - `.github/`、`harness/scripts/` 與 bundle.sh 以外的檔呼叫的腳本，例如 `tsdown.config.ts`、web 的建置設定、各套件自己的 `package.json`。
     """
     files = [p for p in tracked(ROOT) if p.startswith(('.github/', 'harness/scripts/')) or p == f'{SPAWNER_CRATE}/bundle.sh']
     # 先用純字串比對篩掉絕大多數，再用規則式看前後有沒有別的字。
@@ -444,8 +446,9 @@ def sandbox_inputs(read: Callable[[str], str]) -> tuple[set[str], set[str]]:
     ci_paths = {p for p in files if p.startswith('.github/')}
     actions = {p.removesuffix('/action.yml') for p in ci_paths if p.startswith('.github/actions/')}
     commands = json.loads(read('package.json'))['scripts']
-    jobs = yaml.safe_load(read('.github/workflows/ci.yml'))['jobs']
-    queue = [yaml_code(jobs['sandbox-spawner']), yaml_code(jobs['packed-install'])]
+    ci = yaml.safe_load(read('.github/workflows/ci.yml'))
+    jobs = ci['jobs']
+    queue = [yaml_code(ci.get('env')), yaml_code(jobs['sandbox-spawner']), yaml_code(jobs['packed-install'])]
     found: set[str] = set()
     unresolved: set[str] = set()
     ran: set[str] = set()
@@ -453,8 +456,8 @@ def sandbox_inputs(read: Callable[[str], str]) -> tuple[set[str], set[str]]:
         code = queue.pop()
         unresolved |= {m for m in CI_PATH_RE.findall(code) if m not in ci_paths and m not in actions}
         unresolved |= set(CHECK_GLOB_RE.findall(code))
-        for command in re.findall(r'\bpnpm run ([\w:-]+)', code):
-            if command not in ran:
+        for command in re.findall(r'\bpnpm (?:-\S+ )*(?:run )?(?:-\S+ )*([\w:-]+)', code):
+            if command in commands and command not in ran:
                 ran.add(command)
                 queue.append(commands[command])
         for path, word, pattern in targets:
@@ -535,6 +538,18 @@ class SandboxInputs(unittest.TestCase):
             with self.subTest(name):
                 self.assertIn(check, self.problems(**{path: text})[0])
 
+    def test_root_scripts_and_the_workflow_env_are_followed(self) -> None:
+        check = '.github/scripts/check_pr.py'
+        ci, package = load(CI), json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))
+        package['scripts']['zz'] = f'python3 {check}'
+        for command in ('pnpm run zz', 'pnpm zz', 'pnpm --silent run zz', 'pnpm run --silent zz', 'python3 "$CHECK"'):
+            with self.subTest(command=command):
+                jobs = {**ci['jobs'], 'packed-install': {'steps': [{'run': command}]}}
+                env = {'CHECK': check} if 'CHECK' in command else {}
+                changed = {'package.json': json.dumps(package), '.github/workflows/ci.yml': yaml.safe_dump({'env': env, 'jobs': jobs})}
+                found, _ = sandbox_inputs(lambda p: changed.get(p) or (ROOT / p).read_text(encoding='utf-8'))
+                self.assertIn(check, found)
+
     def test_a_reference_that_names_no_file_is_red(self) -> None:
         for command in (
             'python3 .github/scripts/check_*.py',
@@ -553,6 +568,8 @@ class SandboxInputs(unittest.TestCase):
     def test_a_script_that_globs_checks_is_red(self) -> None:
         for code in (
             "for path in Path(__file__).parent.glob('check_*.py'):\n    main(path)",
+            "for path in Path(__file__).parent.glob('test_check_*.py'):\n    main(path)",
+            "open(f'test_check_{name}.py')",
             "importlib.import_module('check_' + 'pr')",
             "importlib.import_module(f'check_{name}')",
         ):

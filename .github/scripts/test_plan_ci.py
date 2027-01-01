@@ -519,12 +519,13 @@ class SandboxFreeTest(unittest.TestCase):
 
 class SpawnerDocumentsTest(unittest.TestCase):
     def test_documents_in_the_crate_do_not_build_it(self) -> None:
-        for path in (CRATE + 'README.md', CRATE + 'host/tests/fixtures/tls/README.md'):
+        for path in (CRATE + 'README.md', CRATE + 'host/tests/fixtures/tls/README.md', CRATE + 'notsrc/a.md'):
             with self.subTest(path=path):
                 self.assertEqual(feature([path]), {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'})
 
     def test_everything_else_in_the_crate_still_builds_it(self) -> None:
-        for path in ('src/main.rs', 'session-log-vectors.json', 'Cargo.toml', 'host/Cargo.toml', 'licenses/a.md', 'src/a.md.rs', 'README.mdx', 'src/cmd'):
+        for path in ('src/main.rs', 'session-log-vectors.json', 'Cargo.toml', 'host/Cargo.toml', 'licenses/a.md', 'a.md.rs', 'README.mdx', 'tests/cmd',
+                     'src/a.md', 'host/src/mcp/fixtures/README.md'):
             with self.subTest(path=path):
                 self.assertEqual(feature([CRATE + path])['rust'], 'true')
                 self.assertEqual(feature([CRATE + 'README.md', CRATE + path])['rust'], 'true')
