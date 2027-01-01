@@ -62,6 +62,8 @@ export interface SessionRelationshipChecker {
  * - **核准稽核**（`approval/asked`、`approval/decided`）要落在開著的輪內，只在出現過 `turn/start` 的日誌上判，見 fold 的 `start`。
  * - **模型呼叫**：`model/end` 前面要有開著的 `model/start`；事件上的 `modelCall` 要是前面某顆 `model/start` 的 `seq`。
  * - **工具**：`tool/result` 要配到一顆還沒配到的 `tool/call`，「還沒開始」的合成結果（`TOOL_NOT_STARTED`）沒有 `tool/call`，明文放行。
+ *   **最近一則回覆用同一個 id 要了不只一次**時，那個 id 收得下的結果數是「要了幾次」與「之後記了幾行 `tool/call`」取小的。
+ *   跨 `turn/start` 照算：核准後續跑在下一輪替同一支再記一行。
  *   **`null` 的 id 分不出是哪一顆**：同時掛著兩顆以上時，只有續接補寫的結果（結果不明、還沒開始）配得上，本體回的結果算配不到。
  * - **重試**：同一個 `retryId` 的 `llm/retry` 從 1 連號；`llm/retry-started` 要配到前面一顆同 `retryId`、同 `retry` 的 `llm/retry`，
  *   同一對只能開跑一次。
@@ -105,10 +107,15 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
   let turn = initialTurnFold();
   /**
    * 記過 `tool/call`、還沒配到結果的 `callId`（存 {@link callKey}）。**同一個 `callId` 記兩次不是違規**：被中斷的呼叫 resume 後會再記一顆（見 `session-log.ts`
-   * 的 `tool/call`），集合吃得下重複。沒有 `step/*` 事件可以當清空的邊界，而一顆沒配到的呼叫就是被中斷或跑到一半的那次，留著不會讓
+   * 的 `tool/call`），集合吃得下重複；一則回覆裡重複的 id 另由 `repeated` 補足。沒有 `step/*` 事件可以當清空的邊界，而一顆沒配到的呼叫就是被中斷或跑到一半的那次，留著不會讓
    * 後面的檢查誤判，所以只在輪已收的 end-seed 與接手帶過來那一輪的 `turn/start` 清。
    */
   const pendingCalls = new Set<string>();
+  /**
+   * 最近一則回覆要了不只一次的 id（存 {@link callKey}，不含 `null`）：要了幾次、之後記了幾行 `tool/call`、配掉幾個結果。
+   * 清的時機跟 `pendingCalls` 一樣，另外下一則回覆來時整份換掉。
+   */
+  const repeated = new Map<string, { asked: number; logged: number; answered: number }>();
   /** 上一顆 `turn/start` 之後、還沒配到結果的 `null` id 呼叫有幾顆。`resume` 那一輪重記的同一顆因此只算一次。 */
   let pendingNullCalls = 0;
   /**
@@ -168,6 +175,7 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
       if (turnView(before, { scope: 'whole' }).phase === 'open' && before.carried) {
         // 上一個行程的那一輪帶來的待結狀態，不屬於這一輪。
         pendingCalls.clear();
+        repeated.clear();
         openModelCalls = 0;
         danglingSnapshot = undefined;
       }
@@ -194,6 +202,7 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
       // （`harness/apps/harness/src/tool-events.test.ts` 的中斷那一組量過）。**跨重啟沒有這條路**——續接重建的是日誌推出來的
       // 對話，不是 checkpointer（`MemorySaver` 住在行程內，讀碼推得，沒另外實測）。
       pendingCalls.clear();
+      repeated.clear();
       pendingNullCalls = 0;
       // 上一個行程中途死掉的那次模型呼叫永遠等不到結尾。
       openModelCalls = 0;
@@ -255,7 +264,14 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
       }
       case 'model/usage':
       case 'model/first-token':
-      case 'assistant/message':
+      case 'assistant/message': {
+        checkModelCall();
+        repeated.clear();
+        for (const [key, asked] of askedTimes(field(event, 'message'))) {
+          if (asked > 1) repeated.set(key, { asked, logged: 0, answered: 0 });
+        }
+        break;
+      }
       case 'context/measure': {
         checkModelCall();
         break;
@@ -314,7 +330,11 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
       case 'tool/call': {
         const callId = field(event, 'callId');
         const key = callKey(callId);
-        if (key !== undefined) pendingCalls.add(key);
+        if (key !== undefined) {
+          pendingCalls.add(key);
+          const repeat = repeated.get(key);
+          if (repeat !== undefined) repeat.logged += 1;
+        }
         if (callId === null) pendingNullCalls += 1;
         break;
       }
@@ -329,7 +349,12 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
           isRecord(error) &&
           (error['code'] === TOOL_OUTCOME_UNKNOWN || error['code'] === TOOL_NOT_STARTED);
         const ambiguous = callId === null && pendingNullCalls > 1 && !closer;
-        const paired = key !== undefined && !ambiguous && pendingCalls.delete(key);
+        const repeat = key === undefined ? undefined : repeated.get(key);
+        const pending = key !== undefined && !ambiguous && pendingCalls.delete(key);
+        const paired =
+          pending ||
+          (repeat !== undefined && repeat.answered < Math.min(repeat.asked, repeat.logged));
+        if (paired && repeat !== undefined) repeat.answered += 1;
         if (paired && callId === null) pendingNullCalls = 0;
         if (!paired && !synthetic) {
           report(
@@ -370,6 +395,20 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
 function callKey(callId: unknown): string | undefined {
   const comparable = callId === null || ['string', 'number', 'boolean'].includes(typeof callId);
   return comparable ? JSON.stringify(callId) : undefined;
+}
+
+/** 一則記下來的回覆裡，每個非 `null` 的呼叫 id（{@link callKey}）要了幾次；形狀不對的部分略過。 */
+function askedTimes(message: unknown): Map<string, number> {
+  const times = new Map<string, number>();
+  const data = isRecord(message) ? message['data'] : undefined;
+  const calls = isRecord(data) ? data['tool_calls'] : undefined;
+  if (!Array.isArray(calls)) return times;
+  for (const call of calls as unknown[]) {
+    const id = isRecord(call) ? call['id'] : undefined;
+    const key = id === null ? undefined : callKey(id);
+    if (key !== undefined) times.set(key, (times.get(key) ?? 0) + 1);
+  }
+  return times;
 }
 
 /** `event.data[key]`；`data` 不是物件就是 `undefined`。 */

@@ -152,6 +152,79 @@ describe('形狀不對的 data 不拋（讀盤只驗過信封）', () => {
     expect(rulesOf(turnStart, nullCall, end, turnStart, nullCall, nullResult())).toEqual([]);
   });
 
+  /** 一則回覆，照 `ids` 要呼叫。 */
+  const reply = (...ids: unknown[]) => ({
+    type: 'assistant/message',
+    data: { message: { type: 'ai', data: { tool_calls: ids.map((id) => ({ id, name: 'ls' })) } } },
+  });
+  const call = (callId: unknown = 'c') => ({ type: 'tool/call', data: { callId } });
+  const result = (callId: unknown = 'c') => ({
+    type: 'tool/result',
+    data: { callId, isError: false },
+  });
+  const turnEnd = { type: 'turn/end', data: {} };
+  const resume = { type: 'turn/start', data: { kind: 'resume' } };
+  const seed = { type: 'session/end-seed', data: {} };
+
+  describe('一則回覆裡重複的 callId：收得下「要了幾次」與「記了幾行 tool/call」取小的那麼多個結果', () => {
+    const twice = reply('c', 'c');
+    const thrice = reply('c', 'c', 'c');
+
+    it.each([
+      ['要兩次、兩行、兩個結果', [twice, call(), call(), result(), result()]],
+      ['三個一組', [thrice, call(), call(), call(), result(), result(), result()]],
+      [
+        '兩支都停在核准、續跑後各再記一行',
+        [turnStart, twice, call(), call(), turnEnd, resume, call(), call(), result(), result()],
+      ],
+      ['數字 id', [reply(1, 1), call(1), call(1), result(1), result(1)]],
+      ['兩次呼叫各自先後完成', [twice, call(), result(), call(), result()]],
+    ])('過：%s', (_title, events) => {
+      expect(rulesOf(...events)).toEqual([]);
+    });
+
+    it.each([
+      ['沒有 call 就有結果', [twice, result()]],
+      ['要一次、續跑再記一行、兩個結果', [reply('c'), call(), call(), result(), result()]],
+      ['要兩次、只有一行、兩個結果', [twice, call(), result(), result()]],
+      ['要兩次、三個結果', [twice, call(), call(), result(), result(), result()]],
+      [
+        '要兩次、續跑多記幾行、三個結果',
+        [turnStart, twice, call(), call(), result(), turnEnd, resume, call(), result(), result()],
+      ],
+      ['沒有那則回覆', [call(), call(), result(), result()]],
+      ['回覆裡找不到這個 id', [reply('d', 'd'), call(), call(), result(), result()]],
+      [
+        '前一步要兩次，下一步要一次卻有兩個結果',
+        [twice, call(), call(), result(), result(), reply('c'), call(), result(), result()],
+      ],
+      [
+        '輪收掉後的 end-seed 清掉次數',
+        [turnStart, twice, call(), turnEnd, seed, call(), result(), result()],
+      ],
+      [
+        '接手帶過來那一輪清掉次數',
+        [turnStart, twice, call(), seed, turnStart, call(), result(), result()],
+      ],
+    ])('擋最後一個結果：%s', (_title, events) => {
+      expect(rulesOf(...events)).toEqual(['tool-result-without-call']);
+    });
+
+    it('兩個 null id 的回覆照舊只收續接補寫的', () => {
+      expect(rulesOf(reply(null, null), nullCall, nullCall, nullResult())).toEqual([
+        'tool-result-without-call',
+      ]);
+    });
+
+    it.each([
+      [{ type: 'assistant/message', data: {} }],
+      [{ type: 'assistant/message', data: { message: { data: { tool_calls: 3 } } } }],
+      [{ type: 'assistant/message', data: { message: { data: { tool_calls: [null, 3] } } } }],
+    ])('回覆形狀不對（%j）：不拋，照沒有那則回覆判', (broken) => {
+      expect(rulesOf(broken, call(), result())).toEqual([]);
+    });
+  });
+
   it.each([[{ a: 1 }], [[1]], [undefined]])('callId 是 %j：不配對', (id) => {
     expect(rules(id, id)).toEqual(['tool-result-without-call']);
   });
