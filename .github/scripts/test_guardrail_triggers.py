@@ -372,6 +372,8 @@ class BadWorkflow(BadSample):
 
     def test_job_that_waits_for_one_that_does_not_run(self) -> None:
         harness = [
+            'G-dev-per-thread process-launcher.test.ts',
+            'G-dev-per-thread serve-from-source.test.ts',
             'G-fmt-checks persistence-changes.test.ts',
             'G-fmt-checks session-format-fixtures.test.ts',
             'G-fmt-checks session-log-spec.test.ts',
@@ -408,7 +410,9 @@ class BadWorkflow(BadSample):
 
     def test_job_without_a_condition_always_runs(self) -> None:
         del self.jobs['sandbox-spawner']['if']
-        self.assertEqual(self.reds(), [])
+        # 宣稱「功能 PR 不跑」的那一列變成錯的，其餘照綠。
+        (red,) = self.reds()
+        self.assertIn('interrupted-write.test.ts）：feature_pr 寫 False，CI 實際是 True', red)
 
     def test_job_condition_nobody_can_read(self) -> None:
         for condition in (
@@ -485,7 +489,7 @@ class BadClaims(BadSample):
         self.claims['trigger'] = [r for r in self.claims['trigger'] if r['feature_pr']]
         self.assertEqual(
             [line.rpartition('/')[2] for line in self.reds()],
-            ['session-log-vectors.test.ts 沒有寫時機', 'gate-rules.test.ts 沒有寫時機', 'pair-protocol.test.ts 沒有寫時機'],
+            ['session-log-vectors.test.ts 沒有寫時機', 'gate-rules.test.ts 沒有寫時機', 'pair-protocol.test.ts 沒有寫時機', 'serve-from-source.test.ts 沒有寫時機'],
         )
 
     def test_dropping_the_row_of_a_check_that_plan_runs(self) -> None:
@@ -543,9 +547,9 @@ class BadClaims(BadSample):
             with self.subTest(row=row):
                 self.claims['not_in_ci'] = [{'guardrail': 'G-lease', **row}]
                 self.assertEqual(self.reds(), ['not_in_ci 每一列要有 guardrail 與 why'])
-        for name in ('G-nothing', 'G-interrupt-mark'):
+        for name in ('G-nothing', 'G-tool-replay'):
             self.claims['not_in_ci'] = [{'guardrail': 'G-lease', 'why': '靠審查'}, {'guardrail': name, 'why': '靠審查'}]
-            self.guardrail('G-interrupt-mark')['status'] = '計畫'
+            self.guardrail('G-tool-replay')['status'] = '計畫'
             self.assertEqual(self.reds(), [f'{name}：模型裡沒有這條護欄，或還是計畫'])
         self.claims['not_in_ci'] = [{'guardrail': 'G-vec-pair', 'why': '靠審查'}]
         self.assert_red('G-vec-pair：不能同時有 trigger 與 not_in_ci')
