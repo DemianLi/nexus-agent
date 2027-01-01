@@ -297,6 +297,35 @@ fn closing_stdin_disposes_the_row_on_the_leaf_before_the_composition_exits() {
     assert_eq!(rig.exit(), Some(0));
 }
 
+/// 第一次 SIGTERM 只開始收尾：同一個訊號不能在收尾裡又算成第二次。
+#[test]
+fn the_first_sigterm_waits_for_the_leaf_to_dispose() {
+    let mut rig = Rig::start("first-term", Some(echo_tree(true)));
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    leaf.begin();
+    let (row, era, seq) = expect_apply(&mut leaf);
+    leaf.report(&applied(row, era, seq));
+
+    let pid = rig.child.id().to_string();
+    assert!(Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .unwrap()
+        .success());
+    let (call, payload) = leaf.call(METHOD_DISPOSE);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(rig.child.try_wait().unwrap(), None, "沒等葉子收完就結束了");
+    leaf.answer(call, Value::Null);
+    leaf.report(&Report {
+        row: row as u32,
+        era,
+        seq: payload["seq"].as_u64().unwrap(),
+        outcome: Outcome::Disposed,
+    });
+    assert_eq!(rig.exit(), Some(0));
+}
+
 #[test]
 fn a_sigterm_during_wind_down_ends_it_without_waiting_for_the_leaf() {
     let mut rig = Rig::start("term", Some(echo_tree(true)));
