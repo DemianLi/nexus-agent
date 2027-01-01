@@ -6,7 +6,7 @@ description: >-
 
 inputs:
   cache:
-    description: "'false' 就不還原，一律當場編；完整一輪用"
+    description: "'false' 就不拿 develop 存的執行檔，一律跑 cargo build；完整一輪用。cargo 自己的快取照樣還原"
     required: false
     default: 'true'
   save:
@@ -25,9 +25,9 @@ runs:
         echo "version=${ImageVersion:-$(. /etc/os-release && echo "$VERSION_ID")}" >> "$GITHUB_OUTPUT"
         echo "SPAWNER_TARGET=$(uname -m)-unknown-linux-musl" >> "$GITHUB_ENV"
     # 只接受完全命中，不帶 `restore-keys`：相近的一份是別的原生程式碼編的，測到的就不是當下這棵樹。
-    # 鍵含會影響執行檔的全部輸入：crate 整個目錄（原始碼、`include_str!` 的 JSON、Cargo.toml、Cargo.lock、rust-toolchain.toml；
+    # 鍵含 repo 裡會影響執行檔的全部輸入：crate 整個目錄（原始碼、`include_str!` 的 JSON、Cargo.toml、Cargo.lock、rust-toolchain.toml；
     # 用到目錄外的檔時 sandbox-spawner 的 action 會紅）、上層各目錄的 `.cargo/`（cargo 一路往上讀），
-    # 怎麼編（這支與 sandbox-spawner 的 action、musl-gcc 的裝法），以及編 ring 的 C 的 gcc（跟著 runner image）。
+    # 怎麼編（這支與 sandbox-spawner 的 action、musl-gcc 的裝法），以及 runner image 版本（編 ring 的 C 的 gcc 跟著它；apt 裝的 musl-tools 版本不在鍵裡）。
     # 環境變數不在鍵裡：sandbox-spawner 的 action 編譯時只留固定的幾個，外面設的進不去。`target/` 是產物，排除。
     - uses: actions/cache/restore@v6
       id: binaries

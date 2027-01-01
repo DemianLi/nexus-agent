@@ -39,3 +39,15 @@ test('壞樣本：一直沒有對話行程', async () => {
   const noWarmPool = '- id: thread-capacity\n  config: { warmProcesses: 0 }\n';
   expect(await missing(noWarmPool, 2_000)).toEqual(['nexus-composition', 'conversation-process']);
 });
+
+test('壞樣本：出貨的行程是別台 serve 的', async () => {
+  const shipped = await startE2eServe([{ content: '好。' }]);
+  expect(await missingShippedProcesses(shipped.pid())).toEqual([]);
+  vi.stubEnv('NEXUS_E2E_PROCESS_MODEL', '');
+  vi.stubEnv('NEXUS_E2E_COMPOSITION', '');
+  expect(await missing()).toEqual([
+    'nexus-supervisor',
+    'nexus-composition',
+    'conversation-process',
+  ]);
+});

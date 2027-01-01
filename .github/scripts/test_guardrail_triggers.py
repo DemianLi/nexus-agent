@@ -40,7 +40,7 @@ SPAWNER_TS_RUN = next(s['run'] for s in EXPECTED['jobs']['sandbox-spawner']['ste
 SPAWNER_TS = '|'.join(re.findall(r' src/([\w-]+)\.integration', SPAWNER_TS_RUN))
 # `fixtures/guardrail_steps.yml` 裡那幾步跑得到的測試。別的 job 選到 spawner 那幾組也會略過（`spawner-suites.setup.ts`）。
 COVERS = {
-    'plan': r'tools/standard-check/tests/\w+\.rs|\.github/scripts/check_docs_layout\.py',
+    'plan': r'tools/standard-check/tests/\w+\.rs|\.github/scripts/check_(docs_layout|crate_age)\.py',
     'static': r'\.github/scripts/test_\w+\.py',
     'test-packages': r'harness/packages/[^/]+/.*\.test\.tsx?',
     'test-harness': rf'harness/apps/harness/(?!src/({SPAWNER_TS})\.integration).*\.test\.tsx?',
@@ -181,13 +181,20 @@ def standard_check_detects(path: str) -> bool:
         return (tmp / 'out').read_text(encoding='utf-8') == 'changed=true\n'
 
 
-def runs(flow: Workflow, row: dict, outputs: dict[str, str], full: bool = False) -> bool:
+def plan_step(flow: Workflow, file: str) -> dict | None:
+    """`plan`（含 `plan-checks`）直接執行這支檢查程式的那一步。"""
+    steps = flow.ci['jobs']['plan']['steps'] + flow.actions['plan-checks']['runs']['steps']
+    return next((s for s in steps if f'python3 {file}' in s.get('run', '')), None)
+
+
+def runs(flow: Workflow, row: dict, outputs: dict[str, str], event: str) -> bool:
     job, test, light = row['job'], row['test'], outputs['mode'] == 'light'
     if not re.fullmatch(COVERS.get(job, '(?!)'), test):
         raise Unreadable(f'{job} 跑不到這支測試')
     selected, sharded = light_scope(row['path']) if light else (frozenset(), False)
     values = {f'needs.plan.outputs.{k}': v for k, v in {**outputs, 'sharded': str(sharded).lower()}.items()}
-    values['inputs.full'] = str(full).lower()
+    # 完整一輪是 dispatch 帶 `full: true`（post-merge.yml）。
+    values['inputs.full'] = str(event == 'workflow_dispatch').lower()
     if job == 'e2e-per-thread':
         e2e = light and light_e2e(row['path'])
         own_job = plan_ci.e2e_job(e2e, sharded, outputs['rust'] == 'true')
@@ -197,7 +204,8 @@ def runs(flow: Workflow, row: dict, outputs: dict[str, str], full: bool = False)
     if test.startswith('tools/standard-check/'):
         return not light or standard_check_detects(row['path'])
     if job == 'plan':
-        return True
+        step = plan_step(flow, test)
+        return step is not None and ('if' not in step or evaluate(step['if'], {'github.event_name': event}))
     if not light or job == 'sandbox-spawner':
         return job_runs(flow, job, values)
     if job == 'static':
@@ -214,12 +222,12 @@ def row_problems(flow: Workflow, row: dict) -> list[str]:
     if missing:
         return missing
     found = []
-    for claim, outputs in (
-        ('feature_pr', plan_ci.plan([row['path']], 'pull_request', 'develop')),
-        ('full', plan_ci.plan([row['path']], 'workflow_dispatch', '', force_full=True)),
+    for claim, event, outputs in (
+        ('feature_pr', 'pull_request', plan_ci.plan([row['path']], 'pull_request', 'develop')),
+        ('full', 'workflow_dispatch', plan_ci.plan([row['path']], 'workflow_dispatch', '', force_full=True)),
     ):
         try:
-            actual = runs(flow, row, outputs, full=claim == 'full')
+            actual = runs(flow, row, outputs, event)
         except Unreadable as error:
             found.append(f'{where}：{claim} 算不出來：{error}')
             continue
@@ -234,8 +242,7 @@ def named_files(guardrail: dict) -> set[str]:
 
 def timed_by(flow: Workflow, file: str) -> str:
     """這個檔的時機寫在哪支測試那一列。`plan` 不直接跑的檢查程式由它自己的測試執行，寫在 `test_check_*.py`。"""
-    steps = flow.ci['jobs']['plan']['steps'] + flow.actions['plan-checks']['runs']['steps']
-    if any(f'python3 {file}' in s.get('run', '') for s in steps):
+    if plan_step(flow, file):
         return file
     return file.replace('/check_', '/test_check_')
 
@@ -301,6 +308,8 @@ class BadWorkflow(BadSample):
     STEPS = (
         ('plan', './.github/actions/plan-checks'),
         ('plan', '決定模式與範圍'),
+        ('plan', '計算分歧點'),
+        ('plan', 'Rust crate 新版本的發布年齡'),
         ('plan', DETECT_STEP),
         ('plan', '護欄規範'),
         ('plan', 'CI 腳本的測試'),
@@ -388,6 +397,17 @@ class BadWorkflow(BadSample):
 
     def not_in_full(self) -> list[str]:
         return sorted(line.split('（')[0] + ' ' + line.split('）')[0].rpartition('/')[2] for line in self.reds() if 'full 寫 True，CI 實際是 False' in line)
+
+    def test_plan_step_that_only_runs_on_pull_requests(self) -> None:
+        step = plan_step(self.flow, '.github/scripts/check_crate_age.py')
+        del step['if']
+        self.assert_red('check_crate_age.py）：full 寫 False，CI 實際是 True')
+        step['if'] = "github.event_name == 'push'"
+        self.assert_red('check_crate_age.py）：feature_pr 寫 True，CI 實際是 False')
+        step['if'] = 'always()'
+        self.assert_red('check_crate_age.py）：feature_pr 算不出來', 'check_crate_age.py）：full 算不出來')
+        step['run'] = 'true'
+        self.assert_red('check_crate_age.py）：feature_pr 寫 True，CI 實際是 False')
 
     def test_job_that_waits_for_one_that_does_not_run(self) -> None:
         harness = [
@@ -490,6 +510,12 @@ class BadClaims(BadSample):
                     self.assertEqual(len(found), 1)
                     self.assertIn(f'{claim} 寫 {row[claim]}，CI 實際是 {not row[claim]}', found[0])
 
+    def test_path_that_does_not_trigger_the_browser_tests(self) -> None:
+        self.row('G-e2e-per-thread-pr')['path'] = 'harness/packages/nexus-core/src/gate-rules.ts'
+        found = self.reds()
+        self.assertEqual(len(found), 1)
+        self.assertIn('startup.ts）：feature_pr 寫 True，CI 實際是 False', found[0])
+
     def test_standard_check_does_not_see_the_file(self) -> None:
         self.row('G-standard-check', 'canaries')['path'] = 'LICENSE'
         found = self.reds()
@@ -586,6 +612,7 @@ class Covers(unittest.TestCase):
             ('tools/standard-check/tests/canaries_rs', []),
             ('.github/scripts/check_docs_layout.py', ['plan']),
             ('.github/scripts/check_docs_layout_py', []),
+            ('.github/scripts/check_crate_age.py', ['plan']),
             ('.github/scripts/check_md_links.py', []),
             ('_github/scripts/check_docs_layout.py', []),
             ('.github/scripts/test_a.py', ['static']),
@@ -651,29 +678,29 @@ class LightTests(unittest.TestCase):
             (set(), False, REAL, False),
         ):
             with self.subTest(tests=tests, sharded=sharded), mock.patch(f'{__name__}.light_scope', return_value=(tests, sharded)):
-                self.assertEqual(runs(flow, row, outputs), expected)
+                self.assertEqual(runs(flow, row, outputs, 'pull_request'), expected)
 
     def test_browser_startup_check(self) -> None:
         row = {'job': 'e2e-per-thread', 'path': 'a', 'test': 'web/e2e/a.startup.ts'}
         stopped = copy.deepcopy(REAL)
         stopped.ci['jobs']['e2e-per-thread']['if'] = 'inputs.full'
         light = {'mode': 'light', 'rust': 'false'}
-        for flow, outputs, e2e, sharded, full, expected in (
-            (REAL, light, True, False, False, True),
-            (stopped, light, True, False, False, True),
-            (REAL, light, True, True, False, True),
-            (stopped, light, True, True, False, False),
-            (stopped, {**light, 'rust': 'true'}, True, False, False, False),
-            (REAL, light, False, True, False, False),
-            (REAL, {'mode': 'full', 'rust': 'true'}, True, False, False, False),
-            (REAL, {'mode': 'full', 'rust': 'true'}, False, False, True, True),
+        for flow, outputs, e2e, sharded, event, expected in (
+            (REAL, light, True, False, 'pull_request', True),
+            (stopped, light, True, False, 'pull_request', True),
+            (REAL, light, True, True, 'pull_request', True),
+            (stopped, light, True, True, 'pull_request', False),
+            (stopped, {**light, 'rust': 'true'}, True, False, 'pull_request', False),
+            (REAL, light, False, True, 'pull_request', False),
+            (REAL, {'mode': 'full', 'rust': 'true'}, True, False, 'pull_request', False),
+            (REAL, {'mode': 'full', 'rust': 'true'}, False, False, 'workflow_dispatch', True),
         ):
             with (
-                self.subTest(outputs=outputs, e2e=e2e, sharded=sharded, full=full),
+                self.subTest(outputs=outputs, e2e=e2e, sharded=sharded, event=event),
                 mock.patch(f'{__name__}.light_scope', return_value=(set(), sharded)),
                 mock.patch(f'{__name__}.light_e2e', return_value=e2e),
             ):
-                self.assertEqual(runs(flow, row, outputs, full), expected)
+                self.assertEqual(runs(flow, row, outputs, event), expected)
 
     def test_scope_says_whether_it_is_sharded(self) -> None:
         for tests, sharded in (({'harness/packages/a': ['b.test.ts']}, False), ({'harness/apps/harness': ['b.test.ts']}, True)):

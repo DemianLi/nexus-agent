@@ -32,6 +32,7 @@ from unittest import mock
 
 import yaml
 
+import check_native_inputs
 import check_rust_paths
 from project_paths import actual, tracked
 from testsupport import commit, git
@@ -675,11 +676,15 @@ class E2ePerThread(unittest.TestCase):
         self.assertEqual(scripts['test:e2e:startup'], 'vitest run --config vitest.e2e-startup.config.ts')
         config = (ROOT / 'web/vitest.e2e-startup.config.ts').read_text(encoding='utf-8')
         self.assertIn("include: ['e2e/shipped-processes.startup.ts'],", config)
+        # 篩掉測試的設定（例如 `testNamePattern`）會讓它一條都沒跑也綠。
+        body = config[config.index('  test: {'):]
+        self.assertEqual(re.findall(r'^    (\w+):', body, re.M), ['environment', 'include', 'globalSetup', 'testTimeout', 'execArgv'])
         checks = (ROOT / 'web/e2e/shipped-processes.startup.ts').read_text(encoding='utf-8')
         self.assertEqual(
             re.findall(r"^test\('([^']+)'", checks, re.M),
-            ['這份環境起來的是 per-thread 加組合行程', '壞樣本：起來的是 single', '壞樣本：per-thread 但沒有組合行程', '壞樣本：一直沒有對話行程'],
+            ['這份環境起來的是 per-thread 加組合行程', '壞樣本：起來的是 single', '壞樣本：per-thread 但沒有組合行程', '壞樣本：一直沒有對話行程', '壞樣本：出貨的行程是別台 serve 的'],
         )
+        self.assertIn("test('這份環境起來的是 per-thread 加組合行程', async () => {\n  expect(await missing()).toEqual([]);\n});\n", checks)
 
     def test_every_per_thread_step_runs_the_shipped_composition(self) -> None:
         per_thread = [s for s in self.job['steps'] if 'NEXUS_E2E_PROCESS_MODEL' in s.get('env', {})]
@@ -790,7 +795,7 @@ class NativeRelease(unittest.TestCase):
             fake = Path(tmp) / 'cargo'
             fake.write_text(f'#!/bin/sh\n/usr/bin/env > "{tmp}/env"\necho "$@" > "{tmp}/args"\n')
             fake.chmod(0o755)
-            outside = {name: 'outside' for name in ('RUSTFLAGS', 'RUSTUP_TOOLCHAIN', 'CARGO_INCREMENTAL', 'CFLAGS', 'ANYTHING')}
+            outside = {name: 'outside' for name in ('RUSTFLAGS', 'RUSTUP_TOOLCHAIN', 'CARGO_INCREMENTAL', 'CARGO_HOME', 'CFLAGS', 'ANYTHING')}
             env = {**outside, 'PATH': f'{tmp}:{os.environ["PATH"]}', 'HOME': tmp, cc: 'musl-gcc', 'SPAWNER_TARGET': 't'}
             subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', step['run']], env=env, check=True)
             seen = dict(line.split('=', 1) for line in (Path(tmp) / 'env').read_text(encoding='utf-8').splitlines())
@@ -800,32 +805,30 @@ class NativeRelease(unittest.TestCase):
             self.assertEqual(seen, {'PATH': env['PATH'], 'HOME': tmp, cc: 'musl-gcc'})
             self.assertEqual((Path(tmp) / 'args').read_text(encoding='utf-8'), 'build --release --locked --workspace --target t\n')
 
-    def test_build_rejects_files_outside_the_crate(self) -> None:
-        """鍵只看 crate 目錄：執行檔用到外面的檔（例如 `include_str!`），編完就要紅。"""
+    def test_every_build_checks_its_inputs(self) -> None:
+        """鍵只看 crate 目錄，所以每次編完都要查執行檔有沒有用到外面的檔（test_check_native_inputs.py）。"""
         steps = load(SPAWNER_ACTION)['runs']['steps']
         names = [s.get('name') for s in steps]
-        step = steps[names.index('核對只用到 crate 裡的檔')]
-        self.assertLess(names.index('編譯'), names.index('核對只用到 crate 裡的檔'))
-        self.assertFalse({'if', 'continue-on-error'} & set(step))
-        self.assertEqual(step['working-directory'], SPAWNER_CRATE)
-        with tempfile.TemporaryDirectory() as tmp:
-            crate = Path(tmp).resolve() / 'native/crate'
-            release = crate / 'target/t/release'
-            release.mkdir(parents=True)
-            outside = '原生執行檔用到 crate 目錄外的檔'
-            for deps, said in (
-                ([crate / 'src/a.rs', crate / 'host/src/../../spec.json'], ''),
-                ([crate / 'src/a.rs', crate / 'host/src/../../../cordis.yml'], outside),
-                ([crate.parent / 'crate2/a.rs'], outside),
-                ([], '沒有讀到相依檔'),
-            ):
-                with self.subTest(deps=deps):
-                    line = ' '.join(map(str, deps))
-                    (release / 'nexus-host.d').write_text(f'{release}/nexus-host: {line}\n' if deps else '', encoding='utf-8')
-                    done = subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', step['run']], cwd=crate,
-                                          env={'PATH': os.environ['PATH'], 'SPAWNER_TARGET': 't'}, capture_output=True, text=True)
-                    self.assertEqual(done.returncode == 0, said == '')
-                    self.assertIn(said, done.stdout)
+        at = names.index('核對只用到 crate 裡的檔')
+        self.assertLess(names.index('編譯'), at)
+        self.assertEqual(steps[at], {
+            'name': names[at], 'shell': 'bash',
+            'run': f'python3 .github/scripts/check_native_inputs.py {SPAWNER_CRATE} "$SPAWNER_TARGET"',
+        })
+        self.assertEqual(check_native_inputs.BINARIES, self.BINARIES)
+
+    def test_says_which_copy_it_used(self) -> None:
+        """「沒有編 Rust」的證據就是這一句。"""
+        step = next(s for s in self.steps if s.get('name') == '說明用的是哪一份')
+        self.assertNotIn('if', step)
+        self.assertEqual(step['env'], {'HIT': '${{ steps.binaries.outputs.cache-hit }}'})
+        for hit, said in (('true', 'develop 存的那一份'), ('false', '這一輪自己編的'), ('', '這一輪自己編的')):
+            with self.subTest(hit=hit), tempfile.TemporaryDirectory() as tmp:
+                summary = Path(tmp) / 'summary'
+                done = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', step['run']], check=True, capture_output=True, text=True,
+                                      env={'PATH': os.environ['PATH'], 'HIT': hit, 'GITHUB_STEP_SUMMARY': str(summary)})
+                self.assertIn(said, done.stdout)
+                self.assertEqual(summary.read_text(encoding='utf-8'), done.stdout)
 
     def test_builds_whenever_there_is_no_hit(self) -> None:
         self.assertEqual(self.build['if'], "steps.binaries.outputs.cache-hit != 'true'")
@@ -877,7 +880,8 @@ class NativeRelease(unittest.TestCase):
             },
         )
         # 帶 `if` 或 `continue-on-error` 就可能悄悄停存，之後每張 PR 都當場編。
-        self.assertIn({'uses': './.github/actions/native-release', 'with': {'save': 'true'}}, load(DEVELOP_CACHE)['jobs']['cache']['steps'])
+        # 放最後：編不出來時，前面幾份已經存好。
+        self.assertEqual(load(DEVELOP_CACHE)['jobs']['cache']['steps'][-1], {'uses': './.github/actions/native-release', 'with': {'save': 'true'}})
 
 
 class E2eNative(unittest.TestCase):
@@ -1433,6 +1437,14 @@ class LightMode(unittest.TestCase):
     def test_lockfile_age_runs_before_install(self) -> None:
         names = [s.get('name') or s.get('uses') for s in self.light_steps]
         self.assertLess(names.index('lockfile 新版本的發布年齡'), names.index('./.github/actions/setup'))
+
+    def test_crate_age_runs_in_both_modes_before_any_rust_build(self) -> None:
+        steps = [s.get('name') or s.get('uses') for s in self.plan['steps']]
+        at = steps.index('Rust crate 新版本的發布年齡')
+        self.assertEqual(self.plan['steps'][at]['if'], "github.event_name == 'pull_request'")
+        self.assertLess(steps.index('計算分歧點'), at)
+        self.assertLess(at, steps.index('護欄規範'))
+        self.assertEqual(load(CI)['jobs']['sandbox-spawner']['needs'], 'plan')
 
 
 class SandboxSpawner(unittest.TestCase):
