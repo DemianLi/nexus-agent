@@ -226,7 +226,7 @@ describe('「上一次的結果不明」的面板', () => {
     await act(async () => {
       fireEvent.click(button(panel, '再做一次'));
     });
-    expect(within(panel).getByRole('alert').textContent).toContain('請重試');
+    expect(within(panel).getByRole('alert').textContent).toBe('沒送出去：請重試');
   });
 
   it('別人答過：用帶回來的選擇重送一次，並說明', async () => {
@@ -364,6 +364,7 @@ describe('「上一次的結果不明」的面板', () => {
     expect(within(panel).getByRole('alert').textContent).toBe('這次的選擇沒有被收下。');
     expect(within(panel).getByText('已經有人答了')).not.toBeNull();
     expect(panel.textContent).not.toContain('對方選的是');
+    expect(button(panel, '再做一次').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('重送還在路上時卡上寫「已經有人答了」與「送出中」', async () => {
@@ -521,5 +522,22 @@ describe('「上一次的結果不明」的面板', () => {
     expect(panel.textContent).toContain(
       '第 1 筆「已經完成，繼續」、第 2 筆「再做一次」、第 3 筆「停在這裡」',
     );
+  });
+
+  it('卡被收掉、同一題掛在另一顆中斷上：原本那次不重送', async () => {
+    let answer: (reply: Reply) => void = () => {};
+    const { panel, calls, downlink, opened } = await open(
+      [unknownFrame()],
+      () => new Promise<Reply>((resolve) => (answer = resolve)),
+    );
+    fireEvent.click(button(panel, '再做一次'));
+    await act(async () => {
+      downlink.push(opened[0]!, [
+        frame('lifecycle', [], { event: 'running', graph_name: 'root' }),
+        unknownFrame([OLD], { interruptId: 'int-other' }),
+      ]);
+    });
+    await act(async () => answer(elsewhere(['done'])));
+    expect(calls).toHaveLength(1);
   });
 });

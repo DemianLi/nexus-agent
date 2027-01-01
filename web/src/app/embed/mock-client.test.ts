@@ -34,6 +34,20 @@ const isEvent = (method: string, event: string) => (frame: Event, data: Data) =>
 const isInterrupt = (frame: Event) => frame.method === 'input.requested';
 
 describe('createMockClient', () => {
+  test('結果不明的步驟被取消：不續跑', async () => {
+    const { client, next, seen } = await open({
+      turns: [[{ unknownOutcome: { question: 'q', items: [] } }], [{ say: '下一句' }]],
+    });
+    await client.runStart('t', '嗨');
+    await next(isInterrupt);
+    await client.runCancel('t');
+    await client.runStart('t', '再來');
+    await next(isEvent('messages', 'content-block-delta'));
+    const running = seen.filter((event) => isEvent('lifecycle', 'running')(event, (event.params as { data: Data }).data));
+    // 兩句各一顆開跑；取消掉的那一步不再多一顆。
+    expect(running).toHaveLength(2);
+  });
+
   test('結果不明的步驟：出那一種中斷，答了才往下走', async () => {
     const { client, next } = await open({
       turns: [[{ unknownOutcome: { question: 'q', items: [] } }, { say: '好' }]],

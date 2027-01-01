@@ -38,6 +38,7 @@ describe('readUnknownOutcomePayload', () => {
     ['讀得到的那一筆少了時間', { ...FULL, items: [{ ...ITEM, time: undefined }] }],
     ['讀不到的那一份 seq 不是 0', { ...FULL, items: [{ log: 's', seq: 1, unreadable: true }] }],
     ['時間超出日期範圍', { ...FULL, items: [{ ...ITEM, time: 1e20 }] }],
+    ['時間剛超過日期上限', { ...FULL, items: [{ ...ITEM, time: 8.64e15 + 1 }] }],
     ['seq 是小數', { ...FULL, items: [{ ...ITEM, seq: 1.5 }] }],
     ['少了呼叫編號', { ...FULL, items: [{ ...ITEM, callId: undefined }] }],
     ['seq 是負的', { ...FULL, items: [{ ...ITEM, seq: -1 }] }],
