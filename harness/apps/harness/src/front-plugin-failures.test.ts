@@ -359,12 +359,11 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     link: FrontPluginFailures,
     thread: string,
     gaps: Parameters<PluginFailureOutbox['noteGaps']>[0],
-  ): Promise<PluginFailureOutbox> {
+  ): Promise<void> {
     const upstream = await conversation(thread);
     upstream.outbox.noteGaps(gaps);
     link.up(thread, upstream.socket);
     await expect.poll(() => upstream.state.acks).toBe(1);
-    return upstream.outbox;
   }
 
   it('缺服務的列：指名列與每一個服務，連開三條只講一次；好了之後又缺再講；不進變更紀錄', async () => {
@@ -394,14 +393,19 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     expect(warnings).toHaveLength(1);
   });
 
-  it('缺服務的列：同一個行程跟上次一樣就不再送，不一樣才送', async () => {
-    const { link, warnings } = wired(KNOWN);
-    const outbox = await report(link, 't1', []);
-    outbox.noteGaps([]);
-    outbox.noteGaps([{ id: 'row-b', services: ['x.svc'] }]);
-    await expect.poll(() => warnings.length).toBe(1);
-    outbox.noteSelfDisabled({ id: 'row-b', module: '@nexus/plugin-b' });
-    expect(outbox.ack(outbox.boot, 3)).toBe(true);
+  it('缺服務的列：同一個行程第一次一定送，之後跟上次一樣就不再送', async () => {
+    const upstream = await conversation('t1');
+    const sent: number[] = [];
+    const { subject } = front((_threadId, frame) => {
+      if (frame.kind === 'gaps') sent.push(frame.rows.length);
+      return Promise.resolve();
+    });
+    subject.up('t1', upstream.socket);
+    for (const rows of [[], [], [{ id: 'row-b', services: ['x.svc'] }], []]) {
+      upstream.outbox.noteGaps(rows);
+    }
+    await expect.poll(() => upstream.state.acks).toBe(3);
+    expect(sent).toEqual([0, 1, 0]);
   });
 
   it('缺服務的列：不在前台清單上的不講；控制字元換掉；一個行程講到上限就停', async () => {

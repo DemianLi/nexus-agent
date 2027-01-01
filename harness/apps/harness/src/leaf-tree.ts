@@ -83,11 +83,11 @@ export interface KernelCut {
   readonly cycle: readonly string[];
 }
 
-/** 內核寫的「缺服務 X、Y」（`composition/kernel_host.rs` 的 `listed_row`）裡，這一列宣告必要的是哪幾個。 */
+/** 內核寫的「缺服務 X、Y」（`composition/kernel_host.rs` 的 `listed_row`），對回這一列宣告的服務名。 */
 function missingIn(message: string, manifest: Manifest | undefined): readonly string[] {
   const listed = `、${message.replace(/^缺服務 /u, '')}、`;
   return (manifest?.consumes ?? [])
-    .filter(({ token, optional }) => optional !== true && listed.includes(`、${token}、`))
+    .filter(({ token }) => listed.includes(`、${token}、`))
     .map(({ token }) => token);
 }
 

@@ -273,13 +273,12 @@ function lostServices(
         provides.some((given) => given.token === token && semver.satisfies(given.version, range)),
       )
       .map(({ id }) => id);
-  return after.flatMap(({ id, requires }) => {
-    if (!before.some((row) => row.id === id)) return [];
-    return requires
+  return after.flatMap(({ id, requires }) =>
+    requires
       .filter((need) => providersIn(after, need).length === 0)
       .map((need) => ({ consumer: id, token: need.token, providers: providersIn(before, need) }))
-      .filter(({ providers }) => providers.length > 0);
-  });
+      .filter(({ providers }) => providers.length > 0),
+  );
 }
 
 function changedKeys(

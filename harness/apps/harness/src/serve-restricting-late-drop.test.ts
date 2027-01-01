@@ -98,3 +98,28 @@ it('壞掉的攔截列不擋無關的改動，改它自己才要先修好', asyn
   ]);
   expect((await changePlugin({ op: 'disable', id: 'row-c' }, { env })).outcome).toBe('recorded');
 }, 120_000);
+
+it('出貨的 mcp 連不上（failOnStartupError）不算：對話照開，之後的對話也不再試它', async () => {
+  const dir = temps.tempDir('nexus-late-drop-', { mode: 0o700 });
+  const env = { [HARNESS_HOME_ENV]: dir };
+  const config = {
+    serverName: 'gone',
+    connection: { transport: 'stdio', command: '/nonexistent/mcp-server' },
+    failOnStartupError: true,
+  };
+  seedHomePatch(
+    dir,
+    `- insert:\n    - id: mcp-gone\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify(config)}\n`,
+  );
+  const lines: string[] = [];
+  running = (await runServe({
+    argv: ['--port', '0'],
+    log: (line) => lines.push(line),
+    env,
+  })) as RunningServe;
+  expect(lines.join('\n')).toContain('mcp-gone');
+  const client = await serveClient(running);
+  const events = await client.openEvents('a');
+  await events.return?.(undefined);
+  expect(lines.filter((line) => line.includes('[組裝]'))).toEqual([]);
+}, 120_000);

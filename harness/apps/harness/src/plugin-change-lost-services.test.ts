@@ -144,6 +144,14 @@ describe('沒有拿走別人的服務：照收', () => {
       { op: 'enable', id: 'row-b' },
     ],
     [
+      '宿主本來就給的服務，插件也宣告提供',
+      [
+        { id: 'row-a', provides: ['memory'] },
+        { id: 'row-b', needs: ['memory'] },
+      ],
+      disable('row-a'),
+    ],
+    [
       '提供者自己也用那個服務',
       [{ id: 'row-a', provides: ['a.svc'], needs: ['a.svc'] }],
       disable('row-a'),
