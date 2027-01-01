@@ -370,6 +370,14 @@ describe('寫入交給組合行程', () => {
     expect(await handles.of(ID)).toBeUndefined();
   });
 
+  it('同一個會話 id 重新打開後，舊的那一份才關掉：找到的還是新的', async () => {
+    const handles = createSessionLogHandles();
+    const forgetOld = handles.add(ID, () => Promise.resolve(1));
+    handles.add(ID, () => Promise.resolve(2));
+    forgetOld();
+    expect(await handles.of(ID)).toBe(2);
+  });
+
   it('splitAtCodePoints 不超過上限、不拆代理對', () => {
     expect(splitAtCodePoints('ab𠮷cd', 3)).toEqual(['ab', '𠮷c', 'd']);
     expect(splitAtCodePoints('abc', 3)).toEqual(['abc']);

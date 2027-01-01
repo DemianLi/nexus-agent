@@ -353,6 +353,37 @@ describe('createCompositionMcpLink', () => {
       expect(bridge.sent).toHaveLength(2);
     });
 
+    it('沒給 logs：照樣送，不帶 log', async () => {
+      const { bridge, host } = opened();
+      const { id } = await openReady(host, bridge);
+      void host
+        .call(...call('tools/call', callerOf('t', { kind: 'root' }), id))
+        .catch(() => undefined);
+      expect((await sentAt(bridge, 2)).payload).not.toHaveProperty('log');
+    });
+
+    it('綁定本來就不在：當場回 bad_payload，不問把手', async () => {
+      const asked: string[] = [];
+      const { host, id } = await withLogs((of) => {
+        asked.push(of);
+        return Promise.resolve(3);
+      });
+      const failed = host
+        .call(...call('tools/call', callerOf('t', { kind: 'root' }), id + 1))
+        .catch((error: unknown) => error);
+      expect(codeOf(await failed)).toBe('bad_payload');
+      expect(asked).toEqual([]);
+    });
+
+    it('送之前就取消了：不等把手，以 cancelled 結算，不上橋', async () => {
+      const { bridge, host, id } = await withLogs(() => new Promise(() => undefined));
+      const settled = host
+        .call(...call('tools/call', callerOf('t', { kind: 'root' }), id, AbortSignal.abort()))
+        .catch((error: unknown) => error);
+      expect(codeOf(await settled)).toBe('cancelled');
+      expect(bridge.sent).toHaveLength(2);
+    });
+
     it('等把手時綁定沒了：回 bad_payload，不上橋', async () => {
       let give: (log: number) => void = () => undefined;
       const { bridge, host, id, watch } = await withLogs(

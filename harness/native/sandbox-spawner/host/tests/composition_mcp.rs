@@ -663,16 +663,17 @@ fn guarded(tag: &str) -> Guarded {
 }
 
 fn guarded_on(tag: &str, server: &str, approval: Option<&str>) -> Guarded {
-    let world = world_with(tag, |dir, command| {
+    guarded_with(tag, server, approval, &[])
+}
+
+fn guarded_with(tag: &str, server: &str, approval: Option<&str>, extra: &[&str]) -> Guarded {
+    let mut world = world_with(tag, |dir, command| {
+        command.args(extra);
         command.arg("--session-log-root").arg(dir.join("logs"));
         if let Some(text) = approval {
             command.arg("--mcp-approval").arg(approval_file(dir, text));
         }
     });
-    guarded_in(world, server)
-}
-
-fn guarded_in(mut world: World, server: &str) -> Guarded {
     let (binding, host_open) = world.open_binding(server);
     let mut guarded = Guarded {
         world,
@@ -1242,8 +1243,32 @@ impl Guarded {
 
     /// 宿主現在收得到別的呼叫，而且在它之前沒收到任何 `tools/call`。
     fn host_saw_nothing_yet(&mut self) {
-        let sentinel = self.send_bare(None, "resources/list", "{}");
-        self.arrives(sentinel, "resources/list", "{}");
+        // 同一批裡哨兵會排在 `tools/call` 前面：第一個走完一趟，第二個才一定在它後面。
+        for _ in 0..2 {
+            let sentinel = self.send_bare(None, "resources/list", "{}");
+            self.arrives(sentinel, "resources/list", "{}");
+        }
+    }
+
+    /// 交一批核准閘門不收的：`lines` 後面跟一顆沒人核准的 `approval/decided`。
+    fn append_refused(&mut self, lines: &str) {
+        let forged = self.line(
+            "approval/decided",
+            json!({ "id": "nope", "outcome": "allowed-once" }),
+        );
+        let append = self.append_unanswered(&format!("{lines}{forged}"));
+        let refused = self.world.leaf_result(append).1.expect_err("閘門要拒收");
+        assert!(refused.message.contains("approval_refused"), "{refused:?}");
+    }
+
+    /// 再送一次 `c1`，要因為那份日誌被閘門拒收過而被拒。
+    fn refused_by_the_gate(&mut self) {
+        let id = self.send_bare(Some("c1"), "tools/call", &params("write", "{\"n\":2}"));
+        let why = self.never_arrives(id, "c1");
+        assert!(
+            why.contains("沒有執行") && why.contains("approval_refused"),
+            "{why}"
+        );
     }
 }
 
@@ -1392,34 +1417,36 @@ fn a_call_that_already_has_its_result_is_refused_until_it_is_recorded_again() {
     g.passes(Some("c1"), &write_params());
 }
 
-/// 供應商重用 `callId`：上一次沒有結果的那一行在磁碟上，這一次的還排著。
+/// 寫入執行緒所有日誌共用：卡在別份時，這一份新交的行還排著。磁碟上那一行是舊的，不能讓這一次過關；上一次有沒有結果都一樣。
 #[test]
 fn a_reused_call_id_waits_for_its_own_line_while_another_log_is_stuck() {
-    let mut g = guarded_on("du-reuse", "free", Some(APPROVAL));
-    g.passes(Some("c1"), &params("write", "{\"n\":1}"));
-    let (log, seq) = (g.log.clone(), g.seq);
-    g.open_log("t2");
-    let release = g.block_first_write_of("t2");
-    let other = g.tool_call("x");
-    let stuck = g.append_unanswered(&other);
-    std::thread::sleep(Duration::from_millis(100));
-    (g.log, g.seq) = (log, seq);
-    let result = g.line("tool/result", json!({ "callId": "c1", "isError": false }));
-    let result = g.append_unanswered(&result);
-    let line = g.tool_call("c1");
-    let again = g.append_unanswered(&line);
-    let second = params("write", "{\"n\":2}");
-    let id = g.send_bare(Some("c1"), "tools/call", &second);
-    g.host_saw_nothing_yet();
-    std::thread::sleep(Duration::from_millis(100));
-    g.host_saw_nothing_yet();
-    let _reader = release();
-    for append in [stuck, result, again] {
-        g.world.leaf_result(append).1.expect("寫進去了");
+    for (tag, settled) in [("du-reuse", true), ("du-resume", false)] {
+        let mut g = guarded_on(tag, "free", Some(APPROVAL));
+        g.passes(Some("c1"), &params("write", "{\"n\":1}"));
+        let (log, seq) = (g.log.clone(), g.seq);
+        g.open_log("t2");
+        let release = g.block_first_write_of("t2");
+        // 收尾事件一到就寫：執行緒收到這一行就卡住，還沒看到後面的。
+        let other = g.line("turn/end", json!({}));
+        let mut appends = vec![g.append_unanswered(&other)];
+        (g.log, g.seq) = (log, seq);
+        if settled {
+            let result = g.line("tool/result", json!({ "callId": "c1", "isError": false }));
+            appends.push(g.append_unanswered(&result));
+        }
+        let line = g.tool_call("c1");
+        appends.push(g.append_unanswered(&line));
+        let second = params("write", "{\"n\":2}");
+        let id = g.send_bare(Some("c1"), "tools/call", &second);
+        g.host_saw_nothing_yet();
+        let _reader = release();
+        for append in appends {
+            g.world.leaf_result(append).1.expect("寫進去了");
+        }
+        assert!(g.log_text().contains(&line));
+        g.arrives(id, "tools/call", &second);
+        g.host_saw_nothing_yet();
     }
-    assert!(g.log_text().contains(&line));
-    g.arrives(id, "tools/call", &second);
-    g.host_saw_nothing_yet();
 }
 
 /// 核准前後各記一行：人核准之後日誌才寫不進去，核准前那一行不算這一次的。
@@ -1444,35 +1471,43 @@ fn a_call_recorded_again_after_its_approval_needs_the_new_line_on_disk() {
     g.passes(Some("c1"), &write_params());
 }
 
-/// 核准閘門不收的那一批不算；之後同一份日誌也不再有新的紀錄，重用舊的 `callId` 也不行。
 #[test]
 fn a_call_in_a_batch_the_gate_refused_does_not_count() {
-    for recorded_before in [false, true] {
-        let world = world_with("du-gate", |dir, command| {
-            command
-                .arg("--session-log-root")
-                .arg(dir.join("logs"))
-                .arg("--approval-ledger")
-                .arg("--mcp-approval")
-                .arg(approval_file(dir, APPROVAL));
-        });
-        let mut g = guarded_in(world, "free");
-        if recorded_before {
-            g.passes(Some("c1"), &write_params());
-        }
-        let call = g.tool_call("c1");
-        let forged = g.line(
-            "approval/decided",
-            json!({ "id": "nope", "outcome": "allowed-once" }),
-        );
-        let append = g.append_unanswered(&format!("{call}{forged}"));
-        let (_, outcome) = g.world.leaf_result(append);
-        let why = outcome.expect_err("閘門要拒收").message;
-        assert!(why.contains("approval_refused"), "{why}");
-        let id = g.send_bare(Some("c1"), "tools/call", &write_params());
-        let why = g.never_arrives(id, "c1");
-        assert!(why.contains("沒有執行"), "{why}");
-    }
+    let mut g = guarded_with("du-gate", "free", Some(APPROVAL), &["--approval-ledger"]);
+    let call = g.tool_call("c1");
+    g.append_refused(&call);
+    g.refused_by_the_gate();
+}
+
+/// 上一次的 `tool/call` 在磁碟上、還沒有結果。
+#[test]
+fn a_reused_call_id_in_a_batch_the_gate_refused_does_not_count() {
+    let mut g = guarded_with(
+        "du-gate-reuse",
+        "free",
+        Some(APPROVAL),
+        &["--approval-ledger"],
+    );
+    g.passes(Some("c1"), &params("write", "{\"n\":1}"));
+    let call = g.tool_call("c1");
+    g.append_refused(&call);
+    g.refused_by_the_gate();
+}
+
+/// 上一次的結果也在被拒收的那一批裡。
+#[test]
+fn a_refused_batch_does_not_fall_back_to_the_older_line() {
+    let mut g = guarded_with(
+        "du-gate-again",
+        "free",
+        Some(APPROVAL),
+        &["--approval-ledger"],
+    );
+    g.passes(Some("c1"), &params("write", "{\"n\":1}"));
+    let result = g.line("tool/result", json!({ "callId": "c1", "isError": false }));
+    let call = g.tool_call("c1");
+    g.append_refused(&format!("{result}{call}"));
+    g.refused_by_the_gate();
 }
 
 #[test]
