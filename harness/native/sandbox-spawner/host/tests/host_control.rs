@@ -116,10 +116,15 @@ fn the_control_channel_closes_before_the_mcp_servers_are_reaped() {
     assert!(reaping > Duration::from_millis(1000), "{reaping:?}");
 }
 
-/// 開檔上限是 `limit`、stdin 一開始就 EOF 的宿主。
+/// 開檔上限是 `limit`、只繼承 0、1、2、stdin 一開始就 EOF 的宿主。
+///
+/// 起測試的殼可能帶著別的 fd；不關掉，上限就留不到要的那幾個。用 bash：POSIX 的 sh 只關得了一位數的 fd。
 fn run_with_open_files(limit: u32) -> Output {
-    Command::new("sh")
-        .args(["-c", &format!("ulimit -n {limit}; exec \"$0\" \"$@\"")])
+    let script = format!(
+        r#"for fd in /proc/$$/fd/*; do fd=${{fd##*/}}; [ "$fd" -le 2 ] || exec {{fd}}>&-; done; ulimit -n {limit}; exec "$0" "$@""#
+    );
+    Command::new("bash")
+        .args(["-c", &script])
         .arg(host())
         .arg("--socket")
         .arg(temp_dir("nhost", "control-dup").join("host.sock"))
