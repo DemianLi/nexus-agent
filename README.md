@@ -110,7 +110,7 @@ format 與 lint、改到的測試檔加上同名測試檔；改到特定輸入�
 改到 web、wire 或 serve 的登入與路由的功能 PR（同時動到 CI 自己的除外，它走全跑、等完整一輪），用出貨的 `per-thread` 加組合行程跑真瀏覽器 e2e；沒動到原生程式碼時，執行檔拿 develop 存的那一份，不編 Rust；沒有那一份就當場編。
 改到打包讀的檔的功能 PR，另外跑 `sandbox-spawner` 與 `packed-install`。全套測試與其餘的全跑檢查
 在合併進 `develop` 之後的那一輪跑。動到 `.github/workflows|scripts|actions` 的功能 PR、`develop → main` 的 PR 與
-`main` 的 push 一律全跑（判斷邏輯見 [`.github/scripts/plan_ci.py`](.github/scripts/plan_ci.py)）。
+`main` 的 push 一律全跑（判斷邏輯見 [`.github/scripts/plan_ci.py`](.github/scripts/plan_ci.py)）；例外是功能 PR 動到的 CI 檔全都跟沙箱無關（同檔的 `SANDBOX_FREE_RE`）、其他的檔也不用編沙箱或打包時，不跑 `sandbox-spawner` 與 `packed-install`。
 全跑時以 `git diff` 決定要不要掃 TypeScript；有幾個非 TypeScript 的檔會觸發掃描，共通點是「測試會讀這個檔」：
 `docs/operations/` 與 `docs/reference/`（例如測試從 `docs/operations/permissions.md` 讀核准 fixture 的參數，[#490](https://github.com/DemianLi/nexus-agent/issues/490)）、
 `harness/apps/harness/cordis.yml`（出貨的 plugin 清單，十七個測試檔真的拿它組 agent，

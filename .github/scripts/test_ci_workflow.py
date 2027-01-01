@@ -9,7 +9,8 @@
 - 同時活躍的 job 峰值在上限之內（ci.yml 檔頭的算式）；
 - 輕的模式的 plan 永遠不被跳過、讀得到 develop-cache.yml 存的快取；只改 PR 內文不重跑 gate，例外是 develop → main 與清外部對照的 PR（#2090、#3125）；
 - test-harness 與 native agent loop 各自的四片讀同一份耗時（兩者分開存）、排隊的完整一輪各片上傳自己那一份、develop-cache.yml 收進 develop 的快取（#2093、#2498、#4101）；
-- sandbox-spawner 只在動到它、動到 CI、完整一輪時跑，不准自我跳過，出貨的建置不帶 test-hooks（#1946）；
+- sandbox-spawner 只在動到它、動到 CI、完整一輪時跑（例外見 plan_ci.py 的 `RUST_RE` 上方），不准自我跳過，出貨的建置不帶 test-hooks（#1946）；
+- 沙箱與打包那兩個 job 用得到的 CI 檔，plan_ci.py 沒有一個當成無關（SandboxInputs，#4786）；
 - web 的真瀏覽器 e2e：PR 上只跑出貨的 per-thread，先看跑起來的行程再跑；single 只在完整一輪跑，是自己 build 的獨立 job，不在 static 裡（#1602、#2517、#4326）；
   哪一種 PR 在哪裡跑、gate 要什麼結果是一張真值表（E2ePlacement）；
 - 輕的模式 plan 成功、rust 為 false、e2e_job 不是 true、其餘全是 skipped 時 gate 不起 job，條件涵蓋 gate 的每一個 needs；plan 也寫輕的模式的摘要（#2334）；
@@ -20,6 +21,8 @@
 
 from __future__ import annotations
 
+import ast
+import functools
 import json
 import os
 import re
@@ -27,6 +30,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
@@ -356,7 +360,7 @@ class PackedInstallGate(unittest.TestCase):
 
 
 class CheckOnlyGate(unittest.TestCase):
-    """只改文件或格式檢查腳本的 PR（#4572）：全跑、要掃，但沙箱與打包都不跑。"""
+    """CI 檔只動到無關的那些的 PR（#4572、#4786）：全跑、要掃，但沙箱與打包都不跑。"""
 
     def run_gate(self, **env: str) -> int:
         step = next(s for s in load(CI)['jobs']['gate']['steps'] if s.get('name') == '彙總')
@@ -374,6 +378,195 @@ class CheckOnlyGate(unittest.TestCase):
             for result in ('success', 'failure', 'cancelled'):
                 with self.subTest(job=job, result=result):
                     self.assertNotEqual(self.run_gate(**{job: result}), 0)
+
+
+def yaml_code(node: object) -> str:
+    """YAML 裡會執行的字串；名稱與說明不算。"""
+    if isinstance(node, dict):
+        return '\n'.join(yaml_code(v) for k, v in node.items() if k not in ('name', 'description'))
+    if isinstance(node, list):
+        return '\n'.join(yaml_code(v) for v in node)
+    return without_comment_lines(str(node))
+
+
+def without_comment_lines(text: str) -> str:
+    return '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith(('#', '//')))
+
+
+def python_code(text: str) -> str:
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and ast.get_docstring(node) is not None:
+            node.body[0] = ast.Pass()
+    return ast.unparse(tree)
+
+
+@functools.cache
+def code_of(path: str, text: str) -> str:
+    if path.endswith('.yml'):
+        return yaml_code(yaml.safe_load(text))
+    if path.endswith('.py'):
+        return python_code(text)
+    if path.endswith('.ts'):
+        text = re.sub(r'^\s*/\*.*?\*/', '', text, flags=re.S | re.M)
+    return without_comment_lines(text)
+
+
+def name_pattern(path: str) -> str:
+    """別的檔提到 `path` 時的寫法。Python 用模組名（`import`、`-m`、檔名都認得），TypeScript 的 import 寫 `.js`。"""
+    file = Path(path)
+    if path.startswith('.github/actions/') and file.name == 'action.yml':
+        name = re.escape(str(file.parent))
+    elif file.suffix == '.py':
+        name = re.escape(file.stem)
+    elif file.suffix == '.ts':
+        name = re.escape(file.stem) + r'\.[jt]s'
+    else:
+        name = re.escape(file.name)
+    return rf'(?<![\w-]){name}(?![\w-])'
+
+
+CI_PATH_RE = re.compile(r'\.github(?![\w-])[^\s"\'`)]*')
+# `check_*.py`、`f'check_{name}.py'`、`'check_' + name`：說不出是哪一支。
+CHECK_GLOB_RE = re.compile(r'(?<![\w-])check_(?!\w)\S*')
+
+
+def sandbox_inputs(read: Callable[[str], str]) -> tuple[set[str], set[str]]:
+    """沙箱與打包那兩個 job 用得到的檔，以及說不出是哪個檔的寫法（`.github` 的萬用字元、整個目錄、變數，與 `check_*`）。
+
+    從 ci.yml 的兩個 job 出發，沿著本地 action、`.github/scripts`、`pnpm run` 的腳本與 crate 的 bundle.sh 一路找。
+    只看名字有沒有出現在程式碼裡，註解與說明不算。看不到的：不帶 `.github` 也不帶 `check_` 的寫法（例如 `glob('*.py')`、只寫 `fixtures` 目錄），
+    以及這兩個 job 跑的 vitest 與 Rust 測試自己讀的檔。
+    """
+    files = [p for p in tracked(ROOT) if p.startswith(('.github/', 'harness/scripts/')) or p == f'{SPAWNER_CRATE}/bundle.sh']
+    # 先用純字串比對篩掉絕大多數，再用規則式看前後有沒有別的字。
+    targets = [(p, Path(p).parent.name if Path(p).name == 'action.yml' else Path(p).stem, re.compile(name_pattern(p))) for p in files]
+    ci_paths = {p for p in files if p.startswith('.github/')}
+    actions = {p.removesuffix('/action.yml') for p in ci_paths if p.startswith('.github/actions/')}
+    commands = json.loads(read('package.json'))['scripts']
+    jobs = yaml.safe_load(read('.github/workflows/ci.yml'))['jobs']
+    queue = [yaml_code(jobs['sandbox-spawner']), yaml_code(jobs['packed-install'])]
+    found: set[str] = set()
+    unresolved: set[str] = set()
+    ran: set[str] = set()
+    while queue:
+        code = queue.pop()
+        unresolved |= {m for m in CI_PATH_RE.findall(code) if m not in ci_paths and m not in actions}
+        unresolved |= set(CHECK_GLOB_RE.findall(code))
+        for command in re.findall(r'\bpnpm run ([\w:-]+)', code):
+            if command not in ran:
+                ran.add(command)
+                queue.append(commands[command])
+        for path, word, pattern in targets:
+            if path not in found and word in code and pattern.search(code):
+                found.add(path)
+                if Path(path).suffix in ('.yml', '.py', '.ts', '.sh'):
+                    queue.append(code_of(path, read(path)))
+    return found, unresolved
+
+
+class SandboxInputs(unittest.TestCase):
+    """plan_ci.py 的 `SANDBOX_FREE_RE` 說無關的檔，沙箱與打包真的都用不到（#4786）。"""
+
+    # 鏈上每一種連法各一個，字面值：找的程式壞了、什麼都沒找到時不會綠。
+    REACHED = {
+        '.github/actions/sandbox-spawner/action.yml',
+        '.github/actions/setup/action.yml',
+        '.github/scripts/install-musl-debs.sh',
+        '.github/scripts/cargo_test_parallel.py',
+        '.github/scripts/check_native_inputs.py',
+        '.github/scripts/docker_check.py',
+        '.github/docker/seccomp-no-landlock.json',
+        'harness/native/sandbox-spawner/bundle.sh',
+        'harness/scripts/release/pack.ts',
+        'harness/scripts/release/verify-packed-install.ts',
+        'harness/scripts/workspace-packages.ts',
+    }
+
+    def problems(self, **extra: str) -> tuple[set[str], set[str]]:
+        """`extra` 是 `{檔: 接在後面的文字}`。回傳被當成無關卻用得到的檔，與說不出是哪個檔的寫法。"""
+        unused = set(extra)
+
+        def read(path: str) -> str:
+            unused.discard(path)
+            return (ROOT / path).read_text(encoding='utf-8') + extra.get(path, '')
+
+        found, unresolved = sandbox_inputs(read)
+        self.assertEqual(unused, set(), '改了沒讀到的檔，這個壞樣本什麼都沒驗')
+        return {p for p in found if plan_ci.SANDBOX_FREE_RE.fullmatch(p)}, unresolved
+
+    def test_reaches_every_kind_of_input(self) -> None:
+        found, _ = sandbox_inputs(lambda p: (ROOT / p).read_text(encoding='utf-8'))
+        self.assertLessEqual(self.REACHED, found)
+
+    def test_nothing_the_jobs_use_is_called_unrelated(self) -> None:
+        self.assertEqual(self.problems(), (set(), set()))
+
+    def test_a_used_check_keeps_its_own_test_related(self) -> None:
+        found, _ = sandbox_inputs(lambda p: (ROOT / p).read_text(encoding='utf-8'))
+        used = {p for p in found if p.startswith('.github/scripts/check_')}
+        self.assertIn('.github/scripts/check_native_inputs.py', used)
+        for path in sorted(used):
+            with self.subTest(path=path):
+                self.assertIsNone(plan_ci.SANDBOX_FREE_RE.fullmatch(path.replace('/check_', '/test_check_')))
+
+    def test_a_sample_in_a_file_nobody_reads_is_refused(self) -> None:
+        with self.assertRaises(AssertionError):
+            self.problems(**{'.github/scripts/check_pr.py': '\n'})
+
+    def test_one_more_use_is_red(self) -> None:
+        check = '.github/scripts/check_pr.py'
+        action = '.github/actions/sandbox-spawner/action.yml'
+        step = '\n    - shell: bash\n      run: {}\n'
+        nested = {'.github/scripts/cargo_test_parallel.py': '\nimport project_paths\n', '.github/scripts/project_paths.py': '\nimport check_pr\n'}
+        with self.subTest('隔一層才用到'):
+            self.assertIn(check, self.problems(**nested)[0])
+        for name, path, text in (
+            ('action 多呼叫一支', action, step.format('python3 .github/scripts/check_pr.py')),
+            ('action 用 -m 呼叫', action, step.format('cd .github/scripts/fixtures/.. && python3 -m check_pr')),
+            ('action 的環境變數', action, step.format('python3 "$CHECK"') + f'      env:\n        CHECK: {check}\n'),
+            ('腳本多 import 一支', '.github/scripts/cargo_test_parallel.py', '\nimport check_pr\n'),
+            ('腳本用 from import', '.github/scripts/check_native_inputs.py', '\nfrom check_pr import main as other\n'),
+            ('腳本呼叫', '.github/scripts/docker_check.py', "\nsubprocess.run(['python3', str(ROOT / 'check_pr.py')])\n"),
+            ('shell 腳本呼叫', '.github/scripts/install-musl-debs.sh', f'\npython3 {check}\n'),
+            ('bundle.sh 呼叫', 'harness/native/sandbox-spawner/bundle.sh', f'\npython3 ../../../{check}\n'),
+            ('打包的腳本呼叫', 'harness/scripts/release/pack.ts', f"\nexecFileSync('python3', ['{check}']);\n"),
+        ):
+            with self.subTest(name):
+                self.assertIn(check, self.problems(**{path: text})[0])
+
+    def test_a_reference_that_names_no_file_is_red(self) -> None:
+        for command in (
+            'python3 .github/scripts/check_*.py',
+            'python3 -m unittest discover -s .github/scripts',
+            'python3 .github/scripts/$NAME',
+            'cat .github/workflows/*.yml',
+            'ls .github/actions',
+            'ls .github/**',
+            'cd .github',
+            'for f in scripts/check_*.py; do python3 $f; done',
+        ):
+            with self.subTest(command=command):
+                step = f'\n    - shell: bash\n      run: {command}\n'
+                self.assertNotEqual(self.problems(**{'.github/actions/sandbox-spawner/action.yml': step})[1], set())
+
+    def test_a_script_that_globs_checks_is_red(self) -> None:
+        for code in (
+            "for path in Path(__file__).parent.glob('check_*.py'):\n    main(path)",
+            "importlib.import_module('check_' + 'pr')",
+            "importlib.import_module(f'check_{name}')",
+        ):
+            with self.subTest(code=code):
+                self.assertEqual(len(self.problems(**{'.github/scripts/docker_check.py': f'\n{code}\n'})[1]), 1)
+
+    def test_comments_and_descriptions_are_not_uses(self) -> None:
+        for path, text in (
+            ('.github/actions/sandbox-spawner/action.yml', '\n    # check_pr.py\n    - name: check_pr.py\n      shell: bash\n      run: |\n        # check_pr.py\n        true\n'),
+            ('.github/scripts/cargo_test_parallel.py', '\n# check_pr\nclass A:\n    """check_pr.py"""\n    async def b():\n        """check_pr.py"""\n'),
+            ('harness/scripts/release/pack.ts', '\n  /** check_pr.py\n   check_pr.py */\n  // check_pr.py\n'),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.problems(**{path: text}), (set(), set()))
 
 
 class ChangedFiles(unittest.TestCase):

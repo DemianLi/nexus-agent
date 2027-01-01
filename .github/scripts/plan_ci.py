@@ -94,7 +94,8 @@ FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions|docker)/')
 
 # 沙箱 spawner 的 Rust（#1946）在這幾種情況編：動到它、TS 那一側的接縫與 client（含 `nexus-host-bridge`：per-thread 整合測試的對話行程用它連真的 nexus-host）、CI 自己、packed-install 要跑的一輪（包裡的 spawner 是 sandbox-spawner
 # 那個 job 編的；`plan()` 讓 `pack` 帶上 `rust`）、排隊的完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
-# 例外：功能 PR 的異動全是 `CHECK_ONLY_FILES` 與文件、又沒有一個符合 `RUST_RE` 或 `PACK_RE` 時，不編也不打包（#4572）。
+# 例外：功能 PR 動到的 CI 檔全都符合 `SANDBOX_FREE_RE`，其他的檔又沒有一個符合 `RUST_RE`、`PACK_RE` 或是認不出位置的原始碼檔時，不編也不打包（#4786）。
+# crate 目錄底下的 `.md` 不影響建置與測試，功能 PR 只改它們時不編；`licenses/` 會進出貨的包，照編。
 # per-thread 行程模型（#2341）在 TS 那一側的檔也算接縫（清單見下面 regex 的最後一行）：sandbox-spawner 那個 job 拿同一個 crate 編出的監督行程
 # 跑 `per-thread.integration.test.ts`。serve.ts 與 wire-handler.ts 刻意不算：這兩支常被碰到（量測：2026-11-07 往前 30 天，origin/develop 上碰
 # apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等排隊的完整一輪才測得到。
@@ -104,7 +105,7 @@ _COMPOSITION_TS = (
 )
 RUST_RE = re.compile(
     _COMPOSITION_TS +
-    r'|^native/sandbox-spawner/'
+    r'|^native/sandbox-spawner/(?:licenses/|(?!.*\.md$))'
     r'|^packages/nexus-plugin-workspace-changes/src/git\.'
     r'|^packages/nexus-host-bridge/'
     r'|^apps/harness/src/(sandbox-protocol|sandbox-spawner\S*|tool-process|tool-launcher|ripgrep-sandbox|ripgrep-runner|git-sandbox\S*|mcp-sandbox\S*)\.'
@@ -133,27 +134,15 @@ PACK_RE = re.compile(
 )
 
 
-# 只查文件與格式的腳本：跟沙箱與打包無關。明列檔名，不用萬用字元或前綴；沒列到的檔照跑，漏加只是慢。
-CHECK_ONLY_FILES = frozenset(
-    f'.github/scripts/{name}'
-    for name in (
-        'check_adrs.py',
-        'check_docs_layout.py',
-        'docs_layout.py',
-        'check_md_links.py',
-        'check_pr.py',
-        'check_release_notes.py',
-        'check_upgrade_guides.py',
-        'test_check_adrs.py',
-        'test_check_docs_layout.py',
-        'test_check_md_links.py',
-        'test_check_pr.py',
-        'test_check_release_notes.py',
-        'test_check_upgrade_guides.py',
-        'fixtures/release_notes_original_v0.7.0.md',
-    )
+# 跟沙箱與打包無關的 CI 檔。其餘的 CI 檔一律算有關，包括認不出來的。`plan_ci.py`、`project_paths.py`、`test_ci_workflow.py` 決定沙箱跑不跑、怎麼跑，也算有關。
+# `check_native_inputs.py` 在 sandbox-spawner 的 action 裡跑，它與它的測試排除在外。沙箱或打包的步驟改成用到別支時，
+# `test_ci_workflow.py` 的 `SandboxInputs` 會紅，要在這裡一起排除；它看不到的寫法列在 `sandbox_inputs` 的說明。
+SANDBOX_FREE_RE = re.compile(
+    r'\.github/scripts/(?:(?:test_)?check_(?!native_inputs\.py)[^/]+\.py|test_guardrail_triggers\.py|docs_layout\.py|fixtures/.+)'
+    r'|\.github/workflows/(?:issue-format|pr-edited|audit)\.yml'
 )
-DOC_RE = re.compile(r'^docs/|\.md$')
+# 進 `main` 的 PR 與 `push` 動到 crate 目錄的任何檔都編，包括 `RUST_RE` 不收的 `.md`。
+SPAWNER_DIR = 'native/sandbox-spawner/'
 
 
 def plan(changed: list[str], event: str, base_ref: str, force_full: bool = False) -> dict[str, str]:
@@ -161,21 +150,17 @@ def plan(changed: list[str], event: str, base_ref: str, force_full: bool = False
     unrecognized = any(unknown_source(p) for p in changed)
     changed = [canonical(p) for p in changed]
     feature_pr = event == 'pull_request' and base_ref == 'develop'
+    ci_files = [p for p in changed if FULL_RE.search(p)]
     pack = force_full or unrecognized or any(PACK_RE.search(p) for p in changed)
-    rust = pack or any(RUST_RE.search(p) or FULL_RE.search(p) for p in changed)
-    if feature_pr and not force_full and not any(FULL_RE.search(p) for p in changed) and not unrecognized:
+    rust = pack or any(RUST_RE.search(p) or (not feature_pr and p.startswith(SPAWNER_DIR)) for p in changed)
+    if feature_pr and not force_full and not ci_files and not unrecognized:
         mode, scan = 'light', False
     else:
         mode = 'full'
         scan = force_full or unrecognized or any(TS_RE.search(p) or any(rx.search(p) for rx in SCAN_RES) for p in changed)
-        pack, rust = pack or scan, rust or scan
-        if (
-            feature_pr
-            and not force_full
-            and all(p in CHECK_ONLY_FILES or DOC_RE.search(p) for p in changed)
-            and not any(RUST_RE.search(p) or PACK_RE.search(p) for p in changed)
-        ):
-            pack, rust = False, False
+        # 其他的檔要編沙箱（`rust` 已經是真）時，照動到 CI 的 PR 連打包一起跑。
+        if rust or not feature_pr or not all(SANDBOX_FREE_RE.fullmatch(p) for p in ci_files):
+            pack, rust = pack or scan, rust or scan or bool(ci_files)
     flag = {True: 'true', False: 'false'}
     return {'mode': mode, 'ts': flag[scan], 'rust': flag[rust], 'pack': flag[pack]}
 

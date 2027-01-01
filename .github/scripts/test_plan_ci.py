@@ -398,77 +398,144 @@ class CompositionTest(unittest.TestCase):
 
 
 CHECKS = '.github/scripts/'
-# 期望的清單寫成字面值：拿 `CHECK_ONLY_FILES` 自己當輸入，多列或少列一個檔都看不出來。
-LISTED = frozenset(
-    CHECKS + name
-    for name in (
-        'check_adrs.py',
-        'check_docs_layout.py',
-        'docs_layout.py',
-        'check_md_links.py',
-        'check_pr.py',
-        'check_release_notes.py',
-        'check_upgrade_guides.py',
-        'test_check_adrs.py',
-        'test_check_docs_layout.py',
-        'test_check_md_links.py',
-        'test_check_pr.py',
-        'test_check_release_notes.py',
-        'test_check_upgrade_guides.py',
-        'fixtures/release_notes_original_v0.7.0.md',
-    )
+CRATE = 'harness/native/sandbox-spawner/'
+# 期望寫成字面值：拿 `SANDBOX_FREE_RE` 自己當輸入，多放或少放一個檔都看不出來。
+UNRELATED = (
+    CHECKS + 'check_doc_anchors.py',
+    CHECKS + 'test_check_doc_anchors.py',
+    CHECKS + 'check_exact_pins.py',
+    CHECKS + 'check_pr.py',
+    CHECKS + 'check_audit.py',
+    CHECKS + 'check_brand_new.py',
+    CHECKS + 'test_guardrail_triggers.py',
+    CHECKS + 'docs_layout.py',
+    CHECKS + 'fixtures/guardrail_steps.yml',
+    CHECKS + 'fixtures/nested/a.json',
+    '.github/workflows/issue-format.yml',
+    '.github/workflows/pr-edited.yml',
+    '.github/workflows/audit.yml',
+)
+RELATED = (
+    CHECKS + 'plan_ci.py',
+    CHECKS + 'test_plan_ci.py',
+    CHECKS + 'project_paths.py',
+    CHECKS + 'test_ci_workflow.py',
+    CHECKS + 'check_native_inputs.py',
+    CHECKS + 'test_check_native_inputs.py',
+    CHECKS + 'cargo_test_parallel.py',
+    CHECKS + 'install-musl-debs.sh',
+    CHECKS + 'docker_check.py',
+    CHECKS + 'test_docs_layout.py',
+    CHECKS + 'brand_new.py',
+    CHECKS + 'fixtures.py',
+    CHECKS + 'test_guardrail_steps.py',
+    CHECKS + 'test_guardrail_triggersXpy',
+    CHECKS + 'docs_layoutXpy',
+    CHECKS + 'check_prXpy',
+    CHECKS + 'check_pr.py.bak',
+    CHECKS + 'check_pr.sh',
+    CHECKS + 'check_pr/a.py',
+    CHECKS + 'my_check_pr.py',
+    CHECKS + 'sub/check_pr.py',
+    CHECKS + 'sub/fixtures/a.json',
+    '.github/workflows/ci.yml',
+    '.github/workflows/post-merge.yml',
+    '.github/workflows/brand-new.yml',
+    '.github/workflows/my-audit.yml',
+    '.github/workflows/audit.yml.bak',
+    '.github/workflows/auditXyml',
+    '.github/actions/sandbox-spawner/action.yml',
+    '.github/actions/native-release/action.yml',
+    '.github/actions/check_pr.py',
 )
 SKIPPED_BUILD = {'mode': 'full', 'ts': 'true', 'rust': 'false', 'pack': 'false'}
 EVERYTHING = {'mode': 'full', 'ts': 'true', 'rust': 'true', 'pack': 'true'}
+ANCHORS = [CHECKS + 'check_doc_anchors.py', CHECKS + 'test_check_doc_anchors.py']
 
 
-class CheckOnlyTest(unittest.TestCase):
-    def test_the_list_is_exactly_these_files(self) -> None:
-        self.assertEqual(plan_ci.CHECK_ONLY_FILES, LISTED)
+class SandboxFreeTest(unittest.TestCase):
+    """CI 檔全都跟沙箱無關的功能 PR（#4786）：`mode` 與 `ts` 照樣全跑，其他的檔也用不到時不編、不打包。"""
 
-    def test_every_listed_file_exists(self) -> None:
-        for path in sorted(plan_ci.CHECK_ONLY_FILES):
-            with self.subTest(path=path):
-                self.assertTrue((plan_ci.ROOT / path).is_file())
-
-    def test_listed_files_alone_or_with_documents_build_nothing(self) -> None:
-        for path in sorted(LISTED):
+    def test_unrelated_files_build_nothing(self) -> None:
+        for path in UNRELATED:
             with self.subTest(path=path):
                 self.assertEqual(feature([path]), SKIPPED_BUILD)
-        for document in ('docs/a.md', 'docs/persistence-schema.json', 'README.md', 'harness/packages/nexus-core/README.md'):
-            with self.subTest(document=document):
-                self.assertEqual(feature([CHECKS + 'check_pr.py', document]), SKIPPED_BUILD)
+        self.assertEqual(feature(list(UNRELATED)), SKIPPED_BUILD)
 
-    def test_any_other_file_keeps_everything(self) -> None:
+    def test_only_these_workflows_are_unrelated(self) -> None:
+        found = {p for p in tracked(plan_ci.ROOT) if p.startswith('.github/workflows/') and feature([p]) == SKIPPED_BUILD}
+        self.assertEqual(found, {f'.github/workflows/{name}.yml' for name in ('issue-format', 'pr-edited', 'audit')})
+
+    def test_any_related_file_keeps_everything(self) -> None:
+        for path in RELATED:
+            with self.subTest(path=path):
+                self.assertEqual(feature([path]), EVERYTHING)
+                self.assertEqual(feature([*ANCHORS, path]), EVERYTHING)
+                self.assertEqual(feature([path, *ANCHORS]), EVERYTHING)
+
+    def test_other_files_do_not_bring_the_build_back(self) -> None:
         for other in (
+            'docs/a.md',
+            'README.md',
             'harness/packages/nexus-core/src/index.ts',
-            CHECKS + 'plan_ci.py',
-            CHECKS + 'check_audit.py',
-            CHECKS + 'check_pr.py.bak',
-            CHECKS + 'fixtures/other.json',
-            '.github/workflows/ci.yml',
+            'web/src/App.tsx',
             'unknown.bin',
-            'nexus/harness/src/a.ts',
-            # 只有「`docs/` 開頭」或「`.md` 結尾」算文件。
-            'web/docs/a.css',
-            'docsx/a.css',
-            'a.md.py',
-            'amd',
+            '.github/audit-exceptions.json',
+            CRATE + 'README.md',
         ):
             with self.subTest(other=other):
-                self.assertEqual(feature([CHECKS + 'check_pr.py', other]), EVERYTHING)
+                self.assertEqual(feature([*ANCHORS, other]), SKIPPED_BUILD)
 
-    def test_documents_that_build_inputs_keep_everything(self) -> None:
-        for document in ('THIRD_PARTY_NOTICES.md', 'docs/ownership/direct-deps.json', 'licenses/a.md'):
-            with self.subTest(document=document):
-                self.assertEqual(feature([CHECKS + 'check_pr.py', document]), EVERYTHING)
-        self.assertEqual(feature([CHECKS + 'check_pr.py', 'harness/native/sandbox-spawner/README.md']), EVERYTHING)
+    def test_files_the_build_reads_keep_everything(self) -> None:
+        for other in (
+            CRATE + 'src/main.rs',
+            CRATE + 'licenses/a.md',
+            'harness/apps/harness/src/tool-process.ts',
+            'THIRD_PARTY_NOTICES.md',
+            'docs/ownership/direct-deps.json',
+            'pnpm-lock.yaml',
+            'web/vite.config.ts',
+        ):
+            with self.subTest(other=other):
+                self.assertEqual(feature([*ANCHORS, other]), EVERYTHING)
+
+    def test_a_source_at_an_unknown_place_keeps_everything(self) -> None:
+        for other in ('nexus/harness/src/a.ts', 'brand-new-dir/a.rs'):
+            with self.subTest(other=other):
+                self.assertEqual(feature([*ANCHORS, other]), EVERYTHING)
+
+    def test_docker_inputs_still_build_the_spawner(self) -> None:
+        self.assertEqual(
+            feature(['.github/docker/seccomp-no-landlock.json']),
+            {'mode': 'full', 'ts': 'false', 'rust': 'true', 'pack': 'false'},
+        )
 
     def test_other_runs_keep_everything(self) -> None:
-        changed = [CHECKS + 'check_pr.py']
-        self.assertEqual(plan_ci.plan(changed, 'pull_request', 'develop', force_full=True), EVERYTHING)
-        self.assertEqual(plan_ci.plan(changed, 'pull_request', 'main'), EVERYTHING)
-        self.assertEqual(plan_ci.plan(changed, 'push', ''), EVERYTHING)
+        self.assertEqual(plan_ci.plan(ANCHORS, 'pull_request', 'develop', force_full=True), EVERYTHING)
+        self.assertEqual(plan_ci.plan(['docs/a.md'], 'pull_request', 'develop', force_full=True), EVERYTHING)
+        self.assertEqual(plan_ci.plan(ANCHORS, 'pull_request', 'main'), EVERYTHING)
+        self.assertEqual(plan_ci.plan(ANCHORS, 'push', ''), EVERYTHING)
+
+
+class SpawnerDocumentsTest(unittest.TestCase):
+    def test_documents_in_the_crate_do_not_build_it(self) -> None:
+        for path in (CRATE + 'README.md', CRATE + 'host/tests/fixtures/tls/README.md'):
+            with self.subTest(path=path):
+                self.assertEqual(feature([path]), {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'})
+
+    def test_everything_else_in_the_crate_still_builds_it(self) -> None:
+        for path in ('src/main.rs', 'session-log-vectors.json', 'Cargo.toml', 'host/Cargo.toml', 'licenses/a.md', 'src/a.md.rs', 'README.mdx', 'src/cmd'):
+            with self.subTest(path=path):
+                self.assertEqual(feature([CRATE + path])['rust'], 'true')
+                self.assertEqual(feature([CRATE + 'README.md', CRATE + path])['rust'], 'true')
+
+    def test_runs_on_the_way_to_main_still_build_for_documents(self) -> None:
+        for event, base in (('pull_request', 'main'), ('push', '')):
+            with self.subTest(event=event):
+                self.assertEqual(
+                    plan_ci.plan([CRATE + 'README.md'], event, base),
+                    {'mode': 'full', 'ts': 'false', 'rust': 'true', 'pack': 'false'},
+                )
 
 
 # #3821 表上前四例：PR head 的異動清單（`gh pr diff --name-only`），與合併後那一輪紅在哪些檔。圖是在這一版的樹上建的，不是各自的 head：
