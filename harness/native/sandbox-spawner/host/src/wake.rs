@@ -4,59 +4,31 @@
 //! - [`Waker::wake`] 不會卡：管道滿了（`EAGAIN`）表示讀端本來就可讀，少寫一個位元組不影響；讀端已經關了（`EPIPE`，Rust 執行檔忽略 SIGPIPE）也照樣回。
 //! - 讀端由 [`Wake`] 擁有；寫端由 [`Wake`] 與它發出的每個 [`Waker`] 共用，最後一個放掉才關，所以 `Wake` 活著時讀端讀不到 EOF。讀端先關，`wake` 照樣回。
 
-use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
+use std::io::{self, ErrorKind, PipeReader, PipeWriter, Read, Write};
+use std::os::fd::{AsFd, AsRawFd, RawFd};
 use std::sync::Arc;
 
-#[cfg(target_os = "linux")]
-fn new_pipe(fds: &mut [libc::c_int; 2]) -> io::Result<()> {
-    // SAFETY: `fds` 是兩個 c_int 的陣列，pipe2 成功時寫進兩個新的 fd。
-    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn new_pipe(fds: &mut [libc::c_int; 2]) -> io::Result<()> {
-    // SAFETY: `fds` 是兩個 c_int 的陣列，pipe 成功時寫進兩個新的 fd。
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    for fd in *fds {
-        // SAFETY: fd 剛開出來。
-        let ok = unsafe {
-            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) == 0
-                && libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) == 0
-        };
-        if !ok {
-            let err = io::Error::last_os_error();
-            for fd in *fds {
-                // SAFETY: 兩個 fd 都還歸這裡。
-                unsafe { libc::close(fd) };
-            }
-            return Err(err);
-        }
-    }
-    Ok(())
+fn set_nonblocking(fd: impl AsFd) -> io::Result<()> {
+    let flags = fcntl_getfl(&fd)?;
+    Ok(fcntl_setfl(&fd, flags | OFlags::NONBLOCK)?)
 }
 
 /// 讀端（連同發 [`Waker`] 用的一份寫端）：給宿主 poll、由服務讀乾淨。
 pub struct Wake {
-    read: OwnedFd,
-    write: Arc<OwnedFd>,
+    read: PipeReader,
+    write: Arc<PipeWriter>,
 }
 
 /// 寫端：可以交給別的執行緒。
 #[derive(Clone)]
-pub struct Waker(Arc<OwnedFd>);
+pub struct Waker(Arc<PipeWriter>);
 
 impl Wake {
     pub fn new() -> io::Result<Wake> {
-        let mut fds = [0 as libc::c_int; 2];
-        new_pipe(&mut fds)?;
-        // SAFETY: 兩個 fd 剛由 pipe2（非 Linux 是 pipe）開出來，這裡是唯一的擁有者。
-        let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+        let (read, write) = io::pipe()?;
+        set_nonblocking(&read)?;
+        set_nonblocking(&write)?;
         Ok(Wake {
             read,
             write: Arc::new(write),
@@ -76,15 +48,11 @@ impl Wake {
     pub fn drain(&self) {
         let mut buf = [0u8; 256];
         loop {
-            // SAFETY: 讀進本地的緩衝，長度就是它的大小。
-            let n = unsafe { libc::read(self.fd(), buf.as_mut_ptr().cast(), buf.len()) };
-            if n > 0 {
-                continue;
+            match (&self.read).read(&mut buf) {
+                Ok(n) if n > 0 => {}
+                Err(err) if err.kind() == ErrorKind::Interrupted => {}
+                _ => return,
             }
-            if n < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return;
         }
     }
 }
@@ -93,12 +61,10 @@ impl Waker {
     /// 叫醒讀端。不會卡、不會失敗。
     pub fn wake(&self) {
         loop {
-            // SAFETY: 寫一個位元組的本地值。
-            let n = unsafe { libc::write(self.0.as_raw_fd(), [1u8].as_ptr().cast(), 1) };
-            if n < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
-                continue;
+            match (&*self.0).write(&[1]) {
+                Err(err) if err.kind() == ErrorKind::Interrupted => {}
+                _ => return,
             }
-            return;
         }
     }
 }
@@ -109,29 +75,21 @@ mod tests {
     use nexus_sandbox_spawner::sys::pollfd;
 
     fn readable(fd: RawFd) -> bool {
-        let mut p = pollfd(fd, libc::POLLIN);
-        // SAFETY: 一個 pollfd，不等。
-        unsafe { libc::poll(&mut p, 1, 0) == 1 }
+        crate::sys::poll(&mut [pollfd(fd, libc::POLLIN)], 0).expect("poll 得了") == 1
     }
 
-    fn flags(fd: RawFd) -> (libc::c_int, libc::c_int) {
-        // SAFETY: 只查 fd 的旗標。
-        unsafe {
-            (
-                libc::fcntl(fd, libc::F_GETFD),
-                libc::fcntl(fd, libc::F_GETFL),
-            )
-        }
+    fn assert_flags(fd: impl AsFd) {
+        let fd_flags = rustix::io::fcntl_getfd(&fd).expect("讀得到 fd 旗標");
+        let fl_flags = fcntl_getfl(&fd).expect("讀得到檔案旗標");
+        assert!(fd_flags.contains(rustix::io::FdFlags::CLOEXEC));
+        assert!(fl_flags.contains(OFlags::NONBLOCK));
     }
 
     #[test]
     fn 兩端都是_cloexec_與非阻塞() {
         let wake = Wake::new().expect("開管道");
-        for fd in [wake.fd(), wake.write.as_raw_fd()] {
-            let (fd_flags, fl_flags) = flags(fd);
-            assert_ne!(fd_flags & libc::FD_CLOEXEC, 0);
-            assert_ne!(fl_flags & libc::O_NONBLOCK, 0);
-        }
+        assert_flags(&wake.read);
+        assert_flags(&*wake.write);
     }
 
     #[test]
