@@ -1213,7 +1213,9 @@ function defaultsAsOptional(node: SchemaNode, properties: unknown): SchemaNode {
   return out['default'] === null ? withoutNull(out) : out;
 }
 
-/** `anyOf` 或 `type` 陣列拿掉 null 那一種；只剩一種時攤平。兩者都沒有 null 可拿時原樣。 */
+/**
+ * `anyOf`（有它就不看 `type`）或 `type` 陣列拿掉 null 那一種與 `default`；只剩一種時攤平。沒有 null 可拿、或只有 null 一種時原樣。
+ */
 function withoutNull(node: SchemaNode): SchemaNode {
   const { default: _null, anyOf, type, ...rest } = node;
   if (Array.isArray(anyOf)) {

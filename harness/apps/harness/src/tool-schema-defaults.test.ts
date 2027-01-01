@@ -57,13 +57,14 @@ describe('有預設值的工具參數', () => {
     60_000,
   );
 
-  it('四支工具省略有預設值的參數，照預設值執行', async () => {
+  it('四支工具省略有預設值的參數照預設值執行；照舊明確帶 null 也收', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-tool-defaults-'));
     cleanup.defer(() => rm(root, { recursive: true, force: true }));
     await writeFile(join(root, 'a.txt'), 'first needle\nsecond needle\n');
     const calls = [
       { name: 'ls', args: {} },
       { name: 'grep', args: { pattern: 'needle' } },
+      { name: 'grep', args: { pattern: 'needle', glob: null, max_count: null } },
       { name: 'read_file', args: { file_path: '/a.txt' } },
       { name: 'edit_file', args: { file_path: '/a.txt', old_string: 'first', new_string: '1st' } },
     ];
@@ -94,7 +95,8 @@ describe('有預設值的工具參數', () => {
     expect(results.map((each) => [each.name, each.status ?? 'success'])).toEqual(
       calls.map((call) => [call.name, 'success']),
     );
-    const [listed, found, read] = results.map((each) => each.text);
+    const [listed, found, foundWithNull, read] = results.map((each) => each.text);
+    expect(foundWithNull).toBe(found);
     expect(listed).toContain('/a.txt');
     expect(found).toContain('first needle');
     expect(found).toContain('second needle');

@@ -698,7 +698,8 @@ describe('已知的差異', () => {
       keepEmpty: { type: 'object', properties: {}, required: [] },
       plain: { type: 'string' },
     },
-    required: ['flag', 'typed', 'any', 'plain', 'nested', 'toString'],
+    required: ['flag', 'typed', 'any', 'plain', 'nested', 'ghost'],
+    anyOf: [{ required: ['flag'] }],
   });
 
   it('非 MCP 工具：有 `default` 的不列必填，拿掉安全整數上下限與「預設 null 又可為 null」', () => {
@@ -729,11 +730,34 @@ describe('已知的差異', () => {
         keepEmpty: { type: 'object', properties: {}, required: [] },
         plain: { type: 'string' },
       },
-      required: ['plain', 'nested', 'toString'],
+      required: ['plain', 'nested', 'ghost'],
+      anyOf: [{ required: ['flag'] }],
     };
     expect(sent.function.parameters).toEqual(expected);
     // `bindTools` 轉過一次，送請求前再轉一次。
     expect((toCompletionsTool(sent, {}) as typeof tool).function.parameters).toEqual(expected);
+  });
+
+  it.each(['x', 'mcpx', 'a_mcp__b'])(
+    '名字不是 `mcp__` 開頭、沒寫 `type`、`strict: false` 的 %s 照樣精簡',
+    (name) => {
+      const parameters = {
+        type: 'object',
+        properties: { n: { type: 'number', default: 1 } },
+        required: ['n'],
+      };
+      const bare = { function: { name, parameters } };
+      const typed = { type: 'function', function: { name, parameters, strict: false } };
+      for (const tool of [bare, typed]) {
+        const sent = toCompletionsTool(tool, {}) as typeof bare;
+        expect(sent.function.parameters).not.toHaveProperty('required');
+      }
+    },
+  );
+
+  it('沒有 `function` 的形狀原樣交回', () => {
+    const tool = { name: 'x', input_schema: { type: 'object' } };
+    expect(toCompletionsTool(tool, {})).toEqual({ name: 'x', input_schema: { type: 'object' } });
   });
 
   it('MCP 工具與 `strict` 工具：同樣的寫法原樣送', () => {
