@@ -80,7 +80,7 @@ NAME_UNITS = {
 }
 
 # 兩個字母以上的英文單位不分大小寫；單一字母的要分，`S`、`b` 是別的意思。
-ANY_CASE = {name.lower(): name for name in UNITS if name.isascii() and len(name) > 1}
+ANY_CASE = {name.lower(): name for name in UNITS if len(name) > 1}
 UNIT = '|'.join(f'(?i:{name})' if name.lower() in ANY_CASE else name for name in sorted(UNITS, key=len, reverse=True))
 DIGITS = r'(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+(?:_+\d+)*)(?:\.\d+)?'
 ALONE = r'(?<![A-Za-z0-9_])(?<!\d\.)'

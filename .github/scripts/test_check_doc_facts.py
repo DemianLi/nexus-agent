@@ -270,6 +270,9 @@ class Evaluate(WithRepo):
             repo = Repo(Path('/'), [file, child])
             repo._texts = {file: 'mod frames;\npub const OUT: usize = frames::MAX;\n', child: 'pub const MAX: usize = 6;\n'}
             self.check(repo, file, 'OUT', expected, f'{file} {child}')
+        repo = Repo(Path('/'), ['x/src/a.rs', 'x/src/a/frames.rs'])
+        repo._texts = {'x/src/a.rs': 'use tokio as frames;\npub const OUT: usize = frames::MAX;\n', 'x/src/a/frames.rs': 'pub const MAX: usize = 6;\n'}
+        self.check(repo, 'x/src/a.rs', 'OUT', None, '改過名的模組')
 
     def check(self, repo: Repo, path: str, name: str, expected: int | None, why: str) -> None:
         with self.subTest(why):
@@ -292,7 +295,7 @@ class Evaluate(WithRepo):
             self.repo._texts[path] = source
             with self.subTest(source), self.assertRaisesRegex(Mismatch, why):
                 self.value(path, 'A')
-        self.repo._texts['src/a.rs'] = 'const LONG_NAME: u8 =\n    5;\nconst TIGHT: u8=5;\n'
+        self.repo._texts['src/a.rs'] = '#[cfg(test)]\nuse x::Y;\nconst LONG_NAME: u8 =\n    5;\nconst TIGHT: u8=5;\n'
         for name in ('LONG_NAME', 'TIGHT'):
             self.assertEqual(self.value('src/a.rs', name), Value(Fraction(5)))
 
