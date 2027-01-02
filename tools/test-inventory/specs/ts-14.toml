@@ -2138,6 +2138,14 @@ at = "src/supervisor-client.test.ts:389"
 asserts = 3
 proved = "第 2 個：監聽拆了"
 
+[[mutation]]
+id = "process-down-reported-as-channel-gone"
+how = "行程結束時拿控制通道斷了那個錯去拒在等的核准"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "          approval.reject(new Error(`thread \"${event.threadId}\" 的行程結束了（${event.cause}）`));"
+new = "          approval.reject(new SupervisorGoneError());"
+
 [[proof]]
 id = "ts14-103"
 test = "ts:src/supervisor-client.test.ts > SupervisorClient > 那條 thread 先 down 的 approve 丟錯，別條的照等"
