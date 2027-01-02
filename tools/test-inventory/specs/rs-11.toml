@@ -1,0 +1,390 @@
+# rs-11：底座測試逐條證明（#4856）。格式見 ../README.md。
+
+[[mutation]]
+id = "broken-list-counts-after-ready"
+how = "宿主設定壞了的那條路把「不算進連續失敗」寫成算進"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "self.host_failed(false, host.started.elapsed());"
+new = "self.host_failed(true, host.started.elapsed());"
+
+[[proof]]
+id = "rs11-001"
+test = "rs:tests/supervisor.rs > a_list_that_stays_broken_after_ready_never_counts_toward_the_failure_limit"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:3101"
+behavior = "ready 過之後清單一直壞：不算進連續失敗次數，超過 --host-start-failures 也照退避重起、不停機"
+mutation = "broken-list-counts-after-ready"
+why = "上限是 2，算進去的話第二次壞掉就整台停機，宿主壞掉的紀錄到不了三筆"
+at = "tests/supervisor.rs:3371"
+asserts = 4
+proved = "第 1 個：壞掉的紀錄超過上限（3 筆大於上限 2）"
+
+[[mutation]]
+id = "synced-sent-twice"
+how = "整張表送完的 `synced` 記號送了兩次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                        host.proc\n                            .chan\n                            .send(&encode_host_command(&HostCommand::Synced));\n"
+new = "                        host.proc\n                            .chan\n                            .send(&encode_host_command(&HostCommand::Synced));\n                        host.proc\n                            .chan\n                            .send(&encode_host_command(&HostCommand::Synced));\n"
+
+[[proof]]
+id = "rs11-002"
+test = "rs:tests/supervisor.rs > the_table_is_followed_by_exactly_one_synced_and_later_grants_come_after_it"
+origin = "harness/native/sandbox-spawner/README.md:159"
+behavior = "宿主 ready 後整張身分表後面恰好一筆 synced，之後起的行程的 grant 在它後面"
+mutation = "synced-sent-twice"
+why = "synced 送兩次，第一段裡數到兩筆"
+at = "tests/supervisor.rs:3421"
+asserts = 6
+proved = "第 2 個：synced 恰好一筆"
+
+[[mutation]]
+id = "empty-table-not-synced"
+how = "表是空的就省掉 `synced`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    if let Some(host) = self.host.as_mut() {\n                        for command in grants.into_iter().chain(quarantines) {"
+new = "                    let empty = grants.is_empty() && quarantines.is_empty();\n                    if let Some(host) = self.host.as_mut().filter(|_| !empty) {\n                        for command in grants.into_iter().chain(quarantines) {"
+
+[[proof]]
+id = "rs11-003"
+test = "rs:tests/supervisor.rs > a_restarted_host_with_an_empty_table_is_still_synced"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:2781"
+behavior = "宿主重起而身分表是空的時，仍要送 synced，否則宿主永遠不讀連線"
+mutation = "empty-table-not-synced"
+why = "前台不在、沒有對話行程時重起的宿主什麼都收不到，第二段永遠沒有 synced"
+at = "tests/supervisor.rs:3456"
+asserts = 3
+proved = "第 2 個：第二個宿主收得到 synced"
+
+[[mutation]]
+id = "ready-failures-also-counted"
+how = "宿主結束一律算進連續失敗次數，沒看 ready 過沒有"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "self.host_failed(!host.ready, host.started.elapsed());"
+new = "self.host_failed(true, host.started.elapsed());"
+
+[[proof]]
+id = "rs11-004"
+test = "rs:tests/supervisor.rs > a_host_that_dies_after_ready_restarts_with_the_whole_table_and_never_stops_everything"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:69"
+behavior = "ready 之後宿主死了只退避重起，不算進停機的失敗次數；新宿主拿到整張表"
+mutation = "ready-failures-also-counted"
+why = "上限是 1，ready 之後的第一次死掉就整台停機，第二個宿主不會起，等不到它收到前台的 grant"
+at = "tests/supervisor.rs:3476"
+asserts = 8
+proved = "第 1 個：宿主重起並收到整張表"
+
+[[mutation]]
+id = "new-host-restarts-conversations"
+how = "重起的宿主 ready 後，監督行程把既有對話行程殺掉要它們重來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    self.host_ever_ready = true;\n"
+new = "                    if std::mem::replace(&mut self.host_ever_ready, true) {\n                        for conversation in &mut self.conversations {\n                            conversation.proc.kill_now();\n                        }\n                    }\n"
+
+[[proof]]
+id = "rs11-005"
+test = "rs:tests/supervisor.rs > a_host_that_dies_after_ready_leaves_a_bound_pair_alone"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:3101"
+behavior = "宿主死掉重起不動已經綁好的一對：不送 down、行程不換"
+mutation = "new-host-restarts-conversations"
+why = "重起的宿主 ready 時葉子被殺，前台先收到這條的 down，再要 a 的那次拿到 down 而不是 up"
+at = "tests/supervisor.rs:3557"
+top = "tests/supervisor.rs:443"
+asserts = 9
+proved = "第 1 個：再要一次拿到原來的 up（up_of 收到 down 就 panic）"
+
+[[mutation]]
+id = "revoke-sent-to-stopping-host"
+how = "收屍撤銷時沒排除正在停的宿主"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "identities.contains(&pid),\n                    u32::try_from(pid),\n                    host.as_mut()\n                        .filter(|host| host.ready && host.proc.stop.is_none()),"
+new = "identities.contains(&pid),\n                    u32::try_from(pid),\n                    host.as_mut()\n                        .filter(|host| host.ready),"
+
+[[proof]]
+id = "rs11-006"
+test = "rs:tests/supervisor.rs > a_second_stop_signal_sends_no_revoke_to_the_host_it_just_killed"
+origin = "harness/native/sandbox-spawner/README.md:234"
+behavior = "停機中第二個訊號殺掉宿主與對話行程後，收屍不把撤銷送給寫端已關的宿主"
+mutation = "revoke-sent-to-stopping-host"
+why = "寫端關了的宿主 flush 不出去，印出「收不下撤銷」"
+at = "tests/supervisor.rs:3590"
+asserts = 5
+proved = "唯一一個 stderr 斷言"
+
+[[mutation]]
+id = "deaf-host-killed-without-marking"
+how = "撤銷寫不進去時只對宿主送 SIGKILL，沒記下它已經在收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "say!(\"宿主 {} 收不下撤銷，殺掉它\", host.proc.pid);\n                        host.proc.kill_now();"
+new = "say!(\"宿主 {} 收不下撤銷，殺掉它\", host.proc.pid);\n                        process::signal_group(host.proc.pid, libc::SIGKILL);"
+
+[[proof]]
+id = "rs11-007"
+test = "rs:tests/supervisor.rs > a_host_that_cannot_take_a_revoke_is_killed_once_per_reap_and_restarts"
+origin = "harness/native/sandbox-spawner/README.md:235"
+behavior = "同一輪收屍兩個身分、宿主收不下撤銷：只印一次、只殺一次，之後照退避重起"
+mutation = "deaf-host-killed-without-marking"
+why = "沒標記的話第二個身分又往同一個宿主送、又失敗，訊息印兩次"
+at = "tests/supervisor.rs:3628"
+asserts = 6
+proved = "第 3 個：只印一次"
+
+[[mutation]]
+id = "live-unregistered-also-violation"
+how = "活著行程的 unregistered 記完警告沒有返回，接著照違規處理"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "不隔離、不寫稽核\");\n            return;\n        }"
+new = "不隔離、不寫稽核\");\n        }"
+
+[[proof]]
+id = "rs11-008"
+test = "rs:tests/supervisor.rs > an_unregistered_report_for_a_live_conversation_neither_quarantines_nor_audits"
+origin = "harness/native/sandbox-spawner/README.md:185"
+behavior = "活著、沒被隔離的對話行程被回報 unregistered：不隔離、不寫稽核，只記警告"
+mutation = "live-unregistered-also-violation"
+why = "警告照印，但接著又照違規寫一筆 protocol 稽核"
+at = "tests/supervisor.rs:3667"
+asserts = 3
+proved = "第 3 個：protocol 稽核 0 筆"
+
+[[mutation]]
+id = "quarantine-only-sent-for-front"
+how = "隔離指令只對前台送給宿主"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            newly,\n            u32::try_from(pid),"
+new = "            newly && role == \"front\",\n            u32::try_from(pid),"
+
+[[proof]]
+id = "rs11-009"
+test = "rs:tests/supervisor.rs > a_violation_quarantines_the_live_identity_on_the_host"
+origin = "harness/native/sandbox-spawner/README.md:184"
+behavior = "活著的對話行程被報違規：經控制通道對那個 pid 送 quarantine、寫稽核、不殺它"
+mutation = "quarantine-only-sent-for-front"
+why = "對話行程不在被送的角色裡，假宿主永遠收不到 quarantine"
+at = "tests/supervisor.rs:3688"
+asserts = 3
+proved = "第 1 個：宿主收到 quarantine"
+
+[[mutation]]
+id = "repeat-violation-counted-as-new"
+how = "已經隔離的對話行程再被報時，仍當成剛隔離"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "!std::mem::replace(&mut conversation.quarantined, true),"
+new = "{\n                    conversation.quarantined = true;\n                    true\n                },"
+
+[[proof]]
+id = "rs11-010"
+test = "rs:tests/supervisor.rs > a_second_violation_for_a_quarantined_conversation_is_neither_audited_nor_resent"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:2909"
+behavior = "已隔離的對話行程再被報違規：稽核不再寫、不補送第二次 quarantine"
+mutation = "repeat-violation-counted-as-new"
+why = "第二則回報又被當成剛隔離，quarantine 送兩次"
+at = "tests/supervisor.rs:3746"
+asserts = 5
+proved = "第 4 個：quarantine 一次、revoke 一次"
+
+[[mutation]]
+id = "generation-only-checks-zero"
+how = "認回報屬於哪個行程時只擋序號 0，沒比序號"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "generation.is_none_or(|g| g == own || (g == 0 && quarantined))"
+new = "generation.is_none_or(|g| g != 0 || own == 0 || quarantined)"
+
+[[proof]]
+id = "rs11-011"
+test = "rs:tests/supervisor.rs > a_violation_with_a_stale_generation_neither_quarantines_nor_revokes"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:2910"
+behavior = "回報的序號不是現在那個行程的：只寫稽核、role 記 unknown，不隔離、不送 revoke"
+mutation = "generation-only-checks-zero"
+why = "大 1 的舊序號也認成現在的行程，稽核的 role 變 conversation"
+at = "tests/supervisor.rs:3778"
+asserts = 3
+proved = "第 2 個：稽核 role 是 unknown"
+
+[[mutation]]
+id = "zero-generation-matches-anyone"
+how = "序號 0 的回報認給任何同 pid 的行程，沒要求它已經隔離"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "g == own || (g == 0 && quarantined)"
+new = "g == own || g == 0"
+
+[[proof]]
+id = "rs11-012"
+test = "rs:tests/supervisor.rs > a_zero_generation_violation_for_a_conversation_that_is_not_quarantined_is_only_audited"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:2911"
+behavior = "沒被隔離的對話行程收到序號 0 的違規：只寫稽核、role 記 unknown，不隔離"
+mutation = "zero-generation-matches-anyone"
+why = "0 被當成現在這個行程，稽核記成 conversation"
+at = "tests/supervisor.rs:3809"
+asserts = 3
+proved = "第 2 個：稽核 role 是 unknown"
+
+[[mutation]]
+id = "zero-generation-never-matches"
+how = "序號 0 一律當成對不上，沒認已經隔離的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "g == own || (g == 0 && quarantined)"
+new = "g == own || (g == 0 && quarantined && own == 0)"
+
+[[proof]]
+id = "rs11-013"
+test = "rs:tests/supervisor.rs > a_zero_generation_violation_for_a_quarantined_conversation_is_recognised"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:2911"
+behavior = "已隔離的對話行程被報序號 0：認得是它，稽核不再寫、不補送"
+mutation = "zero-generation-never-matches"
+why = "隔離後的 0 對不上任何行程，多寫一筆 role 是 unknown 的稽核"
+at = "tests/supervisor.rs:3844"
+asserts = 4
+proved = "第 2 個：protocol 稽核只有一筆"
+
+[[mutation]]
+id = "forwarded-unregistered-always-audited"
+how = "由 unregistered 轉來的違規（沒有序號）一律寫稽核"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if newly || role == \"unknown\" {"
+new = "if newly || role == \"unknown\" || generation.is_none() {"
+
+[[proof]]
+id = "rs11-014"
+test = "rs:tests/supervisor.rs > an_unregistered_report_for_a_quarantined_conversation_is_not_audited_again"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:2907"
+behavior = "已隔離的對話行程被報 unregistered：稽核不再寫、不記警告"
+mutation = "forwarded-unregistered-always-audited"
+why = "轉來的那筆不看是不是剛隔離，稽核多一行"
+at = "tests/supervisor.rs:3880"
+asserts = 5
+proved = "第 2 個：protocol 稽核只有一筆"
+
+[[mutation]]
+id = "strangers-also-quarantined"
+how = "對不上任何行程的回報也送 quarantine"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            newly,\n            u32::try_from(pid),"
+new = "            newly || role == \"unknown\",\n            u32::try_from(pid),"
+
+[[proof]]
+id = "rs11-015"
+test = "rs:tests/supervisor.rs > reports_for_a_pid_that_is_not_ours_send_no_quarantine"
+origin = "harness/native/sandbox-spawner/README.md:184"
+behavior = "不是我們的 pid 被報違規：只寫稽核，不送 quarantine"
+mutation = "strangers-also-quarantined"
+why = "pid 0 那筆違規也送出 quarantine 0"
+at = "tests/supervisor.rs:3914"
+literal_note = "unknown 是產品裡認不出身分時的角色名，改壞是對這一類身分多送指令，不是認測試案例"
+asserts = 6
+proved = "第 2 個：宿主沒收到 quarantine 0"
+
+[[mutation]]
+id = "quarantined-conversation-still-granted"
+how = "整張身分表沒排除被隔離的對話行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".find(|c| c.proc.pid == pid && !c.quarantined)?;"
+new = ".find(|c| c.proc.pid == pid)?;"
+
+[[proof]]
+id = "rs11-016"
+test = "rs:tests/supervisor.rs > a_quarantined_conversation_is_left_out_of_the_table_sent_to_a_restarted_host"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:64"
+behavior = "宿主重起後重送的表沒有被隔離行程的 grant、有它的 quarantine"
+mutation = "quarantined-conversation-still-granted"
+why = "重送的表裡又出現 a 的 grant"
+at = "tests/supervisor.rs:3990"
+asserts = 6
+proved = "第 4 個：重送的表沒有 a 的 grant"
+
+[[mutation]]
+id = "restart-forgets-front-quarantine"
+how = "算哪些身分要重送 quarantine 時漏了前台"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "(self.front_quarantined && self.front.as_ref().is_some_and(|front| front.pid == pid))\n            || self"
+new = "(false && self.front_quarantined && self.front.as_ref().is_some_and(|front| front.pid == pid))\n            || self"
+
+[[proof]]
+id = "rs11-017"
+test = "rs:tests/supervisor.rs > a_quarantined_front_is_still_quarantined_on_a_restarted_host"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:64"
+behavior = "前台被隔離後，宿主重起收到的表裡它只有 quarantine、沒有 grant，其他身分只有 grant"
+mutation = "restart-forgets-front-quarantine"
+why = "重送的表少了前台的 quarantine 那一行，跟整張期望表不同"
+at = "tests/supervisor.rs:4067"
+top = "tests/supervisor.rs:4053"
+at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式的整張表比對（前台那一份）"
+
+[[mutation]]
+id = "restart-forgets-composition-quarantine"
+how = "算哪些身分要重送 quarantine 時漏了組合行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                .compositions\n                .iter()\n                .any(|p| p.proc.pid == pid && p.quarantined)"
+new = "                .compositions\n                .iter()\n                .any(|p| p.proc.pid == pid && p.quarantined && p.generation == 0)"
+
+[[proof]]
+id = "rs11-018"
+test = "rs:tests/supervisor.rs > a_quarantined_composition_is_still_quarantined_on_a_restarted_host"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:64"
+behavior = "組合行程被隔離後，宿主重起收到的表裡它只有 quarantine、沒有 grant"
+mutation = "restart-forgets-composition-quarantine"
+why = "重送的表少了組合行程的 quarantine 那一行"
+at = "tests/supervisor.rs:4072"
+top = "tests/supervisor.rs:4053"
+at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式的整張表比對（組合行程那一份）"
+
+[[mutation]]
+id = "any-quarantined-conversation-quarantines-all"
+how = "判斷某 pid 有沒有隔離時，只要有任何對話行程被隔離就算"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".any(|c| c.proc.pid == pid && c.quarantined)"
+new = ".any(|c| c.quarantined)"
+
+[[proof]]
+id = "rs11-019"
+test = "rs:tests/supervisor.rs > a_quarantined_conversation_is_the_only_one_quarantined_on_a_restarted_host"
+origin = "harness/native/sandbox-spawner/README.md:238"
+behavior = "只有違規的對話行程在重起的宿主上被隔離，其他每個身分只有自己的 grant"
+mutation = "any-quarantined-conversation-quarantines-all"
+why = "重送時每個身分都多一筆 quarantine，跟期望表不同"
+at = "tests/supervisor.rs:4077"
+top = "tests/supervisor.rs:4053"
+at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式的整張表比對（對話行程那一份），即只有它被隔離"
+
+[[mutation]]
+id = "host-exit-rotates-tokens"
+how = "宿主死掉時把每個對話行程的 token 換新（重送表帶新 token）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let Some(host) = self.host.take() else { return };\n"
+new = "let Some(host) = self.host.take() else { return };\n            for conversation in &mut self.conversations {\n                conversation.token = new_token().unwrap_or_default();\n            }\n"
+
+[[proof]]
+id = "rs11-020"
+test = "rs:tests/supervisor.rs > after_a_host_restart_conversations_reconnect_with_the_same_token"
+origin = "harness/native/sandbox-spawner/README.md:69"
+behavior = "宿主重起後對話行程用原本的 token 重連得上，因為監督行程把同一份身分重送"
+mutation = "host-exit-rotates-tokens"
+why = "新宿主拿到的是新 token，對話行程手上是舊的，hello 被拒、連不上"
+at = "tests/supervisor.rs:4097"
+at_note = "wait_host_hello 標了 track_caller，裡面的 assert 記在呼叫它的這一行：驗的就是新宿主回了 hello"
+asserts = 2
+proved = "輔助函式：等到宿主回 hello（重連成功）"
