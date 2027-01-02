@@ -831,3 +831,935 @@ why = "綠：理由同 rs-04-0042"
 [[note]]
 run = "rs-04-0047"
 why = "綠：新列的提供者還沒 ACTIVE 時消費者看不到，停在等待，之後提供者起來、事件叫它重解析就看到了，切換前後結果一樣"
+
+# ── kernel.rs ──
+
+[[mutation]]
+id = "unloading-state-skipped"
+how = "開始卸載時忘了轉成 Unloading"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        f.phase = Phase::WaitDependents;\n        self.set_state(id, State::Unloading);\n"
+new = "        f.phase = Phase::WaitDependents;\n"
+
+[[mutation]]
+id = "missing-dependency-ignored"
+how = "依賴解析不到時沒擋住，照樣 apply"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "Resolve::Missing => missing |= required || self.awaits_candidate(id, &decl.0),"
+new = "Resolve::Missing => missing |= self.awaits_candidate(id, &decl.0),"
+
+[[mutation]]
+id = "undeclared-not-checked"
+how = "讀服務時漏了查有沒有宣告 inject"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        if !f.inject.iter().any(|(n, _)| n == name) {\n            return Err(KernelError::Undeclared { service: name });\n        }\n        let uid = f"
+new = "        let uid = f"
+
+[[mutation]]
+id = "type-mismatch-reported-inactive"
+how = "型別不對當成沒有這個服務回"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/service.rs"
+old = "    if imp.type_id != TypeId::of::<S>() {\n        return Err(KernelError::TypeMismatch { service: S::NAME });\n    }\n    imp.value\n        .downcast_ref::<S>()\n        .ok_or(KernelError::TypeMismatch { service: S::NAME })"
+new = "    imp.value\n        .downcast_ref::<S>()\n        .ok_or(KernelError::Inactive { service: S::NAME })"
+
+[[mutation]]
+id = "duplicate-name-accepted-k"
+how = "登記服務時漏了同名同主體的檢查"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/service.rs"
+old = "        if let Some(&uid) = self.by_name.get(&(imp.name, imp.subject.clone())) {\n            return Err(uid);\n        }\n        self.next_uid += 1;\n        let uid = self.next_uid;\n        self.by_name"
+new = "        self.next_uid += 1;\n        let uid = self.next_uid;\n        self.by_name"
+
+[[mutation]]
+id = "dependents-not-rebuilt"
+how = "提供者換掉時綁著它的列不跟著建候選"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = ".is_some_and(|f| f.committed.iter().any(|(_, uid)| moved.contains(uid)))"
+new = ".is_some_and(|f| f.committed.iter().any(|(_, uid)| moved.contains(uid) && plan.adds.len() > usize::MAX - 1))"
+
+[[mutation]]
+id = "provider-does-not-wait-k"
+how = "提供者收尾不等綁著它的消費者先離開"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "            if waiting {\n                return;\n            }\n            self.begin_disposing(id);"
+new = "            let _ = waiting;\n            self.begin_disposing(id);"
+
+[[mutation]]
+id = "effects-disposed-forward"
+how = "effect 照登記的順序收，不是反序"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "while let Some(entry) = self.fiber_mut(id).and_then(|f| f.entries.pop()) {"
+new = "while let Some(entry) = self.fiber_mut(id).and_then(|f| (!f.entries.is_empty()).then(|| f.entries.remove(0))) {"
+
+[[mutation]]
+id = "parent-does-not-wait-children"
+how = "父 fiber 不等子 fiber 收完就結束卸載"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                    PendingDispose::Child(c) => alive_children.contains(c),"
+new = "                    PendingDispose::Child(_) => false,"
+
+[[mutation]]
+id = "failed-fiber-keeps-effects"
+how = "apply 失敗的 fiber 卸載時沒收它登記的收尾工作"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                Entry::Effect { label, mut effect } => {\n"
+new = "                Entry::Effect { label, mut effect } => {\n                    if self.fiber(id).is_some_and(|f| f.error.is_some()) {\n                        continue;\n                    }\n"
+
+[[mutation]]
+id = "failed-row-treated-unchanged"
+how = "比對列有沒有變時漏了「失敗過的要重建」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                && f.error.is_none()\n"
+new = ""
+
+[[mutation]]
+id = "bad-row-skipped-on-commit"
+how = "提交時照啟動時的做法跳過解析不過的列，不整棵拒絕"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                    let (inject, plugin) =\n                        self.prepare(&spec, config)\n                            .map_err(|e| CommitError::Config {\n                                row: here.clone(),\n                                error: config_error(e),\n                            })?;"
+new = "                    let Ok((inject, plugin)) = self.prepare(&spec, config) else {\n                        continue;\n                    };"
+
+[[mutation]]
+id = "poll-before-apply"
+how = "run 裡先 poll 再做記下來的轉換"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        self.now = now;\n        self.settle();\n        self.poll_pending();"
+new = "        self.now = now;\n        self.poll_pending();\n        self.settle();"
+
+[[mutation]]
+id = "timeout-not-cancelled"
+how = "apply 逾時時漏了叫插件 cancel"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                        self.cancel_plugin(id);\n                        if let Some(plugin)"
+new = "                        if let Some(plugin)"
+
+[[mutation]]
+id = "dispose-no-cancel"
+how = "apply 途中被要求收掉時直接卸載，沒叫插件 cancel"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                    self.cancel_plugin(id);\n                    self.start_unload(id);"
+new = "                    self.start_unload(id);"
+
+[[mutation]]
+id = "dispose-timeout-no-cancel"
+how = "收尾逾時時漏了叫 effect 的 cancel"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                        effect.cancel();\n"
+new = ""
+
+[[mutation]]
+id = "never-loaded-not-unloaded"
+how = "從沒啟用過的 fiber 被收掉時不經卸載直接算收完"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        } else if !f.alive && !f.drained {\n            self.start_unload(id);\n        } else {"
+new = "        } else {"
+
+[[mutation]]
+id = "self-disabled-shown-as-failed"
+how = "健康狀態把自我停用併成失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "(Some(reason), _) => Health::SelfDisabled(reason.clone()),"
+new = "(Some(reason), _) => Health::Failed(reason.clone()),"
+
+[[mutation]]
+id = "off-rows-not-required"
+how = "check_required 漏了被設定停用的必掛列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "for r in self.rejected.iter().filter(|r| r.required) {"
+new = "for r in self.rejected.iter().filter(|r| r.required && !matches!(r.reason, Reject::Off)) {"
+
+[[mutation]]
+id = "unknown-keys-ignored"
+how = "設定有不認得的鍵時不回錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/config.rs"
+old = "        if unknown.is_empty() {"
+new = "        if unknown.is_empty() || true {"
+
+[[mutation]]
+id = "disabled-group-mounted"
+how = "停用的 group 照樣掛下去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "                Row::Group {\n                    disabled: true,\n                    rows,\n                    ..\n                } => self.reject_off(parent, rows),\n                Row::Group {\n                    name,\n                    disabled: false,"
+new = "                Row::Group {\n                    name,\n                    disabled: _,"
+
+[[mutation]]
+id = "rows-mounted-reversed"
+how = "啟動掛列時照反的順序掛"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "for (index, row) in (first..).zip(rows) {"
+new = "for (index, row) in (first..).zip(rows.iter().rev()) {"
+
+[[mutation]]
+id = "range-ignored"
+how = "解析依賴時不比版本範圍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "if !imp.version.is_some_and(|v| range.satisfies(v)) {"
+new = "if imp.version.is_some_and(|v| v != v) && !imp.version.is_some_and(|v| range.satisfies(v)) {"
+
+[[mutation]]
+id = "unversioned-matches-range"
+how = "沒有版本的提供者當成符合範圍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "if !imp.version.is_some_and(|v| range.satisfies(v)) {"
+new = "if !imp.version.is_none_or(|v| range.satisfies(v)) {"
+
+[[mutation]]
+id = "leading-zero-accepted"
+how = "版本解析收了帶前導 0 的段"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/service.rs"
+old = "                || (part.len() > 1 && part.starts_with('0'))\n"
+new = ""
+
+[[mutation]]
+id = "listener-error-stops-dispatch"
+how = "一個 listener 回錯就停止派發"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "                self.call_listener(&picked, callback, E::NAME, |f, cx| f(cx, event));"
+new = "                let called = self.call_listener(&picked, callback, E::NAME, |f, cx| f(cx, event));\n                if matches!(called, Called::Failed) {\n                    break;\n                }"
+
+[[mutation]]
+id = "reentrancy-silent"
+how = "listener 重入時跳過但忘了記一筆"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "        let Ok(mut f) = callback.try_borrow_mut() else {\n            self.push_event(KernelEvent::ListenerFailed {\n                fiber: owner,\n                name,\n                event,\n                error: \"listener 在派發途中被重入，這一次不呼叫\".to_string(),\n            });\n"
+new = "        let Ok(mut f) = callback.try_borrow_mut() else {\n"
+
+[[mutation]]
+id = "listeners-kept-on-unload"
+how = "卸載時沒拿掉 listener"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                Entry::Listener(lid) => self.remove_listener(lid),"
+new = "                Entry::Listener(_) => {}"
+
+[[mutation]]
+id = "reserved-not-checked"
+how = "沒擋插件用 internal/ 開頭的事件名"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "    if name.starts_with(RESERVED_PREFIX) {"
+new = "    if name.starts_with(RESERVED_PREFIX) && name.is_empty() {"
+
+[[mutation]]
+id = "timers-kept-on-unload"
+how = "卸載時沒取消計時器"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                Entry::Timer(tid) => {\n                    self.timers.remove(&tid);\n                }"
+new = "                Entry::Timer(_) => {}"
+
+[[mutation]]
+id = "register-any-fiber"
+how = "登記時漏了查 fiber 是不是在收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        if !f.alive\n            || f.state == State::Unloading\n            || !matches!(f.phase, Phase::Idle | Phase::Loading { .. })\n        {"
+new = "        if f.state == State::Disposed {"
+
+[[mutation]]
+id = "register-after-dispose-request"
+how = "登記時只看狀態與階段，沒看是不是已經被要求收掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        if !f.alive\n            || f.state == State::Unloading"
+new = "        if f.state == State::Unloading"
+
+[[mutation]]
+id = "root-cannot-be-disposed"
+how = "收掉 fiber 時把根排除在外"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "    pub(crate) fn request_dispose(&mut self, id: FiberId) {\n        if let Some(f) = self.fiber_mut(id) {"
+new = "    pub(crate) fn request_dispose(&mut self, id: FiberId) {\n        if let Some(f) = self.fiber_mut(id).filter(|f| f.parent.is_some()) {"
+
+[[mutation]]
+id = "overrun-not-reported"
+how = "超過步數上限時停下來但沒記一筆"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                self.push_event(KernelEvent::Overrun);\n"
+new = ""
+
+[[mutation]]
+id = "slow-listener-not-noted"
+how = "listener 的耗時沒量"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "        drop(f);\n        self.note_slow(owner, event, started);"
+new = "        drop(f);\n        let _ = started;"
+
+[[mutation]]
+id = "null-overrides-in-merge"
+how = "合併設定時 null 蓋掉原值"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/config.rs"
+old = "        (_, Value::Null) => base.clone(),\n"
+new = ""
+
+[[mutation]]
+id = "slot-generation-not-bumped"
+how = "槽位重用時沒把世代加一"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "                    slot.generation = next;\n                    self.free.push(id.index);"
+new = "                    let _ = next;\n                    self.free.push(id.index);"
+
+[[mutation]]
+id = "only-provider-can-mutate"
+how = "service_mut 只給提供者自己"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        let uid = self.kernel.service_uid(self.fiber, S::NAME)?;\n        service::downcast_mut("
+new = "        let uid = self.kernel.service_uid(self.fiber, S::NAME)?;\n        if self.kernel.store.get(uid).is_some_and(|i| i.owner != self.fiber) {\n            return Err(KernelError::Inactive { service: S::NAME });\n        }\n        service::downcast_mut("
+
+[[mutation]]
+id = "rejected-rows-not-cleared"
+how = "卸載時沒作廢它底下被拒的列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        self.rejected.retain(|r| r.parent != id);\n"
+new = ""
+
+[[mutation]]
+id = "collecting-exception-removed"
+how = "提供者等依賴者時漏了「祖先在等自己收完」這個例外"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                        .any(|d| *d != id && !self.collecting(*d, id))"
+new = "                        .any(|d| *d != id)"
+
+[[mutation]]
+id = "unbound-not-logged"
+how = "提供者收掉時沒把依賴者的解綁記進圖紀錄"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                                self.graph_log.append(GraphChange::Unbound {\n                                    consumer: *dependent,\n                                    service,\n                                });"
+new = "                                let _ = service;"
+
+[[mutation]]
+id = "zero-interval-accepted"
+how = "interval 沒擋 0"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        if every.is_zero() {\n            return Err(KernelError::ZeroInterval);\n        }\n"
+new = ""
+
+[[mutation]]
+id = "doomed-loading-fails-commit"
+how = "舊 fiber 還在 apply 時提交直接失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        if self.give_up_waiting(&members) {"
+new = "        let stuck_old = self.commit.as_ref().is_some_and(|c| {\n            c.doomed.iter().any(|d| {\n                self.fiber(*d)\n                    .is_some_and(|f| matches!(f.phase, super::fiber::Phase::Loading { .. }))\n            })\n        });\n        if stuck_old {\n            self.fail_commit(\"舊的還在 apply\".to_string());\n            return true;\n        }\n        if self.give_up_waiting(&members) {"
+
+[[mutation]]
+id = "provisions-removed-first"
+how = "卸載時先收服務再收其他 effect"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        let mut pending = Vec::new();\n        while let Some(entry)"
+new = "        let mut pending = Vec::new();\n        if let Some(f) = self.fiber_mut(id) {\n            f.entries.sort_by_key(|e| matches!(e, Entry::Provision(_)));\n        }\n        while let Some(entry)"
+
+[[mutation]]
+id = "dispose-stops-at-pending"
+how = "一個收尾回 Pending 之後就不再開始下一個"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                                effect,\n                                deadline,\n                            });\n                        }\n                        Err(error) => self.dispose_failed(id, label, error.0),\n                    }\n                }\n            }\n        }\n        if let Some(f) = self.fiber_mut(id) {\n            if let Phase::Disposing"
+new = "                                effect,\n                                deadline,\n                            });\n                            break;\n                        }\n                        Err(error) => self.dispose_failed(id, label, error.0),\n                    }\n                }\n            }\n        }\n        if let Some(f) = self.fiber_mut(id) {\n            if let Phase::Disposing"
+
+[[mutation]]
+id = "lost-dependency-fails"
+how = "apply 完成時依賴已經不在就當失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        } else {\n            self.start_unload(id);\n        }\n    }\n\n    fn fail("
+new = "        } else {\n            self.fail(id, \"依賴不在\".to_string());\n        }\n    }\n\n    fn fail("
+
+[[mutation]]
+id = "old-self-disable-fails-commit"
+how = "判提交時把要收掉的舊 fiber 的停用也算進去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        for member in &members {\n"
+new = "        let mut watched = members.clone();\n        watched.extend(self.commit.as_ref().map_or_else(Vec::new, |c| c.doomed.clone()));\n        for member in &watched {\n"
+
+[[mutation]]
+id = "expose-not-remote"
+how = "expose 沒把服務標成可以遠端叫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "self.provide_inner(value, None, None, Some(remote::as_remote::<S>))"
+new = "let _ = remote::as_remote::<S>;\n        self.provide_inner(value, None, None, None)"
+
+[[proof]]
+id = "k-1"
+test = "rs:host/tests/kernel.rs > a_plugin_goes_through_every_state_and_each_transition_is_an_event"
+origin = "docs/internals/kernel-semantics.md:24"
+behavior = "每次狀態轉換送一筆狀態事件"
+mutation = "unloading-state-skipped"
+why = "少了 Active→Unloading 那一筆，事件序列不同"
+at = "host/tests/kernel.rs:215"
+asserts = 4
+proved = "最後一個：事件序列"
+
+[[proof]]
+id = "k-2"
+test = "rs:host/tests/kernel.rs > a_dependent_waits_in_pending_until_the_service_is_provided"
+origin = "docs/internals/kernel-semantics.md:25"
+behavior = "依賴的服務不在就停在 Pending"
+mutation = "missing-dependency-ignored"
+why = "沒有提供者也 apply"
+at = "host/tests/kernel.rs:233"
+asserts = 4
+proved = "第 1 個：停在 Pending"
+
+[[proof]]
+id = "k-3"
+test = "rs:host/tests/kernel.rs > reading_a_service_that_was_not_injected_is_an_error"
+origin = "docs/internals/kernel-semantics.md:44"
+behavior = "讀 inject 沒宣告的服務回 Undeclared"
+mutation = "undeclared-not-checked"
+why = "沒宣告也走到找 committed，回 Inactive 不是 Undeclared"
+at = "host/tests/kernel.rs:263"
+asserts = 2
+proved = "第 2 個：錯誤是 Undeclared"
+
+[[proof]]
+id = "k-4"
+test = "rs:host/tests/kernel.rs > a_service_is_matched_by_type_as_well_as_name"
+origin = "docs/internals/kernel-semantics.md:40"
+behavior = "名稱對、型別不對回 TypeMismatch"
+mutation = "type-mismatch-reported-inactive"
+why = "錯誤訊息變成 Inactive"
+at = "host/tests/kernel.rs:283"
+asserts = 4
+proved = "第 2 個：ApplyFailed 帶 TypeMismatch"
+
+[[proof]]
+id = "k-5"
+test = "rs:host/tests/kernel.rs > a_second_provider_of_the_same_name_fails"
+origin = "docs/internals/kernel-semantics.md:40"
+behavior = "同名同主體同時只能有一個提供者"
+mutation = "duplicate-name-accepted-k"
+why = "第二個提供者照樣登記，b 是 Active"
+at = "host/tests/kernel.rs:302"
+asserts = 2
+proved = "第 1 個：b 是 Failed"
+
+[[proof]]
+id = "k-6"
+test = "rs:host/tests/kernel.rs > a_new_provider_epoch_reloads_the_dependent"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "提供者換掉時綁著它的列跟著重建"
+mutation = "dependents-not-rebuilt"
+why = "消費者原 fiber 留著、只重載，舊編號還查得到"
+at = "host/tests/kernel.rs:334"
+asserts = 5
+proved = "第 1 個：舊的依賴者收掉"
+
+[[proof]]
+id = "k-7"
+test = "rs:host/tests/kernel.rs > a_dependent_is_unloaded_before_its_provider_and_can_still_read_it"
+origin = "docs/internals/kernel-semantics.md:43"
+behavior = "提供者等依賴者卸載完才收，依賴者收尾時還讀得到"
+mutation = "provider-does-not-wait-k"
+why = "提供者先收掉，順序反了、讀不到"
+at = "host/tests/kernel.rs:358"
+asserts = 2
+proved = "第 1 個：收尾順序與值"
+
+[[proof]]
+id = "k-8"
+test = "rs:host/tests/kernel.rs > effects_of_one_fiber_are_disposed_in_reverse_order"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1865"
+behavior = "卸載時照登記的反序收"
+mutation = "effects-disposed-forward"
+why = "先登記的先收"
+at = "host/tests/kernel.rs:390"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "k-9"
+test = "rs:host/tests/kernel.rs > children_are_collected_with_their_parent"
+origin = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs:864"
+behavior = "父 fiber 卸載時等子 fiber 收完"
+mutation = "parent-does-not-wait-children"
+why = "子的收尾還沒完父就收完了"
+at = "host/tests/kernel.rs:420"
+asserts = 6
+proved = "第 3 個：父停在 Unloading"
+
+[[proof]]
+id = "k-10"
+test = "rs:host/tests/kernel.rs > a_failed_first_apply_rolls_back_everything_it_registered"
+origin = "docs/internals/kernel-semantics.md:27"
+behavior = "apply 失敗時已登記的 effect 全部收掉"
+mutation = "failed-fiber-keeps-effects"
+why = "失敗的 fiber 沒跑收尾"
+at = "host/tests/kernel.rs:445"
+asserts = 5
+proved = "第 2 個：失敗前登記的 effect 收掉了"
+
+[[proof]]
+id = "k-11"
+test = "rs:host/tests/kernel.rs > committing_the_row_again_brings_a_failed_fiber_back"
+origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:16"
+behavior = "失敗的列在提交再要這一列時建候選頂替"
+mutation = "failed-row-treated-unchanged"
+why = "失敗的列被當成沒變，沒有重試，沒有 CommitFailed"
+at = "host/tests/kernel.rs:475"
+asserts = 7
+proved = "第 2 個：重試有跑、這次還是失敗"
+
+[[proof]]
+id = "k-12"
+test = "rs:host/tests/kernel.rs > a_rejected_commit_changes_nothing"
+origin = "docs/internals/kernel-semantics.md:101"
+behavior = "設定不過整棵拒絕，什麼都沒動"
+mutation = "bad-row-skipped-on-commit"
+why = "解析不過的列被跳過，提交被接受，舊列被拿掉"
+at = "host/tests/kernel.rs:515"
+asserts = 7
+proved = "第 1 個（迴圈第 1 筆）：回 Config 錯"
+rows = 2
+
+[[proof]]
+id = "k-13"
+test = "rs:host/tests/kernel.rs > a_pending_apply_is_polled_until_done"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:976"
+behavior = "run 先做轉換再 poll，回 Pending 的 apply 被 poll 到完成"
+mutation = "poll-before-apply"
+why = "第一次 run 沒 poll 到，第二次 run 完還在 Loading"
+at = "host/tests/kernel.rs:553"
+asserts = 3
+proved = "第 2 個：第二次 run 後 Active"
+
+[[proof]]
+id = "k-14"
+test = "rs:host/tests/kernel.rs > an_apply_past_its_deadline_is_cancelled_and_fails"
+origin = "docs/internals/kernel-semantics.md:139"
+behavior = "到時限先 cancel 再算逾時"
+mutation = "timeout-not-cancelled"
+why = "逾時了沒叫 cancel"
+at = "host/tests/kernel.rs:569"
+asserts = 4
+proved = "第 3 個：插件收到 cancel"
+
+[[proof]]
+id = "k-15"
+test = "rs:host/tests/kernel.rs > disposing_during_a_pending_apply_cancels_it"
+origin = "docs/internals/kernel-semantics.md:139"
+behavior = "apply 途中被收掉要 cancel"
+mutation = "dispose-no-cancel"
+why = "收掉了但沒叫 cancel"
+at = "host/tests/kernel.rs:584"
+asserts = 2
+proved = "第 2 個：插件收到 cancel"
+
+[[proof]]
+id = "k-16"
+test = "rs:host/tests/kernel.rs > a_dispose_past_its_deadline_is_cancelled_and_the_fiber_still_goes_away"
+origin = "docs/internals/kernel-semantics.md:139"
+behavior = "收尾逾時先叫 cancel，fiber 照樣收掉"
+mutation = "dispose-timeout-no-cancel"
+why = "收尾逾時沒叫 cancel"
+at = "host/tests/kernel.rs:606"
+asserts = 5
+proved = "第 4 個：forever 收到 cancel"
+
+[[proof]]
+id = "k-17"
+test = "rs:host/tests/kernel.rs > a_fiber_that_never_activated_still_goes_through_unloading"
+origin = "docs/internals/kernel-semantics.md:28"
+behavior = "沒啟用過的 fiber 被收掉也經過 Unloading"
+mutation = "never-loaded-not-unloaded"
+why = "直接 Disposed，沒有 Unloading"
+at = "host/tests/kernel.rs:622"
+asserts = 3
+proved = "第 1 個：狀態序列"
+
+[[proof]]
+id = "k-18"
+test = "rs:host/tests/kernel.rs > a_failed_fiber_still_goes_through_unloading"
+origin = "docs/internals/kernel-semantics.md:28"
+behavior = "Failed 的 fiber 被收掉也經過 Unloading"
+mutation = "never-loaded-not-unloaded"
+why = "直接 Disposed，沒有 Unloading"
+at = "host/tests/kernel.rs:650"
+asserts = 3
+proved = "第 1 個：狀態序列"
+
+[[proof]]
+id = "k-19"
+test = "rs:host/tests/kernel.rs > self_disabled_is_reported_apart_from_failed_and_off"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:21"
+behavior = "自我停用跟失敗、設定停用分開回報"
+mutation = "self-disabled-shown-as-failed"
+why = "健康狀態變成 Failed"
+at = "host/tests/kernel.rs:678"
+asserts = 5
+proved = "第 2 個：SelfDisabled"
+
+[[proof]]
+id = "k-20"
+test = "rs:host/tests/kernel.rs > check_required_lists_every_required_row_that_is_not_active"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1056"
+behavior = "check_required 列出沒 ACTIVE 的、解析不過的、被停用的必掛列"
+mutation = "off-rows-not-required"
+why = "停用的那一列沒列出來"
+at = "host/tests/kernel.rs:715"
+asserts = 4
+proved = "第 1 個：3 個問題"
+
+[[proof]]
+id = "k-21"
+test = "rs:host/tests/kernel.rs > a_row_with_a_bad_config_is_skipped_and_the_others_are_mounted"
+origin = "harness/native/sandbox-spawner/host/src/kernel/config.rs:4"
+behavior = "打錯的鍵名不靜靜忽略，那一列不掛"
+mutation = "unknown-keys-ignored"
+why = "有不認得鍵的那列照掛"
+at = "host/tests/kernel.rs:741"
+asserts = 6
+proved = "第 1 個：只掛好的那一列"
+
+[[proof]]
+id = "k-22"
+test = "rs:host/tests/kernel.rs > a_disabled_group_mounts_nothing_below_it"
+origin = "none"
+behavior = "停用的 group 底下什麼都不掛"
+mutation = "disabled-group-mounted"
+why = "停用的 group 裡的列被掛上並 apply"
+at = "host/tests/kernel.rs:787"
+asserts = 3
+proved = "第 1 個：只有 in-on apply"
+origin_note = "group 停用的掛載行為文件與程式註解都沒直接寫"
+
+[[proof]]
+id = "k-23"
+test = "rs:host/tests/kernel.rs > a_group_mounts_its_rows_in_order_unless_it_is_disabled"
+origin = "docs/internals/kernel-semantics.md:127"
+behavior = "group 裡的列照樹上的順序掛"
+mutation = "rows-mounted-reversed"
+why = "順序反了，second 先 apply"
+at = "host/tests/kernel.rs:827"
+asserts = 5
+proved = "第 3 個：apply 順序"
+
+[[proof]]
+id = "k-24"
+test = "rs:host/tests/kernel.rs > a_semver_range_gates_the_dependency_and_a_mismatch_is_reported_once"
+origin = "docs/internals/kernel-semantics.md:25"
+behavior = "版本符合宣告範圍才 apply"
+mutation = "range-ignored"
+why = "版本不合照樣 apply"
+at = "host/tests/kernel.rs:857"
+asserts = 3
+proved = "第 1 個：停在 Pending"
+
+[[proof]]
+id = "k-25"
+test = "rs:host/tests/kernel.rs > a_range_against_a_provider_without_a_version_does_not_match"
+origin = "harness/native/sandbox-spawner/host/src/kernel/service.rs:59"
+behavior = "有寫範圍時沒版本的提供者一律不符合"
+mutation = "unversioned-matches-range"
+why = "沒版本被當成符合"
+at = "host/tests/kernel.rs:885"
+asserts = 2
+proved = "第 1 個：停在 Pending"
+
+[[proof]]
+id = "k-26"
+test = "rs:host/tests/kernel.rs > semver_parsing_and_ranges"
+origin = "harness/native/sandbox-spawner/host/src/kernel/service.rs:280"
+behavior = "版本是三段十進位整數、不帶前導 0"
+mutation = "leading-zero-accepted"
+why = "01.2.3 被收下"
+at = "host/tests/kernel.rs:904"
+asserts = 10
+proved = "第 1 個（迴圈第 3 筆）：前導 0 回錯"
+rows = 7
+
+[[proof]]
+id = "k-27"
+test = "rs:host/tests/kernel.rs > a_listener_error_does_not_stop_the_others_or_reach_the_emitter"
+origin = "docs/internals/kernel-semantics.md:128"
+behavior = "一個 listener 回錯，其他照跑"
+mutation = "listener-error-stops-dispatch"
+why = "第二個 listener 沒被叫"
+at = "host/tests/kernel.rs:951"
+asserts = 2
+proved = "第 1 個：second 有跑"
+
+[[proof]]
+id = "k-28"
+test = "rs:host/tests/kernel.rs > dispatch_uses_a_snapshot_and_a_reentrant_listener_is_skipped"
+origin = "docs/internals/kernel-semantics.md:130"
+behavior = "重入時不呼叫它，記成 ListenerFailed"
+mutation = "reentrancy-silent"
+why = "沒記事件"
+at = "host/tests/kernel.rs:985"
+asserts = 3
+proved = "第 2 個：記一筆重入"
+
+[[proof]]
+id = "k-29"
+test = "rs:host/tests/kernel.rs > listeners_go_away_with_their_fiber"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1760"
+behavior = "listener 算 fiber 的 effect，收掉就不再叫"
+mutation = "listeners-kept-on-unload"
+why = "收掉之後還收到事件"
+at = "host/tests/kernel.rs:1013"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "k-30"
+test = "rs:host/tests/kernel.rs > internal_events_are_reserved_for_the_kernel"
+origin = "docs/internals/kernel-semantics.md:132"
+behavior = "internal/ 開頭的名稱插件不能登記也不能送"
+mutation = "reserved-not-checked"
+why = "登記與送出都成功"
+at = "host/tests/kernel.rs:1034"
+asserts = 2
+proved = "第 1 個：兩個都回 Reserved"
+
+[[proof]]
+id = "k-31"
+test = "rs:host/tests/kernel.rs > timers_fire_on_time_and_are_cancelled_with_their_fiber"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:8"
+behavior = "計時器是 fiber 的 effect，fiber 收掉時取消"
+mutation = "timers-kept-on-unload"
+why = "收掉之後還有下一個時限"
+at = "host/tests/kernel.rs:1075"
+asserts = 5
+proved = "第 4 個：沒有下一個時限"
+
+[[proof]]
+id = "k-32"
+test = "rs:host/tests/kernel.rs > registering_on_a_fiber_that_is_unloading_is_refused"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1865"
+behavior = "正在卸載的 fiber 登記回 InactiveEffect"
+mutation = "register-any-fiber"
+why = "卸載途中登記成功"
+at = "host/tests/kernel.rs:1099"
+asserts = 2
+proved = "第 1 個：dispose 裡登記回 InactiveEffect"
+
+[[proof]]
+id = "k-33"
+test = "rs:host/tests/kernel.rs > disposing_the_root_takes_the_whole_tree_down"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:875"
+behavior = "收根 fiber 就是收整棵樹"
+mutation = "root-cannot-be-disposed"
+why = "根沒被收，樹還在"
+at = "host/tests/kernel.rs:1120"
+asserts = 3
+proved = "第 1 個：report 是空的"
+
+[[proof]]
+id = "k-34"
+test = "rs:host/tests/kernel.rs > a_plugin_that_never_settles_is_cut_off_per_run"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:62"
+behavior = "超過 max_steps 停下來寫一筆 Overrun"
+mutation = "overrun-not-reported"
+why = "沒記事件"
+at = "host/tests/kernel.rs:1145"
+asserts = 2
+proved = "第 1 個：有 Overrun"
+
+[[proof]]
+id = "k-35"
+test = "rs:host/tests/kernel.rs > a_slow_listener_is_reported"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:60"
+behavior = "超過 slow_callback 的 listener 寫一筆 SlowCallback"
+mutation = "slow-listener-not-noted"
+why = "沒量耗時"
+at = "host/tests/kernel.rs:1174"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "k-36"
+test = "rs:host/tests/kernel.rs > config_helpers"
+origin = "harness/native/sandbox-spawner/host/src/kernel/config.rs:56"
+behavior = "null 的欄位不拿來蓋掉原值"
+mutation = "null-overrides-in-merge"
+why = "null 蓋掉原值"
+at = "host/tests/kernel.rs:1187"
+asserts = 6
+proved = "第 1 個：合併結果"
+
+[[proof]]
+id = "k-37"
+test = "rs:host/tests/kernel.rs > a_stale_fiber_id_never_points_at_a_new_fiber"
+origin = "docs/internals/kernel-semantics.md:22"
+behavior = "收完的 fiber 編號不會被別的 fiber 重用"
+mutation = "slot-generation-not-bumped"
+why = "新 fiber 拿到舊編號"
+at = "host/tests/kernel.rs:1215"
+asserts = 4
+proved = "第 1 個：新舊編號不同"
+
+[[proof]]
+id = "k-38"
+test = "rs:host/tests/kernel.rs > a_dependent_can_change_a_service_it_injected"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1657"
+behavior = "依賴者能改它 inject 的服務"
+mutation = "only-provider-can-mutate"
+why = "消費者改不了，值還是 1"
+at = "host/tests/kernel.rs:1239"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "k-39"
+test = "rs:host/tests/kernel.rs > a_rejected_row_is_reported_once_after_its_parent_is_applied_again"
+origin = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs:761"
+behavior = "卸載時底下被拒的列一起作廢"
+mutation = "rejected-rows-not-cleared"
+why = "舊候選的被拒列留著，變兩筆"
+at = "host/tests/kernel.rs:1256"
+asserts = 3
+proved = "第 2 個：換候選後仍只有一筆"
+
+[[proof]]
+id = "k-40"
+test = "rs:host/tests/kernel.rs > an_ancestor_that_injects_a_descendant_service_can_still_go_away"
+origin = "docs/internals/kernel-semantics.md:43"
+behavior = "祖先依賴子孫提供的服務時仍收得掉，不互等"
+mutation = "collecting-exception-removed"
+why = "提供者與祖先互等，樹不穩定"
+at = "host/tests/kernel.rs:1294"
+asserts = 4
+proved = "不在斷言裡：卡住時紅在 settle"
+rows = 3
+at_note = "卡死只能用 settle 的「沒有穩定」看出來"
+
+[[proof]]
+id = "k-41"
+test = "rs:host/tests/kernel.rs > durations_that_overflow_are_clamped_and_a_zero_interval_is_refused"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1907"
+behavior = "every 是 0 回 ZeroInterval"
+mutation = "zero-interval-accepted"
+why = "0 被收下"
+at = "host/tests/kernel.rs:1349"
+asserts = 5
+proved = "第 1 個：回 ZeroInterval"
+
+[[proof]]
+id = "k-42"
+test = "rs:host/tests/kernel.rs > a_commit_during_a_pending_apply_replaces_the_old_one_without_waiting_for_it"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "舊 fiber 還在 apply 不擋提交"
+mutation = "doomed-loading-fails-commit"
+why = "提交因為舊的還在載入而失敗"
+at = "host/tests/kernel.rs:1376"
+asserts = 6
+proved = "第 2 個：Committed"
+
+[[proof]]
+id = "k-43"
+test = "rs:host/tests/kernel.rs > a_provider_reads_its_own_service_in_a_dispose_registered_after_providing"
+origin = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs:754"
+behavior = "比服務晚登記的 effect 在 dispose 裡讀得到服務"
+mutation = "provisions-removed-first"
+why = "服務先被收掉，讀到 None"
+at = "host/tests/kernel.rs:1412"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "k-44"
+test = "rs:host/tests/kernel.rs > every_effect_starts_disposing_even_after_one_is_pending"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:22"
+behavior = "回 Pending 的收尾不擋其他的開始"
+mutation = "dispose-stops-at-pending"
+why = "只有後登記的那一個開始收"
+at = "host/tests/kernel.rs:1438"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "k-45"
+test = "rs:host/tests/kernel.rs > registering_on_a_fiber_that_was_asked_to_go_is_refused"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1865"
+behavior = "已經被要求收掉的 fiber 登記回 InactiveEffect"
+mutation = "register-after-dispose-request"
+why = "還在 Active 的被收者照樣掛得上"
+at = "host/tests/kernel.rs:1447"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "k-46"
+test = "rs:host/tests/kernel.rs > a_dependency_lost_during_a_pending_apply_sends_the_fiber_back_to_waiting"
+origin = "docs/internals/kernel-semantics.md:25"
+behavior = "依賴不在的停在 Pending，不轉 Failed 或 Active"
+mutation = "lost-dependency-fails"
+why = "apply 完發現依賴不在被當失敗"
+at = "host/tests/kernel.rs:1467"
+asserts = 3
+proved = "第 3 個：Pending"
+
+[[proof]]
+id = "k-47"
+test = "rs:host/tests/kernel.rs > a_commit_during_a_pending_apply_replaces_a_fiber_that_would_self_disable"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "要收掉的舊 fiber 停用不影響提交"
+mutation = "old-self-disable-fails-commit"
+why = "舊 fiber 停用讓提交失敗，舊的留著"
+at = "host/tests/kernel.rs:1511"
+asserts = 3
+proved = "第 2 個：舊的收掉"
+
+[[proof]]
+id = "k-48"
+test = "rs:host/tests/kernel.rs > remote::only_exposed_services_of_active_providers_are_callable"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1685"
+behavior = "expose 提供的服務宿主照名字叫得到"
+mutation = "expose-not-remote"
+why = "expose 的叫不到，expect 拋"
+at = "host/tests/kernel.rs:1562"
+asserts = 10
+proved = "第 2 個（expect）：expose 的叫得到"
+at_note = "expect 就是驗叫得到"
+
+[[proof]]
+id = "k-49"
+test = "rs:host/tests/kernel.rs > replaying_the_graph_log_matches_the_graph_after_every_run_while_an_ancestor_goes_away"
+origin = "docs/internals/kernel-semantics.md:62"
+behavior = "重放圖紀錄等於當下的圖"
+mutation = "unbound-not-logged"
+why = "收掉的依賴邊沒記解綁，重放多一條"
+at = "host/tests/kernel.rs:1607"
+asserts = 1
+proved = "唯一的斷言（迴圈 3 種收法）"
+rows = 3
