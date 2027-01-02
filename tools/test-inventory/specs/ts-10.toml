@@ -448,3 +448,185 @@ why = "同 ts-10-0022：沒切掉三列的圈，第一條對話就開不起來�
 [[note]]
 run = "ts-10-0026"
 why = "不補預熱行程時，紅在 fixture 的 warmed() 裡，錯的呼叫堆疊沒有測試自己的行，對不上。換成多補一個的改壞，由 55 行的斷言抓"
+
+# ── per-thread.integration.serve-requires-retry.test.ts（4 條）──
+
+[[mutation]]
+id = "requires-never-retried"
+how = "掉在 requires 的列一律算已知掉了，不看紀錄有沒有新的寫入"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "return !requiresSeq.has(key) || requiresSeq.get(key) === loaded.acceptedSeq;"
+new = "return true;"
+
+[[mutation]]
+id = "requires-always-retried"
+how = "掉在 requires 的列每次讀清單都重試，忘了比紀錄的序號"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "return !requiresSeq.has(key) || requiresSeq.get(key) === loaded.acceptedSeq;"
+new = "return !requiresSeq.has(key);"
+
+[[mutation]]
+id = "every-stage-retried"
+how = "啟動試組掉的列不分哪一步，都照 requires 那樣在有新寫入時重試"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "if (trialDropById.get(id)?.stage === 'requires') requiresSeq.set(key, startup.acceptedSeq);"
+new = "requiresSeq.set(key, startup.acceptedSeq);"
+
+[[proof]]
+id = "rr-a"
+test = "ts:src/per-thread.integration.serve-requires-retry.test.ts > per-thread：試組掉在 requires 的列，依賴的列回來後不必重啟（#1426） > A 重現、B 回來：B 一開始就關著，打開它之後的下一條 thread，A 試一次、掛上"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:25"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "依賴的列回來（紀錄有新的被接受改動）之後，下一條對話重試掉在 requires 的列"
+mutation = "requires-never-retried"
+why = "b 的行程不再試 A，次數停在 [1,1,1]"
+at = "src/per-thread.integration.serve-requires-retry.test.ts:149"
+asserts = 11
+proved = "打開 B 之後 A 被重試一次"
+
+[[proof]]
+id = "rr-c"
+test = "ts:src/per-thread.integration.serve-requires-retry.test.ts > per-thread：試組掉在 requires 的列，依賴的列回來後不必重啟（#1426） > C 不每條重試：B 關著、沒有新的寫入，連開三條 thread，A 只在啟動試組那一次被試過"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:25"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "沒有新的寫入就不重試"
+mutation = "requires-always-retried"
+why = "三條對話的行程各多試一次，每個行程變成 2 次"
+at = "src/per-thread.integration.serve-requires-retry.test.ts:170"
+asserts = 5
+proved = "每個行程各只試一次"
+rows = 3
+
+[[proof]]
+id = "rr-d"
+test = "ts:src/per-thread.integration.serve-requires-retry.test.ts > per-thread：試組掉在 requires 的列，依賴的列回來後不必重啟（#1426） > D 不相干的寫入只多試一次：B 還關著，改一筆別的列，下一條 thread A 試一次、又掉；再開一條不再試"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:25"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "任一筆被接受的寫入讓下一條對話重試一次"
+mutation = "requires-never-retried"
+why = "停用 skills 之後 b 的行程不重試，次數是 [1,1,1,1] 不是 [1,1,2,1]"
+at = "src/per-thread.integration.serve-requires-retry.test.ts:189"
+asserts = 11
+proved = "寫入之後那一次重試"
+
+[[proof]]
+id = "rr-e"
+test = "ts:src/per-thread.integration.serve-requires-retry.test.ts > per-thread：試組掉在 requires 的列，依賴的列回來後不必重啟（#1426） > E 其他階段不變：試組掉在 apply 的列，有新的寫入也不重試（照 #1405 Q2）"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:25"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "掉在 apply 的列不因紀錄有新寫入而重試"
+mutation = "every-stage-retried"
+why = "A 掉在 apply 也被記上序號，停用 skills 之後 b 的行程重試它，次數多一"
+at = "src/per-thread.integration.serve-requires-retry.test.ts:219"
+asserts = 8
+proved = "寫入後各行程仍只試一次"
+
+# ── per-thread.integration.serve-plugin-snapshot.test.ts（5 條）──
+
+[[mutation]]
+id = "startup-summary-not-logged"
+how = "啟動那一份快照寫成功時沒記摘要行（條件寫反）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "if (startupSnapshotWritten) log("
+new = "if (!startupSnapshotWritten) log("
+
+[[mutation]]
+id = "startup-read-marked-next-thread"
+how = "起動期讀一次的列改了值，判成新對話生效而不是待重啟"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-snapshot.ts"
+old = "      ? 'restart'\n      : 'same';"
+new = "      ? 'next-thread'\n      : 'same';"
+
+[[mutation]]
+id = "pending-mark-never-cleared"
+how = "標過待生效的列之後一直標著：只加不清"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-snapshot.ts"
+old = "  return same ? 'same' : 'next-thread';"
+new = "  if (!same) stale.add(id);\n  return stale.has(id) ? 'next-thread' : 'same';"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-snapshot.ts"
+old = "function syncOf(input: {"
+new = "const stale = new Set<string>();\nfunction syncOf(input: {"
+
+[[mutation]]
+id = "row-config-in-snapshot"
+how = "快照每一側把那一列的設定也帶進去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-snapshot.ts"
+old = "      ...(stage !== undefined && { dropStage: stage }),\n      ...(entry !== undefined && { entry }),"
+new = "      ...(stage !== undefined && { dropStage: stage }),\n      ...(declared.config !== undefined && { config: declared.config }),\n      ...(entry !== undefined && { entry }),"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-snapshot.ts"
+old = "    ...(row.dropStage !== undefined && { dropStage: row.dropStage }),"
+new = "    ...(row.dropStage !== undefined && { dropStage: row.dropStage }),\n    ...((row as { config?: unknown }).config !== undefined && { config: (row as { config?: unknown }).config }),"
+
+[[mutation]]
+id = "unreadable-list-rewrites-snapshot"
+how = "每條對話讀清單讀不起來時，拿啟動那一份重寫快照"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "      const loaded = await options.load(warn);\n      options.onGaps?.(gapsOf(loaded.dropped));"
+new = "      const loaded = await options.load(warn).catch(async (error: unknown) => {\n        await options.publishSnapshot?.(snapshotFor());\n        throw error;\n      });\n      options.onGaps?.(gapsOf(loaded.dropped));"
+
+[[proof]]
+id = "sn-1"
+test = "ts:src/per-thread.integration.serve-plugin-snapshot.test.ts > serve 的對照快照檔（#1406） > 啟動就寫一份：列數與 id 同 --dump-config，每一列都是 same，日誌記一行摘要與路徑"
+origin = "docs/reference/plugin-files.md:188"
+behavior = "寫了快照之後日誌記一行摘要與路徑，第一次一定記"
+mutation = "startup-summary-not-logged"
+why = "啟動那一次不記，日誌一行摘要都沒有"
+at = "src/per-thread.integration.serve-plugin-snapshot.test.ts:91"
+asserts = 7
+proved = "啟動的摘要恰好一行"
+
+[[proof]]
+id = "sn-2"
+test = "ts:src/per-thread.integration.serve-plugin-snapshot.test.ts > serve 的對照快照檔（#1406） > 兩條對話之間改 home 層：重讀後的檔把起動期讀的列標 restart、組裝期的標 next-thread"
+origin = "docs/reference/plugin-files.md:186"
+behavior = "起動期讀的列改了值標 restart，組裝期的標 next-thread"
+mutation = "startup-read-marked-next-thread"
+why = "thread-title 改了值卻標成 next-thread"
+at = "src/per-thread.integration.serve-plugin-snapshot.test.ts:123"
+asserts = 11
+proved = "thread-title 標 restart"
+
+[[proof]]
+id = "sn-3"
+test = "ts:src/per-thread.integration.serve-plugin-snapshot.test.ts > serve 的對照快照檔（#1406） > 改回去之後下一條對話：檔回到全部 same"
+origin = "docs/reference/plugin-files.md:186"
+behavior = "改回去之後那一列回到 same"
+mutation = "pending-mark-never-cleared"
+why = "todo 標過 next-thread 之後改回來仍標著，summary 不是全 same"
+at = "src/per-thread.integration.serve-plugin-snapshot.test.ts:155"
+asserts = 2
+proved = "第 2 個：改回去後全部 same"
+
+[[proof]]
+id = "sn-4"
+test = "ts:src/per-thread.integration.serve-plugin-snapshot.test.ts > serve 的對照快照檔（#1406） > 設定值與 drop 原文不進檔：一列帶秘密字串的設定、一列寫壞的設定"
+origin = "harness/apps/harness/src/plugin-snapshot.ts:27"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "快照不帶設定值"
+mutation = "row-config-in-snapshot"
+why = "live-model 的設定帶著秘密字串進了檔"
+at = "src/per-thread.integration.serve-plugin-snapshot.test.ts:176"
+asserts = 4
+proved = "第 1 個：檔裡沒有秘密"
+
+[[proof]]
+id = "sn-5"
+test = "ts:src/per-thread.integration.serve-plugin-snapshot.test.ts > serve 的對照快照檔（#1406） > 清單讀不起來的那一條對話：檔照舊，是上一次讀得起來的那一份"
+origin = "docs/reference/plugin-files.md:186"
+behavior = "清單讀不起來時不重寫快照"
+mutation = "unreadable-list-rewrites-snapshot"
+why = "讀不起來時仍重寫，generatedAt 變了，檔跟之前不同"
+at = "src/per-thread.integration.serve-plugin-snapshot.test.ts:193"
+asserts = 3
+proved = "最後一個：檔逐字元不變"
+rows = 2
