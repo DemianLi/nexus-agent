@@ -1,0 +1,43 @@
+# rs-07（#4852）。格式見 ../README.md。
+
+# ── host/tests/tls_env.rs ──
+
+[[mutation]]
+id = "env-proxy-not-disabled"
+how = "建 HTTP 客戶端時漏了 `.no_proxy()`，reqwest 照舊讀環境的代理"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/tls.rs"
+old = "        .no_proxy()\n"
+new = ""
+
+[[proof]]
+id = "tls-env-1"
+test = "rs:host/tests/tls_env.rs > 環境裡的代理設定一律不讀"
+origin = "harness/native/sandbox-spawner/host/src/tls.rs:92"
+behavior = "政策是直連時不讀環境的代理變數，請求直接送到伺服器"
+mutation = "env-proxy-not-disabled"
+why = "環境的 HTTPS_PROXY 指向一律拒絕的代理、NO_PROXY 清掉了；客戶端一讀環境，直連那一次就拿到錯誤而不是 ok"
+at = "host/tests/tls_env.rs:39"
+asserts = 5
+proved = "第 1 個：直連政策拿得到 ok"
+
+# ── src/landlock.rs ──
+
+[[mutation]]
+id = "abi-cap-ignored"
+how = "取實際 ABI 時漏了測試建置的上限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/landlock.rs"
+old = "    kernel.min(WANTED_ABI).min(test_cap.unwrap_or(WANTED_ABI))\n"
+new = "    let _ = test_cap;\n    kernel.min(WANTED_ABI)\n"
+
+[[proof]]
+id = "landlock-1"
+test = "rs:src/lib.rs > landlock::tests::effective_abi_takes_the_smallest"
+origin = "harness/native/sandbox-spawner/src/landlock.rs:63"
+behavior = "實際用的 ABI 是核心支援的、上限、測試建置的上限三者取小"
+mutation = "abi-cap-ignored"
+why = "kernel=6、cap=3 時回 6，不是 3"
+at = "src/landlock.rs:186"
+asserts = 5
+proved = "第 4 個：測試上限比核心小時取上限"
