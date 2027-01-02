@@ -65,7 +65,7 @@ s01 一處讓 88 條一起紅，照第一段的定義也是「整批亂掉」，
 ## 4. 名單
 
 - **拿不準（不確定）的**：沒有。
-- **登記成護欄卻無效的**：沒有。查了 `tools/standard-check/model/`：12 條所在的檔都沒列在護欄的 `at` 或 `canary`。`pair_protocol.rs` 裡有 3 條讀已登記的 `pair-vectors.json`（G-vec-pair），但那條護欄只列了 `tests/pair.rs` 與 TypeScript 那一側。
+- **登記成護欄卻無效的**：沒有。查了 `tools/standard-check/model/`：12 條所在的檔都沒列在護欄的 `at` 或 `canary`。`pair_protocol.rs` 裡有 4 條讀已登記的 `pair-vectors.json`（G-vec-pair），但那條護欄只列了 `tests/pair.rs` 與 TypeScript 那一側。
 - **缺口**：這一段沒有新增；專門改壞的 23 處都有測試紅。第一段碰到的 77 處附在下面，**沒有逐一排除行為沒變的等價改壞**，也不完整。
 
 <details><summary>第一段碰到的 77 處</summary>
