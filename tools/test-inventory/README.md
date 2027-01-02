@@ -27,6 +27,9 @@ python3 tools/test-inventory/prove.py tools/test-inventory/specs/$B.toml --narro
 
 # 3. 沒成功的寫 [[note]]，改規格、commit、再跑；最後檢查要以 0 結束。改過規格的，舊的那次也算沒成功，一樣要 note
 python3 tools/test-inventory/check.py tools/test-inventory/specs/$B.toml
+
+# 4. 交件前逐條看出處那一行有沒有真的寫了這個行為；標 `!!` 的那一行沒有文字，一定要改
+python3 tools/test-inventory/origins.py tools/test-inventory/specs/$B.toml
 ```
 
 `--narrow` 只跑目標測試，加上同一個宣告展開的其他案例。不加就跑整個測試檔；有的整合測試檔一次要 5 分鐘（`seconds.json`），預設的 `--timeout 300` 也會不夠。
