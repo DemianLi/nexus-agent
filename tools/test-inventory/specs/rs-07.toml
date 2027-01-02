@@ -196,3 +196,217 @@ proved = "第 2 個：多出來的 bytes"
 [[note]]
 run = "rs-07-0005"
 why = "改的是「內容不完整」那一條路；測試餵的第二框只到 3 個 byte，連長度欄位都不完整，走的是前面 buf.len() < 4 那一條。改成弄壞那一條。內容不完整（長度到齊、內容沒到）這條測試沒驗"
+
+# ── src/seccomp.rs ──
+
+[[mutation]]
+id = "inet6-socket-allowed"
+how = "擋網路時漏了 AF_INET6 那一條"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/seccomp.rs"
+old = """
+    p.deny_arg0_eq(libc::SYS_socket, libc::AF_INET6 as u32, eacces);
+"""
+new = """
+"""
+
+[[proof]]
+id = "seccomp-inet"
+test = "rs:src/lib.rs > seccomp::tests::network_sockets_get_eacces"
+origin = "harness/native/sandbox-spawner/src/seccomp.rs:5"
+behavior = "IPv4 與 IPv6 的 socket 都回 EACCES"
+mutation = "inet6-socket-allowed"
+why = "AF_INET6 的 socket 落到最後的放行"
+at = "src/seccomp.rs:193"
+asserts = 3
+proved = "第 2 個：AF_INET6"
+
+[[mutation]]
+id = "vsock-socket-allowed"
+how = "擋 socket 時漏了 AF_VSOCK 那一條"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/seccomp.rs"
+old = """
+    p.deny_arg0_eq(libc::SYS_socket, libc::AF_VSOCK as u32, eperm);
+"""
+new = """
+"""
+
+[[proof]]
+id = "seccomp-vsock"
+test = "rs:src/lib.rs > seccomp::tests::unix_and_vsock_sockets_get_eperm_but_socketpair_is_allowed"
+origin = "harness/native/sandbox-spawner/src/seccomp.rs:6"
+behavior = "AF_UNIX 與 AF_VSOCK 的 socket 回 EPERM，socketpair 放行"
+mutation = "vsock-socket-allowed"
+why = "AF_VSOCK 的 socket 被放行"
+at = "src/seccomp.rs:206"
+asserts = 4
+proved = "第 2 個：AF_VSOCK"
+
+[[mutation]]
+id = "pidfd-open-denied"
+how = "把 pidfd_open 也列進拒絕的呼叫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/seccomp.rs"
+old = """
+    p.deny(libc::SYS_setns, eperm);
+"""
+new = """
+    p.deny(libc::SYS_setns, eperm);
+    p.deny(libc::SYS_pidfd_open, eperm);
+"""
+
+[[proof]]
+id = "seccomp-pidfd"
+test = "rs:src/lib.rs > seccomp::tests::pidfd_open_is_allowed"
+origin = "harness/native/sandbox-spawner/src/seccomp.rs:3"
+behavior = "過濾器只擋列出的那些，子行程繼承之後 pidfd_open 照常能用"
+mutation = "pidfd-open-denied"
+why = "pidfd_open 回 EPERM 而不是放行"
+at = "src/seccomp.rs:216"
+asserts = 1
+origin_note = "檔頭只列擋哪些，沒有另外寫 pidfd_open 要放行"
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "setns-allowed"
+how = "namespace 系列漏了 setns"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/seccomp.rs"
+old = """
+    p.deny(libc::SYS_setns, eperm);
+"""
+new = """
+"""
+
+[[proof]]
+id = "seccomp-ns"
+test = "rs:src/lib.rs > seccomp::tests::io_uring_and_namespaces_get_eperm"
+origin = "harness/native/sandbox-spawner/src/seccomp.rs:8"
+behavior = "namespace 與 mount 系列、io_uring_enter、register 回 EPERM"
+mutation = "setns-allowed"
+why = "setns 被放行"
+at = "src/seccomp.rs:227"
+asserts = 2
+rows = 14
+proved = "第 1 個的第 4 筆：setns"
+
+[[mutation]]
+id = "newpid-not-masked"
+how = "clone 的 namespace 旗標遮罩漏了 CLONE_NEWPID"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/seccomp.rs"
+old = """
+    | (libc::CLONE_NEWPID as u32)
+"""
+new = """
+"""
+
+[[proof]]
+id = "seccomp-clone"
+test = "rs:src/lib.rs > seccomp::tests::clone_is_denied_only_with_a_new_namespace_flag"
+origin = "harness/native/sandbox-spawner/src/seccomp.rs:8"
+behavior = "clone 帶任何一個 CLONE_NEW* 旗標回 EPERM，不帶的放行"
+mutation = "newpid-not-masked"
+why = "帶 CLONE_NEWPID 的 clone 被放行"
+at = "src/seccomp.rs:252"
+asserts = 3
+rows = 5
+proved = "第 3 個的第 4 筆：CLONE_NEWPID"
+
+[[mutation]]
+id = "clone3-eperm"
+how = "clone3 照其他條回 EPERM，不是 ENOSYS"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/seccomp.rs"
+old = """
+    p.deny(libc::SYS_clone3, errno(libc::ENOSYS));
+"""
+new = """
+    p.deny(libc::SYS_clone3, eperm);
+"""
+
+[[proof]]
+id = "seccomp-clone3"
+test = "rs:src/lib.rs > seccomp::tests::clone3_gets_enosys"
+origin = "harness/native/sandbox-spawner/src/seccomp.rs:9"
+behavior = "clone3 回 ENOSYS，glibc 才會退回 clone"
+mutation = "clone3-eperm"
+why = "回的是 EPERM"
+at = "src/seccomp.rs:261"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "foreign-arch-errno"
+how = "架構不符時回錯誤碼而不是 KILL"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/seccomp.rs"
+old = """
+        insn(JEQ_K, 1, 0, AUDIT_ARCH),
+        insn(RET_K, 0, 0, KILL_PROCESS),
+"""
+new = """
+        insn(JEQ_K, 1, 0, AUDIT_ARCH),
+        insn(RET_K, 0, 0, errno(libc::EPERM)),
+"""
+
+[[proof]]
+id = "seccomp-arch"
+test = "rs:src/lib.rs > seccomp::tests::foreign_arch_is_killed"
+origin = "harness/native/sandbox-spawner/src/seccomp.rs:10"
+behavior = "架構不符直接 KILL"
+mutation = "foreign-arch-errno"
+why = "i386 的 arch 值拿到 EPERM"
+at = "src/seccomp.rs:266"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "x32-bit-not-checked"
+how = "漏了 x32 位元那一段檢查"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/seccomp.rs"
+old = """
+        p.0.push(insn(JSET_K, 0, 1, X32_SYSCALL_BIT));
+        p.0.push(insn(RET_K, 0, 0, KILL_PROCESS));
+"""
+new = """
+        p.0.push(insn(JSET_K, 0, 0, X32_SYSCALL_BIT));
+"""
+
+[[proof]]
+id = "seccomp-x32"
+test = "rs:src/lib.rs > seccomp::tests::x32_calls_are_killed"
+origin = "harness/native/sandbox-spawner/src/seccomp.rs:10"
+behavior = "x86_64 上帶 x32 位元的呼叫 KILL"
+mutation = "x32-bit-not-checked"
+why = "帶 x32 位元的 read 比不到任何一條，被放行"
+at = "src/seccomp.rs:275"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "openat-in-mount-list"
+how = "mount 系列清單裡的 open_tree 打成 openat"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/seccomp.rs"
+old = """
+    libc::SYS_open_tree,
+"""
+new = """
+    libc::SYS_openat,
+"""
+
+[[proof]]
+id = "seccomp-ordinary"
+test = "rs:src/lib.rs > seccomp::tests::ordinary_calls_are_allowed"
+origin = "harness/native/sandbox-spawner/src/seccomp.rs:12"
+behavior = "一般的呼叫（讀寫、開檔、執行）放行"
+mutation = "openat-in-mount-list"
+why = "openat 回 EPERM"
+at = "src/seccomp.rs:290"
+asserts = 1
+rows = 5
+origin_note = "檔頭只講被擋的怎麼回，放行清單沒有逐條寫"
+proved = "第 3 筆：openat"
