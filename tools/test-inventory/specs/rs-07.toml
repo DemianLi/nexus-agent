@@ -159,12 +159,13 @@ new = "            6 => FailKind::Resource,\n"
 [[proof]]
 id = "protocol-vectors"
 test = "rs:src/lib.rs > protocol::tests::the_shared_vectors_match_both_directions"
-origin = "harness/native/sandbox-spawner/src/protocol.rs:439"
+origin = "harness/apps/harness/src/sandbox-protocol.ts:4"
 behavior = "兩種語言的編解碼對同一份 protocol-vectors.json，線上的位元組不能只有 Rust 自己對得起來"
 mutation = "resource-kind-renumbered"
 why = "Rust 自己來回仍一致，但 Resource 那一筆事件編出來的位元組跟向量檔不同"
 at = "src/protocol.rs:522"
 asserts = 5
+rows = 10
 proved = "第 4 個：事件編出來等於向量"
 
 [[mutation]]
@@ -191,6 +192,7 @@ mutation = "trailing-bytes-accepted"
 why = "多推一個 0 的要求照樣解成功；截短的那些仍是錯"
 at = "src/protocol.rs:535"
 asserts = 5
+rows = 117
 proved = "第 2 個：多出來的 bytes"
 
 [[note]]
@@ -259,13 +261,13 @@ new = """
 [[proof]]
 id = "seccomp-pidfd"
 test = "rs:src/lib.rs > seccomp::tests::pidfd_open_is_allowed"
-origin = "harness/native/sandbox-spawner/src/seccomp.rs:3"
+origin = "docs/internals/sandbox.md:143"
 behavior = "過濾器只擋列出的那些，子行程繼承之後 pidfd_open 照常能用"
 mutation = "pidfd-open-denied"
 why = "pidfd_open 回 EPERM 而不是放行"
 at = "src/seccomp.rs:216"
 asserts = 1
-origin_note = "檔頭只列擋哪些，沒有另外寫 pidfd_open 要放行"
+origin_note = "這一行只講同一份 seccomp 是黑名單（沒列的放行），沒有點名 pidfd_open；seccomp.rs 的檔頭只列擋哪些"
 proved = "唯一的斷言"
 
 [[mutation]]
@@ -401,14 +403,14 @@ new = """
 [[proof]]
 id = "seccomp-ordinary"
 test = "rs:src/lib.rs > seccomp::tests::ordinary_calls_are_allowed"
-origin = "harness/native/sandbox-spawner/src/seccomp.rs:12"
+origin = "docs/internals/sandbox.md:143"
 behavior = "一般的呼叫（讀寫、開檔、執行）放行"
 mutation = "openat-in-mount-list"
 why = "openat 回 EPERM"
 at = "src/seccomp.rs:290"
 asserts = 1
 rows = 5
-origin_note = "檔頭只講被擋的怎麼回，放行清單沒有逐條寫"
+origin_note = "這一行只講 seccomp 是黑名單（沒列的放行），放行的呼叫沒有逐條寫"
 proved = "第 3 筆：openat"
 
 [[note]]
@@ -513,7 +515,7 @@ behavior = "可重複的 --front-arg 依序全部收下"
 mutation = "args-repeat-m"
 why = "front_args 只剩 --x"
 at = "src/supervisor/args.rs:421"
-asserts = 16
+asserts = 17
 proved = "第 2 個：front_args"
 
 [[mutation]]
@@ -552,6 +554,7 @@ mutation = "args-throttle-m"
 why = "run 讀成 40ms、stop 讀成 10ms"
 at = "src/supervisor/args.rs:502"
 asserts = 3
+rows = 3
 proved = "第 1 個：三個旗標進到 Config"
 
 [[mutation]]
@@ -565,7 +568,7 @@ new = "\"--idle-ms\" => idle = Some(millis(flag, value()?)?),"
 [[proof]]
 id = "args-idle-zero"
 test = "rs:src/lib.rs > supervisor::args::tests::capacity_warm_and_eviction_flags"
-origin = "harness/native/sandbox-spawner/README.md:30"
+origin = "harness/native/sandbox-spawner/src/supervisor/args.rs:140"
 behavior = "--idle-ms 0 是不照時間逐出"
 mutation = "args-idle-zero-m"
 why = "idle 是 Some(0) 不是 None"
@@ -605,14 +608,14 @@ new = "backoff_max: host_backoff_max,"
 [[proof]]
 id = "args-backoff-max"
 test = "rs:src/lib.rs > supervisor::args::tests::host_flags"
-origin = "harness/native/sandbox-spawner/src/supervisor/args.rs:96"
+origin = "harness/native/sandbox-spawner/src/supervisor/args.rs:664"
 behavior = "宿主退避上限比起始小時取起始值"
 mutation = "args-backoff-max-m"
 why = "backoff_max 是 20ms 不是 50ms"
 at = "src/supervisor/args.rs:665"
 asserts = 10
 rows = 3
-origin_note = "「上限比起始小時取起始」只寫在程式與測試的註解，文件只列旗標"
+origin_note = "這是 mod tests 裡的測試註解；README 與 mod.rs 的檔頭只講加倍到 --host-backoff-max-ms，沒講上限比起始小時怎麼辦"
 proved = "backoff_max 那一個"
 
 [[mutation]]
@@ -710,6 +713,7 @@ mutation = "args-unknown-m"
 why = "--nope 被忽略，解析成功，unwrap_err 就 panic"
 at = "src/supervisor/args.rs:801"
 asserts = 5
+rows = 4
 proved = "第 3 個：錯誤訊息含 --nope"
 
 # ── src/supervisor/audit.rs ──
@@ -782,13 +786,12 @@ new = "conversation-oom-score\\\",\\\"errno\\\":{errno}"
 [[proof]]
 id = "audit-oom"
 test = "rs:src/lib.rs > supervisor::audit::tests::conversation_oom_score_adj_line"
-origin = "harness/native/sandbox-spawner/src/supervisor/audit.rs:2"
+origin = "docs/reference/process-model.md:194"
 behavior = "讀稽核的人照 event 分辨行，事件名是固定的值"
 mutation = "audit-oom-m"
 why = "event 值不同"
 at = "src/supervisor/audit.rs:421"
 asserts = 1
-origin_note = "這一行的事件名沒有另外寫在文件，檔頭只講「照 event 分辨、值只加不改」"
 proved = "唯一的斷言"
 
 [[mutation]]
@@ -860,12 +863,13 @@ new = "            out.push_str(&String::from_utf8_lossy(thread));\n            
 [[proof]]
 id = "audit-protocol-thread"
 test = "rs:src/lib.rs > supervisor::audit::tests::host_line_and_protocol_event"
-origin = "harness/native/sandbox-spawner/src/supervisor/audit.rs:2"
+origin = "harness/native/sandbox-spawner/README.md:103"
 behavior = "違反協定寫一行 event=protocol 的 JSON，thread 要跳脫"
 mutation = "audit-protocol-thread-m"
 why = "thread 少了引號與跳脫"
 at = "src/supervisor/audit.rs:532"
 asserts = 3
+origin_note = "這一行列了 event＝protocol 與各欄位；thread 要跳脫只寫在程式（audit.rs 用 json_string）"
 proved = "第 3 個：protocol 那一行"
 
 [[mutation]]
