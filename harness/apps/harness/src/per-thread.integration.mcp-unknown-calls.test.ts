@@ -183,6 +183,16 @@ function plant(file: string, old: OldLog): void {
   }
 }
 
+const isSubagentLog = (file: string) =>
+  readFileSync(file, 'utf8').split('\n')[0]!.includes('"parentSession"');
+
+/** 檔裡寫完整的每一行，不含 header。 */
+const linesOf = (file: string) =>
+  readFileSync(file, 'utf8')
+    .split('\n')
+    .slice(1, -1)
+    .map((line) => JSON.parse(line) as { type: string; data: Record<string, unknown> });
+
 /**
  * 模型照最後一句人說的話做事：「慢」叫一支很久才回的、「反問」叫一支會問人的、「問」叫一支要核准的；「前景」「背景」派一個做
  * 那件事的子代理。其他的回「收工」。
@@ -277,6 +287,12 @@ async function serveWith(loop: string, serveDir?: string) {
     return { state: () => state, until };
   }
   const pending = (state: ConversationState) => state.pendings.length > 0;
+  const logFiles = () => {
+    const sessions = join(running.home, 'sessions');
+    return readdirSync(sessions, { recursive: true, encoding: 'utf8' })
+      .filter((name) => name.endsWith('.jsonl'))
+      .map((name) => join(sessions, name));
+  };
 
   return {
     running,
@@ -331,14 +347,24 @@ async function serveWith(loop: string, serveDir?: string) {
         .split('\n')
         .filter((line) => line.includes('MCP 呼叫結果不明：日誌 ')),
     /** 主對話或（第一個）子代理的日誌檔。 */
-    logFile(subagent: boolean): string {
-      const sessions = join(running.home, 'sessions');
-      const files = readdirSync(sessions, { recursive: true, encoding: 'utf8' })
-        .filter((name) => name.endsWith('.jsonl'))
-        .map((name) => join(sessions, name));
-      const isSubagent = (file: string) =>
-        readFileSync(file, 'utf8').split('\n')[0]!.includes('"parentSession"');
-      return files.find((file) => isSubagent(file) === subagent)!;
+    logFile: (subagent: boolean): string =>
+      logFiles().find((file) => isSubagentLog(file) === subagent)!,
+    /**
+     * 等停在核准的那次呼叫（它自己那份日誌的 `tool/call`）與主對話的 `approval/asked` 都寫進檔。畫面先看得到核准卡；只寫了前者就殺掉
+     * 行程，看起來像送出過，只寫了後者或都沒寫，就沒有呼叫可判。
+     */
+    async parkedOnDisk(): Promise<void> {
+      const parked = () => {
+        const written = logFiles().map((file) => ({ file, lines: linesOf(file) }));
+        const asked = written
+          .filter(({ file }) => !isSubagentLog(file))
+          .flatMap(({ lines }) => lines.filter(({ type }) => type === 'approval/asked'));
+        const calls = written.flatMap(({ lines }) =>
+          lines.filter(({ type, data }) => type === 'tool/call' && data.name === GATED),
+        );
+        return asked.some(({ data }) => calls.some((each) => each.data.callId === data.callId));
+      };
+      await expect.poll(parked, { timeout: 30_000 }).toBe(true);
     },
   };
 }
@@ -369,8 +395,9 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined).each(LOOP
     it.each(['問', '前景問'])(
       '「%s」停在核准就重啟不算；准過之後才當掉算',
       async (text) => {
-        const { say, park, answer, crash, unknown, started } = await serveWith(loop);
+        const { say, park, parkedOnDisk, answer, crash, unknown, started } = await serveWith(loop);
         await park(text);
+        await parkedOnDisk();
         await crash();
         await say('嗨');
         expect(unknown()).toEqual([]);
