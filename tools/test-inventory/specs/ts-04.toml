@@ -1211,3 +1211,227 @@ proved = "第二個：只有 unload 紅"
 [[note]]
 run = "ts-04-0056"
 why = "`void (a, b,)` 帶尾逗號是語法錯，整檔載不起來，不是紅在行為。改成 `[].push(a, b,)`，一樣是做出工具卻沒登記"
+
+# ── kernel-conformance.integration.batch2.test.ts ──
+
+[[mutation]]
+id = "todo-not-registered"
+how = "todo 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-todo/src/index.ts"
+old = "    handles.tools.register(\n"
+new = "    [].push(\n"
+
+[[mutation]]
+id = "present-onresult-not-registered"
+how = "present 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-present/src/index.ts"
+old = "registry.onResult(delivery.onResult);"
+new = "void delivery.onResult;"
+
+[[proof]]
+id = "b2-1"
+test = "ts:src/kernel-conformance.integration.batch2.test.ts > 批 2 的新一致性套件：真的內核加真的葉子（#3410） > todo（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "todo 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "todo 這一顆插件"
+mutation = "todo-not-registered"
+why = "todo 什麼都沒登記出去，格不過，`failures` 不是空的；同一個宣告別的插件不受影響"
+at = "src/kernel-conformance.integration.batch2.test.ts:82"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b2-2"
+test = "ts:src/kernel-conformance.integration.batch2.test.ts > 批 2 的新一致性套件：真的內核加真的葉子（#3410） > present（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "present 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "present 這一顆插件"
+mutation = "present-onresult-not-registered"
+why = "present 宣告了 `tools:onResult` 卻沒接，`hooks-schema` 紅；別的插件不受影響"
+at = "src/kernel-conformance.integration.batch2.test.ts:82"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b2-3"
+test = "ts:src/kernel-conformance.integration.batch2.test.ts > 批 2 的新一致性套件：真的內核加真的葉子（#3410） > 突變：兩個會紅（卡的〈判斷表〉） > 把 tools 從 todo 的 manifest 拿掉、apply 仍用 → 掛不上來，unload 紅"
+origin = "harness/apps/harness/src/kernel-conformance.ts:11"
+behavior = "插件只拿得到 manifest 宣告過的 handle，沒宣告卻用就掛不上來"
+mutation = "leaf-gives-every-handle"
+why = "沒宣告 tools 也拿得到，掛得上來，`unload` 格不紅"
+at = "src/kernel-conformance.integration.batch2.test.ts:97"
+asserts = 3
+proved = "第二個：unload 紅"
+
+[[proof]]
+id = "b2-4"
+test = "ts:src/kernel-conformance.integration.batch2.test.ts > 批 2 的新一致性套件：真的內核加真的葉子（#3410） > 突變：兩個會紅（卡的〈判斷表〉） > present 的 onResult 登記了卻沒交 disposer → unload 紅，指名活資源沒回到掛載前"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "卸載後活資源沒回到掛載前，`unload` 紅"
+mutation = "conf-residue-only-shrink"
+why = "沒收回的那一份沒人報，`failures` 是空的"
+at = "src/kernel-conformance.integration.batch2.test.ts:127"
+asserts = 3
+proved = "第二個：只有 unload 紅"
+
+# ── kernel-conformance.integration.batch3.test.ts ──
+
+[[mutation]]
+id = "feedback-command-not-registered"
+how = "feedback 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-feedback/src/index.ts"
+old = "handles.commands.register({"
+new = "[].push({"
+
+[[mutation]]
+id = "presets-prestep-not-registered"
+how = "permission-presets 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-permission-presets/src/index.ts"
+old = "handles.agentLoop.preStep("
+new = "[].push("
+
+[[mutation]]
+id = "telemetry-returns-nothing"
+how = "telemetry-otel 的 `apply` 建了後端卻回傳空物件"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-telemetry-otel/src/index.ts"
+old = "return { [SESSION_TELEMETRY_BACKEND]: new OpenTelemetrySessionService(config) };"
+new = "void new OpenTelemetrySessionService(config);\n    return {};"
+
+[[mutation]]
+id = "leaf-provide-missing-allowed"
+how = "宣告提供的服務 `apply` 沒回傳時，葉子照樣放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = "      fail(`${plugin} 的 manifest 宣告提供 ${token}，apply 卻沒有回傳它`);\n"
+new = ""
+
+[[mutation]]
+id = "presets-no-initial-pin"
+how = "新會話接上時沒把起始組合寫進日誌"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-permission-presets/src/index.ts"
+old = "            subject.log.append('permission/preset', { preset: effective });"
+new = "            void effective;"
+
+[[mutation]]
+id = "assembly-missing-presets-skipped"
+how = "有圍堵而權限組合服務取不到時靜靜略過，照樣建 thread"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "if (workspaceRoot !== undefined && !(rowsMissing && kernelRowsPending)) {"
+new = "if (workspaceRoot !== undefined && !rowsMissing) {"
+
+[[mutation]]
+id = "tree-keeps-removed-service"
+how = "收回內核列提供的服務時什麼都沒做，列拿掉後服務還留在樹上"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "      const index = this.#kernelServices.indexOf(entry);\n      if (index >= 0) this.#kernelServices.splice(index, 1);\n"
+new = "      void entry;\n"
+
+[[proof]]
+id = "b3-1"
+test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 的新一致性套件：真的內核加真的葉子（#3411） > feedback（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "feedback 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "feedback 這一顆插件"
+mutation = "feedback-command-not-registered"
+why = "feedback 什麼都沒登記出去，格不過，`failures` 不是空的；同一個宣告別的插件不受影響"
+at = "src/kernel-conformance.integration.batch3.test.ts:123"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b3-2"
+test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 的新一致性套件：真的內核加真的葉子（#3411） > permission-presets（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "permission-presets 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "permission-presets 這一顆插件"
+mutation = "presets-prestep-not-registered"
+why = "permission-presets 宣告了 `agentLoop/preStep` 卻沒接，`hooks-schema` 紅；別的插件不受影響"
+at = "src/kernel-conformance.integration.batch3.test.ts:123"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b3-3"
+test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 的新一致性套件：真的內核加真的葉子（#3411） > telemetry-otel（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "telemetry-otel 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "telemetry-otel 這一顆插件"
+mutation = "telemetry-returns-nothing"
+why = "telemetry-otel 宣告提供的服務沒回傳，掛不上來；別的插件不受影響"
+at = "src/kernel-conformance.integration.batch3.test.ts:123"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b3-4"
+test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 的新一致性套件：真的內核加真的葉子（#3411） > 突變：把 commands 從 feedback 的 manifest 拿掉、apply 仍用 → 掛不上來，unload 紅"
+origin = "harness/apps/harness/src/kernel-conformance.ts:11"
+behavior = "插件只拿得到 manifest 宣告過的 handle，沒宣告卻用就掛不上來"
+mutation = "leaf-gives-every-handle"
+why = "沒宣告 commands 也拿得到，掛得上來，`unload` 格不紅"
+at = "src/kernel-conformance.integration.batch3.test.ts:140"
+asserts = 3
+proved = "第二個：unload 紅"
+
+[[proof]]
+id = "b3-5"
+test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 的新一致性套件：真的內核加真的葉子（#3411） > 突變：telemetry-otel 的 apply 不交出宣告的 sessionTelemetry → 掛不上來，unload 紅"
+origin = "docs/internals/plugin-contract.md:219"
+behavior = "`provides` 宣告的服務 `apply` 沒交出來就掛不上來"
+mutation = "leaf-provide-missing-allowed"
+why = "沒交出服務也照掛，`unload` 格不紅"
+at = "src/kernel-conformance.integration.batch3.test.ts:153"
+asserts = 4
+proved = "第二個：unload 紅"
+
+[[proof]]
+id = "b3-6"
+test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 在組合模式：掛上、呼叫（真的組合行程加真的對話行程） > 三顆一起：/feedback 與 /permission 打得到、目錄讀得到、起始組合釘進日誌、遙測送到 collector"
+origin = "harness/packages/nexus-plugin-feedback/src/index.ts:9"
+behavior = "組合模式掛上後 `/feedback` 打得到"
+mutation = "feedback-command-not-registered"
+why = "沒有 `/feedback` 這個命令，回的不是「已記下對這個會話的回饋」"
+at = "src/kernel-conformance.integration.batch3.test.ts:252"
+asserts = 8
+proved = "第三個：/feedback"
+
+[[proof]]
+id = "b3-7"
+test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 在組合模式：掛上、呼叫（真的組合行程加真的對話行程） > 起始組合由內核那一列的會話參與者釘進 root 日誌"
+origin = "harness/packages/nexus-plugin-permission-presets/src/index.ts:15"
+behavior = "新會話把起始組合釘進日誌"
+mutation = "presets-no-initial-pin"
+why = "日誌裡一顆 `permission/preset` 都沒有"
+at = "src/kernel-conformance.integration.batch3.test.ts:279"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "b3-8"
+test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 在組合模式：掛上、呼叫（真的組合行程加真的對話行程） > 有 --workspace 而 permission-presets 那一列起不來：thread 建不起來，訊息指名它"
+origin = "docs/internals/plugin-contract.md:149"
+behavior = "必掛的列起不來，對話不開"
+mutation = "assembly-missing-presets-skipped"
+why = "少了那個服務 thread 照樣建起來，回 success"
+at = "src/kernel-conformance.integration.batch3.test.ts:300"
+asserts = 2
+proved = "第二個：不是 success"
+
+[[proof]]
+id = "b3-9"
+test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 在組合模式：宿主取得到服務、卸載後讀回 undefined（真的樹、真的葉子薄層、真的內核） > 三個服務掛上後宿主取得到；列拿掉之後讀回 undefined"
+origin = "docs/internals/plugin-contract.md:219"
+behavior = "列拿掉（卸載）後它提供的服務讀不到"
+mutation = "tree-keeps-removed-service"
+why = "三列收掉後宿主仍讀得到服務"
+at = "src/kernel-conformance.integration.batch3.test.ts:388"
+asserts = 5
+proved = "第四個：讀回 undefined"
