@@ -581,10 +581,10 @@ new = "if (result.type !== 'answered') return result.type === 'stale' ? w.u32(0)
 id = "cr12e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[12] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
-behavior = "回答結果是列舉，寫成一個 byte；recorded 要寫成自己的碼"
+behavior = "組合行程回「第一個到的、記下了」，回報裡寫 recorded 的碼"
 feature = "對話回報的回條是 recorded"
 mutation = "e-result-recorded-code"
-why = "結果那個 byte 從 00 變 04"
+why = "recorded 在表的第一格、碼是 0，被當成沒給：回報的最後一個 byte 從 00 變 04"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -595,10 +595,10 @@ also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前�
 id = "cr13e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[13] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
-behavior = "回答結果是列舉，寫成一個 byte；repeated 要寫成自己的碼"
+behavior = "組合行程回「跟記下的那份一樣」，回報裡寫得跟第一次記下不同"
 feature = "對話回報的回條是 repeated"
 mutation = "e-result-repeated-merged"
-why = "結果那個 byte 從 01 變 00"
+why = "回報的最後一個 byte 從 01 變 00：監督行程收到的是「第一個到的」，重送分不出來"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -609,10 +609,10 @@ also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前�
 id = "cr14e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[14] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
-behavior = "answered 的選擇清單是 u32 個數接著每一項"
+behavior = "組合行程回「別的答案先到了」，回報帶記下的選擇，個數是 u32"
 feature = "對話回報的回條是 answered、帶三個選擇"
 mutation = "e-result-count-u8"
-why = "個數只剩一個 byte，整框少 3 個 byte"
+why = "三個選擇前面的 03000000 只剩 03，回報少 3 個 byte，Rust 端會把選擇讀進個數裡"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -623,10 +623,10 @@ also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前�
 id = "cr15e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[15] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
-behavior = "回答結果是列舉，寫成一個 byte；stale 就是那一個 byte"
+behavior = "組合行程回「沒有這個問題」，回報寫完結果碼就結束"
 feature = "對話回報的回條是 stale"
 mutation = "e-result-stale-list"
-why = "框尾多出四個 00"
+why = "回報尾端多出 00000000，解碼端會嫌框尾多餘"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -927,10 +927,10 @@ new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'heap' ? 'memory' : event.cause)
 id = "fe3e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[3] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因 heap 寫它自己的碼 1（碼從 1 起）"
+behavior = "監督行程告訴前台「V8 heap 上限」時，死因寫第一個碼 1"
 feature = "down 的死因是 heap"
 mutation = "e-down-heap-merged"
-why = "死因那個 byte 寫成 memory 的碼，不是 1；其他死因照舊"
+why = "heap 是表的第一格。併錯後這一框最後的 byte 是 02（memory），前台會以為是 RSS 超限被殺；向量要的是 01"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -947,10 +947,10 @@ new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'memory' ? 'host-oom' : event.ca
 id = "fe4e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[4] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因 memory 寫它自己的碼 2（碼從 1 起）"
+behavior = "RSS 超過上限被監督行程殺掉，死因寫碼 2"
 feature = "down 的死因是 memory"
 mutation = "e-down-memory-merged"
-why = "死因那個 byte 寫成 host-oom 的碼，不是 2；其他死因照舊"
+why = "最後的 byte 從 02 變 03：前台看到的是主機或 cgroup 的 OOM，分不出是監督行程自己殺的"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -967,10 +967,10 @@ new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'host-oom' ? 'memory' : event.ca
 id = "fe5e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[5] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因 host-oom 寫它自己的碼 3（碼從 1 起）"
+behavior = "主機或 cgroup 的 OOM killer 殺的，死因寫碼 3"
 feature = "down 的死因是 host-oom"
 mutation = "e-down-host-oom-merged"
-why = "死因那個 byte 寫成 memory 的碼，不是 3；其他死因照舊"
+why = "最後的 byte 從 03 變 02：主機記憶體不足被說成單一行程超限"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -987,10 +987,10 @@ new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'stalled' ? 'crash' : event.caus
 id = "fe6e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[6] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因 stalled 寫它自己的碼 4（碼從 1 起）"
+behavior = "時鐘或心跳逾時殺的，死因寫碼 4"
 feature = "down 的死因是 stalled"
 mutation = "e-down-stalled-merged"
-why = "死因那個 byte 寫成 crash 的碼，不是 4；其他死因照舊"
+why = "最後的 byte 從 04 變 05：卡死跟一般當掉分不開"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -1007,10 +1007,10 @@ new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'crash' ? 'stalled' : event.caus
 id = "fe7e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[7] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因 crash 寫它自己的碼 5（碼從 1 起）"
+behavior = "其他非零結束或沒起成，死因寫碼 5"
 feature = "down 的死因是 crash"
 mutation = "e-down-crash-merged"
-why = "死因那個 byte 寫成 stalled 的碼，不是 5；其他死因照舊"
+why = "最後的 byte 從 05 變 04：沒起成的行程被報成卡死"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -1027,10 +1027,10 @@ new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'evicted' ? 'shutdown' : event.c
 id = "fe8e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[8] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因 evicted 寫它自己的碼 6（碼從 1 起）"
+behavior = "閒置逐出寫碼 6"
 feature = "down 的死因是 evicted"
 mutation = "e-down-evicted-merged"
-why = "死因那個 byte 寫成 shutdown 的碼，不是 6；其他死因照舊"
+why = "最後的 byte 從 06 變 07：只收一條閒置的 thread，卻報成整台停機"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -1047,10 +1047,10 @@ new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'shutdown' ? 'evicted' : event.c
 id = "fe9e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[9] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因 shutdown 寫它自己的碼 7（碼從 1 起）"
+behavior = "整台停機寫碼 7"
 feature = "down 的死因是 shutdown"
 mutation = "e-down-shutdown-merged"
-why = "死因那個 byte 寫成 evicted 的碼，不是 7；其他死因照舊"
+why = "最後的 byte 從 07 變 06：停機時收掉的行程被算進閒置逐出"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -1067,10 +1067,10 @@ new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'protocol' ? 'crash' : event.cau
 id = "fe10e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[10] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因 protocol 寫它自己的碼 8（碼從 1 起）"
+behavior = "控制通道第一框不合協定，死因寫碼 8"
 feature = "down 的死因是 protocol"
 mutation = "e-down-protocol-merged"
-why = "死因那個 byte 寫成 crash 的碼，不是 8；其他死因照舊"
+why = "最後的 byte 從 08 變 05：裝錯版本被當成普通當掉"
 literal_note = "protocol 是產品死因表裡的一類，改壞是分類併錯，條件用的是產品自己的列舉值，不是測試資料"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
@@ -1160,10 +1160,10 @@ proved = "唯一的斷言"
 id = "fe15e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[15] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
-behavior = "回答結果是列舉，寫成一個 byte；recorded 要寫成自己的碼"
+behavior = "監督行程把 recorded 的回條轉給前台，寫它的碼"
 feature = "前台事件的回條是 recorded"
 mutation = "e-result-recorded-code"
-why = "結果那個 byte 從 00 變 04"
+why = "給前台那一框的最後一個 byte 從 00 變 04，前台認不得這個結果"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -1174,10 +1174,10 @@ also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前�
 id = "fe16e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[16] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
-behavior = "回答結果是列舉，寫成一個 byte；repeated 要寫成自己的碼"
+behavior = "監督行程把 repeated 的回條轉給前台，寫它的碼"
 feature = "前台事件的回條是 repeated"
 mutation = "e-result-repeated-merged"
-why = "結果那個 byte 從 01 變 00"
+why = "給前台那一框的最後一個 byte 從 01 變 00，前台以為自己是第一個回答的"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -1188,10 +1188,10 @@ also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前�
 id = "fe17e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[17] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
-behavior = "answered 的選擇清單是 u32 個數接著每一項"
+behavior = "監督行程把別的答案先到的回條轉給前台，選擇清單前面是 u32 個數"
 feature = "前台事件的回條是 answered、帶三個選擇"
 mutation = "e-result-count-u8"
-why = "個數只剩一個 byte，整框少 3 個 byte"
+why = "前台那一框的個數縮成一個 byte，總長少 3"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -1202,10 +1202,10 @@ also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前�
 id = "fe18e"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[18] 照向量檔編碼"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
-behavior = "回答結果是列舉，寫成一個 byte；stale 就是那一個 byte"
+behavior = "監督行程把 stale 的回條轉給前台，結果碼之後沒有內容"
 feature = "前台事件的回條是 stale"
 mutation = "e-result-stale-list"
-why = "框尾多出四個 00"
+why = "前台那一框尾端多出四個 00"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -1690,10 +1690,10 @@ new = "type === 'answered' ? { type, choices: readList(r, () => readChoice(r)) }
 id = "cr12d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[12] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
-behavior = "回答結果那一個列舉 byte（recorded）解回 recorded"
+behavior = "監督行程收到結果 byte 00 的回報，解成 recorded"
 feature = "對話回報的回條是 recorded"
 mutation = "d-result-recorded"
-why = "解成 repeated"
+why = "解出的 result.type 是 repeated，監督行程分不出這是第一份回答；request 與 question 照舊"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -1704,10 +1704,10 @@ also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前�
 id = "cr13d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[13] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
-behavior = "回答結果那一個列舉 byte（repeated）解回 repeated"
+behavior = "監督行程收到結果 byte 01 的回報，解成 repeated"
 feature = "對話回報的回條是 repeated"
 mutation = "d-result-repeated"
-why = "解成 recorded"
+why = "解出的 result.type 是 recorded，重送被當成新的一份"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -1718,10 +1718,10 @@ also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前�
 id = "cr14d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[14] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:200"
-behavior = "answered 的 `choices` 照送來的順序"
+behavior = "監督行程收到帶三個選擇的回報，選擇照 stop、redo、done 的送來順序解出"
 feature = "對話回報的回條是 answered、帶三個選擇"
 mutation = "d-result-answered-reverse"
-why = "三個選擇順序顛倒"
+why = "解出的 choices 是 done、redo、stop，跟每一筆動作對錯了"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -1732,10 +1732,10 @@ also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前�
 id = "cr15d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[15] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
-behavior = "回答結果那一個列舉 byte（stale）解回 stale"
+behavior = "監督行程收到結果 byte 03 的回報，解成 stale"
 feature = "對話回報的回條是 stale"
 mutation = "d-result-stale"
-why = "解成 answered"
+why = "解出的 result.type 是 answered 而且沒有 choices"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2036,10 +2036,10 @@ new = "cause: ((c) => (c === 'heap' ? 'memory' : c))(r.pick(DEATH_CAUSES, 1, '�
 id = "fe3d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[3] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因碼 1（碼從 1 起）解成 heap"
+behavior = "前台收到死因 byte 01，認成 heap"
 feature = "down 的死因是 heap"
 mutation = "d-down-heap-merged"
-why = "解出來是 memory；其他死因照舊"
+why = "解出的 cause 是 memory；threadId 照舊，只有死因錯"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2056,10 +2056,10 @@ new = "cause: ((c) => (c === 'memory' ? 'host-oom' : c))(r.pick(DEATH_CAUSES, 1,
 id = "fe4d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[4] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因碼 2（碼從 1 起）解成 memory"
+behavior = "前台收到死因 byte 02，認成 memory"
 feature = "down 的死因是 memory"
 mutation = "d-down-memory-merged"
-why = "解出來是 host-oom；其他死因照舊"
+why = "解出的 cause 是 host-oom，前台指向主機記憶體而不是行程上限"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2076,10 +2076,10 @@ new = "cause: ((c) => (c === 'host-oom' ? 'memory' : c))(r.pick(DEATH_CAUSES, 1,
 id = "fe5d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[5] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因碼 3（碼從 1 起）解成 host-oom"
+behavior = "前台收到死因 byte 03，認成 host-oom"
 feature = "down 的死因是 host-oom"
 mutation = "d-down-host-oom-merged"
-why = "解出來是 memory；其他死因照舊"
+why = "解出的 cause 是 memory，主機 OOM 看起來像 RSS 超限"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2096,10 +2096,10 @@ new = "cause: ((c) => (c === 'stalled' ? 'crash' : c))(r.pick(DEATH_CAUSES, 1, '
 id = "fe6d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[6] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因碼 4（碼從 1 起）解成 stalled"
+behavior = "前台收到死因 byte 04，認成 stalled"
 feature = "down 的死因是 stalled"
 mutation = "d-down-stalled-merged"
-why = "解出來是 crash；其他死因照舊"
+why = "解出的 cause 是 crash，看不出是心跳停了"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2116,10 +2116,10 @@ new = "cause: ((c) => (c === 'crash' ? 'stalled' : c))(r.pick(DEATH_CAUSES, 1, '
 id = "fe7d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[7] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因碼 5（碼從 1 起）解成 crash"
+behavior = "前台收到死因 byte 05，認成 crash"
 feature = "down 的死因是 crash"
 mutation = "d-down-crash-merged"
-why = "解出來是 stalled；其他死因照舊"
+why = "解出的 cause 是 stalled，沒起成被當成卡死"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2136,10 +2136,10 @@ new = "cause: ((c) => (c === 'evicted' ? 'shutdown' : c))(r.pick(DEATH_CAUSES, 1
 id = "fe8d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[8] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因碼 6（碼從 1 起）解成 evicted"
+behavior = "前台收到死因 byte 06，認成 evicted"
 feature = "down 的死因是 evicted"
 mutation = "d-down-evicted-merged"
-why = "解出來是 shutdown；其他死因照舊"
+why = "解出的 cause 是 shutdown，前台會以為整台要停"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2156,10 +2156,10 @@ new = "cause: ((c) => (c === 'shutdown' ? 'evicted' : c))(r.pick(DEATH_CAUSES, 1
 id = "fe9d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[9] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因碼 7（碼從 1 起）解成 shutdown"
+behavior = "前台收到死因 byte 07，認成 shutdown"
 feature = "down 的死因是 shutdown"
 mutation = "d-down-shutdown-merged"
-why = "解出來是 evicted；其他死因照舊"
+why = "解出的 cause 是 evicted，停機被當成閒置逐出"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2176,10 +2176,10 @@ new = "cause: ((c) => (c === 'protocol' ? 'crash' : c))(r.pick(DEATH_CAUSES, 1, 
 id = "fe10d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[10] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
-behavior = "死因碼 8（碼從 1 起）解成 protocol"
+behavior = "前台收到死因 byte 08，認成 protocol"
 feature = "down 的死因是 protocol"
 mutation = "d-down-protocol-merged"
-why = "解出來是 crash；其他死因照舊"
+why = "解出的 cause 是 crash，版本對不上的線索不見了"
 literal_note = "protocol 是產品死因表裡的一類，改壞是分類併錯，條件用的是產品自己的列舉值，不是測試資料"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
@@ -2269,10 +2269,10 @@ proved = "唯一的斷言"
 id = "fe15d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[15] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
-behavior = "回答結果那一個列舉 byte（recorded）解回 recorded"
+behavior = "前台收到結果 byte 00 的回條，解成 recorded"
 feature = "前台事件的回條是 recorded"
 mutation = "d-result-recorded"
-why = "解成 repeated"
+why = "前台拿到 repeated；kind 與 question 照舊，只有結果錯"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2283,10 +2283,10 @@ also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前�
 id = "fe16d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[16] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
-behavior = "回答結果那一個列舉 byte（repeated）解回 repeated"
+behavior = "前台收到結果 byte 01 的回條，解成 repeated"
 feature = "前台事件的回條是 repeated"
 mutation = "d-result-repeated"
-why = "解成 recorded"
+why = "前台拿到 recorded，以為這次回答是自己先記下的"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2297,10 +2297,10 @@ also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前�
 id = "fe17d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[17] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:200"
-behavior = "answered 的 `choices` 照送來的順序"
+behavior = "前台收到帶三個選擇的回條，選擇照 stop、redo、done 的送來順序解出"
 feature = "前台事件的回條是 answered、帶三個選擇"
 mutation = "d-result-answered-reverse"
-why = "三個選擇順序顛倒"
+why = "前台拿到的 choices 頭尾對調，畫面上第一筆與第三筆會標錯"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2311,10 +2311,10 @@ also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前�
 id = "fe18d"
 test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[18] 從向量檔解回同一則"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
-behavior = "回答結果那一個列舉 byte（stale）解回 stale"
+behavior = "前台收到結果 byte 03 的回條，解成 stale"
 feature = "前台事件的回條是 stale"
 mutation = "d-result-stale"
-why = "解成 answered"
+why = "前台拿到 answered，卻沒有可以顯示的 choices"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2765,3 +2765,139 @@ why = "紅在預期的那一行，但 check.py 指出改壞裡多了測試裡也
 [[note]]
 run = "ts-15-0077"
 why = "紅在預期的那一行，但 check.py 指出改壞裡多了測試裡也有的字面值 protocol，第一版規格沒寫 literal_note；補上理由重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0015"
+why = "fe7d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0016"
+why = "fe8d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0017"
+why = "fe3d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0018"
+why = "fe5d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0019"
+why = "fe4d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0020"
+why = "fe10d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0021"
+why = "fe9d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0022"
+why = "fe6d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0048"
+why = "cr14d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0049"
+why = "fe17d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0050"
+why = "cr12d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0051"
+why = "fe15d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0052"
+why = "cr13d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0053"
+why = "fe16d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0054"
+why = "cr15d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0055"
+why = "fe18d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0072"
+why = "fe7e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0073"
+why = "fe8e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0074"
+why = "fe3e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0075"
+why = "fe5e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0076"
+why = "fe4e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0077"
+why = "fe10e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0078"
+why = "fe9e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0079"
+why = "fe6e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0104"
+why = "cr14e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0105"
+why = "fe17e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0106"
+why = "cr12e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0107"
+why = "fe15e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0108"
+why = "cr13e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0109"
+why = "fe16e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0110"
+why = "cr15e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0111"
+why = "fe18e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0141"
+why = "fe10e 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0142"
+why = "fe10d 這次紅在預期的那一行，但當時規格的 behavior 與 why 是迴圈套同一句產生的；改成逐條手寫後重跑，改壞與 at 沒改"
