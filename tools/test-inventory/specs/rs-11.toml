@@ -1449,3 +1449,438 @@ why = "舊改壞的紀錄：紅在讀另一對連線的 unwrap，跟 rs11-058 �
 [[note]]
 run = "rs-11-0091"
 why = "紅得對，預期寫的 top 是 up_of，實際先在 down_of 拿到別人的 down，更正 top"
+
+[[mutation]]
+id = "sweep-sends-sigterm"
+how = "掃宿主 session 時送的是 SIGTERM 不是 SIGKILL"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "            pidfd.as_raw_fd(),\n            libc::SIGKILL,"
+new = "            pidfd.as_raw_fd(),\n            libc::SIGTERM,"
+
+[[proof]]
+id = "rs11-071"
+test = "rs:tests/supervisor.rs > s1_a_killed_host_takes_its_mcp_server_and_grandchild_with_it"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:5"
+behavior = "宿主被殺後，它 session 裡忽略 SIGTERM 的 server 與孫行程也收得掉"
+mutation = "sweep-sends-sigterm"
+why = "忽略 SIGTERM 的孫行程收不掉"
+at = "tests/supervisor.rs:5557"
+asserts = 3
+proved = "第 2 個：server 與孫行程都不在了"
+
+[[mutation]]
+id = "zombie-state-counts-as-dead"
+how = "主執行緒結束就當成行程死了，沒看還有沒有執行緒"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "self.exited && self.threads <= 1\n"
+new = "self.exited\n"
+
+[[proof]]
+id = "rs11-072"
+test = "rs:tests/supervisor.rs > zu5_a_member_whose_main_thread_exited_is_swept_in_a_real_session"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:39"
+behavior = "session 裡主執行緒已結束、執行緒還在的成員，掃描要送到它"
+mutation = "zombie-state-counts-as-dead"
+why = "被當殭屍濾掉，signalled 沒有它"
+at = "tests/supervisor.rs:5615"
+asserts = 5
+proved = "第 3 個：signalled 有它"
+
+[[proof]]
+id = "rs11-073"
+test = "rs:tests/supervisor.rs > zs1_a_server_whose_main_thread_exited_is_swept_when_the_host_dies"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:39"
+behavior = "宿主被殺後，主執行緒已結束的孫行程也被收"
+mutation = "zombie-state-counts-as-dead"
+why = "被濾掉，行程還在"
+at = "tests/supervisor.rs:5643"
+asserts = 6
+proved = "第 4 個：行程真的死了"
+
+[[mutation]]
+id = "no-host-sweep"
+how = "宿主收屍前不掃它的 session"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if host_pid == Some(pid) {\n                    let swept"
+new = "if host_pid == Some(pid) && pid < 0 {\n                    let swept"
+
+[[proof]]
+id = "rs11-074"
+test = "rs:tests/supervisor.rs > s1e_a_host_that_exits_by_itself_leaves_nothing_behind"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:1"
+behavior = "宿主自己結束時，它 session 裡的 server 與孫行程也被收掉"
+mutation = "no-host-sweep"
+why = "孫行程沒人收"
+at = "tests/supervisor.rs:5662"
+asserts = 3
+proved = "第 1 個：server 與孫行程都不在了"
+
+[[proof]]
+id = "rs11-075"
+test = "rs:tests/supervisor.rs > s1g_an_orphaned_grandchild_is_swept_after_its_leader_is_gone"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:6"
+behavior = "領頭先走、孫行程成孤兒後，宿主死掉時仍被收"
+mutation = "no-host-sweep"
+why = "孤兒孫行程還活著"
+at = "tests/supervisor.rs:5686"
+asserts = 3
+proved = "第 3 個：孤兒被收掉"
+
+[[mutation]]
+id = "guard-detaches-session"
+how = "`--guard` 包起來的行程自己開一個新 session"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);\n        if libc::getppid() != caller {\n            die(\"呼叫端已經不在\");"
+new = "        libc::setpgid(0, libc::getpgid(caller));\n        libc::setsid();\n        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);\n        if libc::getppid() != caller {\n            die(\"呼叫端已經不在\");"
+
+[[proof]]
+id = "rs11-076"
+test = "rs:tests/supervisor.rs > a_guard_wrapped_server_and_its_grandchild_are_swept"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:854"
+behavior = "被 --guard 包起來的 server 與孫行程，宿主被殺後都不在（guard 不脫離宿主的 session）"
+mutation = "guard-detaches-session"
+why = "guard 讓 server 換了 session，掃描掃不到孫行程"
+at = "tests/supervisor.rs:5700"
+asserts = 1
+proved = "第 1 個：兩個都不在"
+
+[[mutation]]
+id = "exec-detaches-session"
+how = "`--exec` 為了一定脫離呼叫端，先退出組長身分再 `setsid`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        if libc::setsid() < 0 && libc::getsid(0) != libc::getpid() {"
+new = "        libc::setpgid(0, libc::getpgid(caller));\n        if libc::setsid() < 0 && libc::getsid(0) != libc::getpid() {"
+
+[[proof]]
+id = "rs11-077"
+test = "rs:tests/supervisor.rs > an_exec_wrapped_server_and_its_grandchild_are_swept"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:801"
+behavior = "被 --exec 包起來的 server 留在宿主的 session，宿主被殺後它與孫行程都不在"
+mutation = "exec-detaches-session"
+why = "server 自己開了 session"
+at = "tests/supervisor.rs:5718"
+asserts = 2
+proved = "第 1 個：server 的 session 是宿主"
+
+[[mutation]]
+id = "no-sweep-during-shutdown"
+how = "停機中收宿主時不掃它的 session"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        let host = &mut self.host;\n        let audit = &mut self.audit;\n"
+new = "        let shutting_down = self.shutting_down;\n        let host = &mut self.host;\n        let audit = &mut self.audit;\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if host_pid == Some(pid) {\n                    let swept"
+new = "if host_pid == Some(pid) && !shutting_down {\n                    let swept"
+
+[[proof]]
+id = "rs11-078"
+test = "rs:tests/supervisor.rs > s2_shutdown_sweeps_the_host_session_too"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:1"
+behavior = "停機收宿主時一樣掃它的 session"
+mutation = "no-sweep-during-shutdown"
+why = "停機時不掃，孫行程留著"
+at = "tests/supervisor.rs:5741"
+top = "tests/supervisor.rs:5752"
+at_note = "斷言在輔助函式 finish_checking 裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式：server 與孫行程都不在"
+
+[[mutation]]
+id = "no-sweep-when-front-gone"
+how = "停機而前台已經不在時不掃宿主的 session"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        let host = &mut self.host;\n        let audit = &mut self.audit;\n"
+new = "        let front_gone = self.shutting_down && self.front.is_none();\n        let host = &mut self.host;\n        let audit = &mut self.audit;\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if host_pid == Some(pid) {\n                    let swept"
+new = "if host_pid == Some(pid) && !front_gone {\n                    let swept"
+
+[[proof]]
+id = "rs11-079"
+test = "rs:tests/supervisor.rs > s3_shutdown_with_the_front_already_gone_still_sweeps"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:1"
+behavior = "前台已經不在時停機，照樣掃宿主的 session"
+mutation = "no-sweep-when-front-gone"
+why = "孫行程留著"
+at = "tests/supervisor.rs:5785"
+asserts = 3
+proved = "第 3 個：server 與孫行程都不在"
+
+[[mutation]]
+id = "failed-poll-skips-reap"
+how = "`poll` 失敗時只殺掉群組就結束，不收屍也不掃"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "self.reap_before_giving_up(FAILED_POLL_REAP_LIMIT);\n"
+new = "let _ = FAILED_POLL_REAP_LIMIT;\n"
+
+[[proof]]
+id = "rs11-080"
+test = "rs:tests/supervisor.rs > p1_a_failing_poll_still_sweeps_the_host_session"
+origin = "harness/native/sandbox-spawner/README.md:105"
+behavior = "poll 失敗結束前照樣收屍、掃宿主的 session"
+mutation = "failed-poll-skips-reap"
+why = "孫行程沒人掃"
+at = "tests/supervisor.rs:5816"
+asserts = 4
+proved = "第 2 個：server、孫行程與對話行程都不在"
+
+[[mutation]]
+id = "failed-poll-waits-three-times"
+how = "`poll` 失敗的收屍期限變成三倍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let deadline = Instant::now() + limit;\n"
+new = "let deadline = Instant::now() + limit * 3;\n"
+
+[[proof]]
+id = "rs11-081"
+test = "rs:tests/supervisor.rs > p2_a_failing_poll_gives_up_on_a_host_it_cannot_collect"
+origin = "harness/native/sandbox-spawner/README.md:105"
+behavior = "收不到宿主時到 5 秒期限就放棄結束"
+mutation = "failed-poll-waits-three-times"
+why = "15 秒才結束"
+at = "tests/supervisor.rs:5865"
+top = "tests/supervisor.rs:5843"
+at_note = "斷言在輔助函式 assert_gives_up_on 裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式：10 秒內結束"
+
+[[mutation]]
+id = "giveup-ignores-front"
+how = "收屍等待的條件漏了前台"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                && self.front.is_none()\n                && self.conversations.is_empty()"
+new = "                && self.conversations.is_empty()"
+
+[[proof]]
+id = "rs11-082"
+test = "rs:tests/supervisor.rs > p3_a_failing_poll_waits_for_the_front_until_the_limit"
+origin = "harness/native/sandbox-spawner/README.md:105"
+behavior = "poll 失敗時等前台收屍到期限"
+mutation = "giveup-ignores-front"
+why = "不等前台，馬上就結束"
+at = "tests/supervisor.rs:5878"
+top = "tests/supervisor.rs:5841"
+at_note = "斷言在輔助函式 assert_gives_up_on 裡，這一行是測試走進去的唯一一行"
+asserts = 1
+proved = "輔助函式：至少等了 4 秒"
+
+[[mutation]]
+id = "giveup-ignores-conversations"
+how = "收屍等待的條件漏了對話行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                && self.conversations.is_empty()\n                && self.compositions.is_empty()\n            {"
+new = "                && self.compositions.is_empty()\n            {"
+
+[[proof]]
+id = "rs11-083"
+test = "rs:tests/supervisor.rs > p4_a_failing_poll_waits_for_a_conversation_until_the_limit"
+origin = "harness/native/sandbox-spawner/README.md:105"
+behavior = "poll 失敗時等對話行程收屍到期限"
+mutation = "giveup-ignores-conversations"
+why = "不等對話行程，馬上就結束"
+at = "tests/supervisor.rs:5887"
+top = "tests/supervisor.rs:5841"
+at_note = "斷言在輔助函式 assert_gives_up_on 裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式：至少等了 4 秒"
+
+[[mutation]]
+id = "giveup-ignores-compositions"
+how = "收屍等待的條件漏了組合行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                && self.compositions.is_empty()\n            {\n                return;"
+new = "            {\n                return;"
+
+[[proof]]
+id = "rs11-084"
+test = "rs:tests/supervisor.rs > p5_a_failing_poll_waits_for_a_composition_until_the_limit"
+origin = "harness/native/sandbox-spawner/README.md:105"
+behavior = "poll 失敗時等組合行程收屍到期限"
+mutation = "giveup-ignores-compositions"
+why = "不等組合行程，馬上就結束"
+at = "tests/supervisor.rs:5896"
+top = "tests/supervisor.rs:5841"
+at_note = "斷言在輔助函式 assert_gives_up_on 裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式：至少等了 4 秒"
+
+[[mutation]]
+id = "failed-poll-kills-adopted"
+how = "`poll` 失敗收尾時把自己底下所有子行程都殺掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        let deadline = Instant::now() + limit;\n"
+new = "        let deadline = Instant::now() + limit;\n        for pid in std::fs::read_to_string(\"/proc/thread-self/children\")\n            .unwrap_or_default()\n            .split_whitespace()\n            .filter_map(|pid| pid.parse::<libc::pid_t>().ok())\n        {\n            // SAFETY: `kill` 只收整數。\n            unsafe { libc::kill(pid, libc::SIGKILL) };\n        }\n"
+
+[[proof]]
+id = "rs11-085"
+test = "rs:tests/supervisor.rs > p6_a_failing_poll_leaves_an_adopted_background_process_alone"
+origin = "harness/native/sandbox-spawner/README.md:105"
+behavior = "poll 失敗的收尾不收過繼來的背景行程"
+mutation = "failed-poll-kills-adopted"
+why = "背景行程也被殺"
+at = "tests/supervisor.rs:5939"
+asserts = 3
+proved = "第 3 個：背景行程還活著"
+
+[[proof]]
+id = "rs11-086"
+test = "rs:tests/supervisor.rs > s4_a_restarted_host_starts_from_a_clean_session"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:1"
+behavior = "宿主被殺後重起之前，舊宿主的成員先收乾淨"
+mutation = "no-host-sweep"
+why = "舊的孫行程留著"
+at = "tests/supervisor.rs:5952"
+asserts = 4
+proved = "第 1 個：舊宿主的成員不在了"
+
+[[mutation]]
+id = "sweep-only-ready-host"
+how = "只有 ready 過的宿主才掃它的 session"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let host_pid = host.as_ref().map(|h| h.proc.pid);"
+new = "let host_pid = host.as_ref().filter(|h| h.ready).map(|h| h.proc.pid);"
+
+[[proof]]
+id = "rs11-087"
+test = "rs:tests/supervisor.rs > a_host_killed_before_ready_is_still_swept"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:1"
+behavior = "宿主還沒 ready 就被殺也要掃"
+mutation = "sweep-only-ready-host"
+why = "server 與孫行程留著"
+at = "tests/supervisor.rs:5971"
+asserts = 1
+proved = "第 1 個：server 與孫行程都不在"
+
+[[mutation]]
+id = "sweep-also-kills-adopted"
+how = "掃完宿主 session 之後，把過繼到監督行程底下、不是自己起的行程也收掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    if swept.worth_recording() {"
+new = "                    let mut swept = swept;\n                    std::thread::sleep(std::time::Duration::from_millis(200));\n                    for adopted in std::fs::read_to_string(\"/proc/thread-self/children\")\n                        .unwrap_or_default()\n                        .split_whitespace()\n                        .filter_map(|p| p.parse::<libc::pid_t>().ok())\n                        .filter(|p| !leaders.contains(p))\n                    {\n                        // SAFETY: `kill` 只收整數。\n                        if unsafe { libc::kill(adopted, libc::SIGKILL) } == 0 {\n                            swept.signalled.push(adopted);\n                        }\n                    }\n                    if swept.worth_recording() {"
+
+[[proof]]
+id = "rs11-088"
+test = "rs:tests/supervisor.rs > l1_a_descendant_that_calls_setsid_is_out_of_reach"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:6"
+behavior = "自己 setsid 的後代不在掃描範圍，宿主死後它還活著、signalled 沒有它"
+mutation = "sweep-also-kills-adopted"
+why = "換了 session 的孫行程過繼給監督行程後也被收、列進 signalled"
+at = "tests/supervisor.rs:6007"
+asserts = 7
+proved = "第 4 個：signalled 沒有它"
+
+[[mutation]]
+id = "dead-holder-keeps-slots"
+how = "行程結束時沒收回它拿著的名額"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        self.reclaim_model_requests(pid);\n        if let Some(index)"
+new = "        if let Some(index)"
+
+[[proof]]
+id = "rs11-089"
+test = "rs:tests/supervisor.rs > model_requests_count_across_conversations_and_a_killed_holder_hands_its_slots_on"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:8"
+behavior = "名額跨對話行程計數；持有者被殺時名額交給排隊的"
+mutation = "dead-holder-keeps-slots"
+why = "b 一直拿不到名額"
+at = "tests/supervisor.rs:6060"
+asserts = 7
+proved = "第 5 個：b 拿到名額"
+
+[[mutation]]
+id = "wait-never-expires"
+how = "排隊逾時的檢查漏了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        self.expire_model_requests(now);\n"
+new = ""
+
+[[proof]]
+id = "rs11-090"
+test = "rs:tests/supervisor.rs > a_model_request_queued_past_the_wait_times_out"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:5"
+behavior = "排隊超過等待上限回 timed-out"
+mutation = "wait-never-expires"
+why = "永遠排著、收不到 timed-out"
+at = "tests/supervisor.rs:6076"
+asserts = 4
+proved = "第 2 個：收到 timed-out"
+
+[[mutation]]
+id = "shutdown-grants-queue"
+how = "停機時把排著的模型請求全部放行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        self.shutting_down = true;\n        self.host_restart_at = None;\n"
+new = "        self.shutting_down = true;\n        self.grant_queued_requests();\n        self.host_restart_at = None;\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "    fn answer(&mut self, answers: Vec<Answer>) {"
+new = "    pub(super) fn grant_queued_requests(&mut self) {\n        let answers = self\n            .gate\n            .as_mut()\n            .map(|gate| {\n                let mut answers = Vec::new();\n                while let Some(waiter) = gate.queue.pop_front() {\n                    gate.held.push(waiter.ticket);\n                    answers.push(Answer::Granted(waiter.ticket));\n                }\n                answers\n            })\n            .unwrap_or_default();\n        self.answer(answers);\n    }\n\n    fn answer(&mut self, answers: Vec<Answer>) {"
+
+[[proof]]
+id = "rs11-091"
+test = "rs:tests/supervisor.rs > at_shutdown_a_queued_model_request_ends_without_a_slot"
+origin = "harness/native/sandbox-spawner/README.md:70"
+behavior = "停機時排著的模型請求不拿名額就結束"
+mutation = "shutdown-grants-queue"
+why = "b 在停機時拿到名額"
+at = "tests/supervisor.rs:6099"
+asserts = 5
+proved = "第 6 個：b 沒拿到名額"
+
+[[mutation]]
+id = "ungated-acquire-ignored"
+how = "沒開閘時 `acquire` 不回"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "(None, ConversationReport::Acquire { request }) => vec![Answer::Granted(Ticket {\n                pid,\n                request: *request,\n            })],"
+new = "(None, ConversationReport::Acquire { .. }) => Vec::new(),"
+
+[[proof]]
+id = "rs11-092"
+test = "rs:tests/supervisor.rs > without_the_flag_the_hello_carries_no_limit_and_acquire_is_granted_at_once"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:176"
+behavior = "沒開閘時 acquire 當場給"
+mutation = "ungated-acquire-ignored"
+why = "要不到名額"
+at = "tests/supervisor.rs:6106"
+asserts = 4
+proved = "第 1 個：三個都當場給"
+
+[[mutation]]
+id = "composition-hello-no-limit"
+how = "組合行程的 `hello` 一律帶上限 0"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "model_requests: self.gate.as_ref().map_or(0, super::gate::Gate::limit),"
+new = "model_requests: 0,"
+
+[[proof]]
+id = "rs11-093"
+test = "rs:tests/supervisor.rs > the_composition_hello_carries_the_model_request_limit_too"
+origin = "harness/native/sandbox-spawner/README.md:70"
+behavior = "組合行程的 hello 也帶模型請求上限"
+mutation = "composition-hello-no-limit"
+why = "組合行程收到 0，沒記 model-requests 那一行"
+at = "tests/supervisor.rs:6187"
+asserts = 1
+proved = "唯一的斷言"
