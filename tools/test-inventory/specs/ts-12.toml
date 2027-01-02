@@ -623,19 +623,19 @@ new = ""
 
 [[mutation]]
 id = "disabled-row-treated-as-intentional"
-how = "清單把這一列標成 disabled 時當成使用者刻意關掉，不做圍堵必備檢查"
+how = "列被停用時丟一句沒指名是哪一列的話"
 [[mutation.edits]]
 path = "harness/apps/harness/src/assembly-root.ts"
-old = "if (workspaceRoot !== undefined && !(rowsMissing && kernelRowsPending)) {"
-new = "if (\n    workspaceRoot !== undefined &&\n    !(rowsMissing && kernelRowsPending) &&\n    !plugins.some((row) => row.id === 'sandbox-policy' && row.disabled === true)\n  ) {"
+old = "        throw new Error(rule.workspaceRequired);\n"
+new = "        throw new Error(\n          plugins.some((row) => row.id === rule.id && row.disabled === true)\n            ? '有 --workspace 時有一列被停用，組裝拒絕。'\n            : rule.workspaceRequired,\n        );\n"
 
 [[mutation]]
 id = "absent-row-not-checked"
-how = "清單裡沒有這一列時當成這個組裝不需要它，不做圍堵必備檢查"
+how = "清單裡沒有那一列時丟一句沒指名是哪一列的話"
 [[mutation.edits]]
 path = "harness/apps/harness/src/assembly-root.ts"
-old = "if (workspaceRoot !== undefined && !(rowsMissing && kernelRowsPending)) {"
-new = "if (\n    workspaceRoot !== undefined &&\n    !(rowsMissing && kernelRowsPending) &&\n    plugins.some((row) => row.id === 'sandbox-policy')\n  ) {"
+old = "        throw new Error(rule.workspaceRequired);\n"
+new = "        throw new Error(\n          plugins.some((row) => row.id === rule.id)\n            ? rule.workspaceRequired\n            : '有 --workspace 時清單缺了必要的列，組裝拒絕。',\n        );\n"
 
 [[mutation]]
 id = "containment-check-ignores-workspace"
@@ -765,7 +765,7 @@ test = "ts:src/sandbox-policy.test.ts > sandbox-policy 是清單上的一列（#
 origin = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts:62"
 behavior = "有圍堵時這一列被關掉，組裝起不來並指名這一列"
 mutation = "disabled-row-treated-as-intentional"
-why = "disabled 的清單跳過檢查，組裝成功；absent 那份清單裡沒有列，照舊拋"
+why = "disabled 那份清單的錯誤訊息沒指名列，toThrow 比不到；absent 的清單裡沒有列，仍拿到原訊息"
 at = "src/sandbox-policy.test.ts:152"
 asserts = 1
 proved = "唯一的斷言"
@@ -778,7 +778,7 @@ test = "ts:src/sandbox-policy.test.ts > sandbox-policy 是清單上的一列（#
 origin = "docs/reference/plugins.md:77"
 behavior = "有圍堵時清單沒有這一列，組裝起不來並指名這一列"
 mutation = "absent-row-not-checked"
-why = "absent 的清單跳過檢查，組裝成功；disabled 的列仍在清單上，照舊拋"
+why = "absent 那份清單的錯誤訊息沒指名列，toThrow 比不到；disabled 的列仍在清單上，仍拿到原訊息"
 at = "src/sandbox-policy.test.ts:152"
 asserts = 1
 proved = "唯一的斷言"
@@ -796,6 +796,7 @@ at = "src/sandbox-policy.test.ts:157"
 asserts = 1
 proved = "起得來（createCliAgent 不拋）"
 at_note = "紅在組裝本身拋錯，這條驗的就是起得來"
+top = "src/assembly-root.ts:1433"
 
 [[proof]]
 id = "po-10"
@@ -901,6 +902,7 @@ at = "src/sandbox-mode-access.test.ts:39"
 asserts = 1
 proved = "唯一的斷言"
 at_note = "紅在呼叫 source() 的那行斷言"
+top = "src/sandbox-mode-access.ts:46"
 
 [[proof]]
 id = "ma-2"
@@ -950,7 +952,7 @@ origin = "docs/reference/permissions.md:60"
 behavior = "續接的對話用日誌記的模式"
 mutation = "cli-resume-ignores-recorded-mode"
 why = "續接後回到預設 workspace-write"
-at = "src/sandbox-mode-carry.test.ts:135"
+at = "src/sandbox-mode-carry.test.ts:69"
 asserts = 5
 proved = "第 4 個：續接後 /permission 報 read-only"
 
@@ -961,7 +963,7 @@ origin = "docs/reference/permissions.md:60"
 behavior = "重啟續接用日誌記的模式，蓋過 --sandbox"
 mutation = "serve-resume-ignores-recorded-mode"
 why = "重啟後又回到 --sandbox 的 read-only"
-at = "src/sandbox-mode-carry.test.ts:188"
+at = "src/sandbox-mode-carry.test.ts:122"
 asserts = 4
 proved = "第 3 個：續接後報 workspace-write"
 
@@ -1014,7 +1016,7 @@ origin = "docs/internals/sandbox.md:60"
 behavior = "切換後下一輪告訴模型的政策句跟著換"
 mutation = "prompt-uses-initial-mode"
 why = "fence 已換、提示句還是 workspace-write"
-at = "src/sandbox-mode.test.ts:294"
+at = "src/sandbox-mode.test.ts:99"
 asserts = 6
 proved = "第 5 個：提示句換成 read-only"
 
@@ -1025,7 +1027,7 @@ origin = "docs/internals/sandbox.md:58"
 behavior = "新對話接上日誌時寫起始值"
 mutation = "attach-skips-initial-record"
 why = "日誌上沒有 sandbox/mode"
-at = "src/sandbox-mode.test.ts:322"
+at = "src/sandbox-mode.test.ts:127"
 asserts = 4
 proved = "第 3 個：起始模式一筆"
 
@@ -1036,7 +1038,7 @@ origin = "docs/reference/permissions.md:44"
 behavior = "沒給 --workspace 時沒有 /permission"
 mutation = "permission-registers-uncontained"
 why = "命令掛上了"
-at = "src/sandbox-mode.test.ts:342"
+at = "src/sandbox-mode.test.ts:147"
 asserts = 3
 proved = "第 1 個：找不到 /permission"
 
@@ -1047,6 +1049,46 @@ origin = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts:271"
 behavior = "每條 thread 的政策各自一格"
 mutation = "permission-choice-process-wide"
 why = "第一個切了，第二個也報 read-only"
-at = "src/sandbox-mode.test.ts:375"
+at = "src/sandbox-mode.test.ts:180"
 asserts = 1
 proved = "唯一的斷言"
+
+[[note]]
+run = "ts-12-0041"
+why = "改的是組裝後段的檢查，前段 ROW_RULES 的檢查先拋，訊息照樣指名，所以綠。而且後段訊息也含列名。改成弄壞前段 disabled 那一路的訊息"
+
+[[note]]
+run = "ts-12-0040"
+why = "同上，改成弄壞前段 absent 那一路的訊息"
+
+[[note]]
+run = "ts-12-0042"
+why = "紅在預期行，規格漏寫 top"
+
+[[note]]
+run = "ts-12-0050"
+why = "紅在預期行，規格漏寫 top"
+
+[[note]]
+run = "ts-12-0051"
+why = "行號算錯：寫規格時用串接多個檔的行號，少扣前面檔案的行數。要驗的斷言沒換，改成它在本檔的行號後重跑"
+
+[[note]]
+run = "ts-12-0052"
+why = "行號算錯：寫規格時用串接多個檔的行號，少扣前面檔案的行數。要驗的斷言沒換，改成它在本檔的行號後重跑"
+
+[[note]]
+run = "ts-12-0054"
+why = "行號算錯：寫規格時用串接多個檔的行號，少扣前面檔案的行數。要驗的斷言沒換，改成它在本檔的行號後重跑"
+
+[[note]]
+run = "ts-12-0055"
+why = "行號算錯：寫規格時用串接多個檔的行號，少扣前面檔案的行數。要驗的斷言沒換，改成它在本檔的行號後重跑"
+
+[[note]]
+run = "ts-12-0053"
+why = "行號算錯：寫規格時用串接多個檔的行號，少扣前面檔案的行數。要驗的斷言沒換，改成它在本檔的行號後重跑"
+
+[[note]]
+run = "ts-12-0056"
+why = "行號算錯：寫規格時用串接多個檔的行號，少扣前面檔案的行數。要驗的斷言沒換，改成它在本檔的行號後重跑"
