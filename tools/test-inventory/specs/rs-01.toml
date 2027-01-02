@@ -1729,3 +1729,472 @@ why = "第三種改壞也紅在 `quarantine_stops`（:800）。試了三種，�
 [[note]]
 run = "rs-01-0096"
 why = "第三種改壞也紅在 `pump` 的 `assert!`（:434）。名稱講的「一直重連到身分到了」只有 `pump` 在驗，這條自己唯一的斷言是 `ups() == 2`（:882），重連一停就走不到。留給覆核的人"
+
+# ── composition/unknown_calls.rs ──
+
+[[mutation]]
+id = "uc-1-m"
+how = "整份重讀時漏了套用回覆那一行（`assistant/message`），只有逐行餵看得到"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "        self.feed(id, events);\n        self.close_dispatches(id, end, None);"
+new = "        self.feed(id, events.into_iter().filter(|(_, event)| !matches!(event, TraceEvent::Step { .. })));\n        self.close_dispatches(id, end, None);"
+
+[[proof]]
+id = "uc-1"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::feeding_line_by_line_and_rereading_agree"
+origin = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs:4"
+behavior = "逐行餵與整份重讀走同一套，清單一樣"
+mutation = "uc-1-m"
+why = "重讀不知道同一步要了幾個一樣的 `callId`，清單跟逐行餵不同"
+at = "host/src/composition/unknown_calls.rs:1795"
+asserts = 3
+proved = "第 2 個（整份重讀）在靠回覆認筆數的那一筆"
+rows = 120
+
+[[mutation]]
+id = "uc-2-m"
+how = "表上沒有的碼當成做完了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "            .copied()\n            .unwrap_or(Class::Unknown),"
+new = "            .copied()\n            .unwrap_or(Class::Done),"
+
+[[proof]]
+id = "uc-2"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::every_code_is_judged_by_the_table_and_an_unlisted_one_is_unknown"
+origin = "docs/internals/mcp-host.md:292"
+behavior = "不在表上的碼算不明"
+mutation = "uc-2-m"
+why = "`NEW_CODE` 沒被列"
+at = "host/src/composition/unknown_calls.rs:1828"
+asserts = 8
+proved = "第 1 個的 `NEW_CODE` 那一筆"
+rows = 22
+
+[[mutation]]
+id = "uc-3-m"
+how = "沒有 `isError` 的結果當成成功"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/trace.rs"
+old = "(Some(Val::Bool(false)), _) => CallResult::Ok,"
+new = "(Some(Val::Bool(false)) | None, _) => CallResult::Ok,"
+
+[[proof]]
+id = "uc-3"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_result_that_cannot_be_read_is_unknown"
+origin = "harness/native/sandbox-spawner/host/src/session_log/trace.rs:13"
+behavior = "讀不出成敗的結果算不明"
+mutation = "uc-3-m"
+why = "沒帶 `isError` 的那一筆沒被列"
+at = "host/src/composition/unknown_calls.rs:1870"
+asserts = 1
+proved = "迴圈第 1 筆"
+rows = 4
+
+[[mutation]]
+id = "uc-4-m"
+how = "載入時讀完子代理的日誌忘了在檔尾判"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "                self.finish(&child);\n"
+new = "                let _ = &child;\n"
+
+[[proof]]
+id = "uc-4"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_subagent_log_nobody_opens_is_judged_at_its_end"
+origin = "docs/internals/mcp-host.md:291"
+behavior = "接回時沒打開的子代理日誌讀到檔尾就判"
+mutation = "uc-4-m"
+why = "背景子代理那一筆沒列出來"
+at = "host/src/composition/unknown_calls.rs:1879"
+asserts = 6
+proved = "第 1 個：總數一行加一筆"
+
+[[mutation]]
+id = "uc-5-m"
+how = "子代理日誌讀不到時默默略過"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "                    said.push(format!(\n                        \"MCP 呼叫有沒有結果不明的，子代理日誌 {} 這份算不出來：{}\",\n                        shown(child.as_bytes()),\n                        shown(why.as_bytes())\n                    ));"
+new = "                    let _ = why;"
+
+[[proof]]
+id = "uc-5"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_subagent_log_that_cannot_be_read_is_said_so"
+origin = "docs/internals/mcp-host.md:293"
+behavior = "讀不到的子代理日誌要記一行「這份算不出來」"
+mutation = "uc-5-m"
+why = "一行都沒說"
+at = "host/src/composition/unknown_calls.rs:1897"
+asserts = 4
+proved = "第 1 個：有一行（第 1 種弄壞法）"
+rows = 8
+
+[[mutation]]
+id = "uc-6-m"
+how = "有子代理日誌沒讀到時，沒有把核准當成說不清"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "ambiguous: all.entries > mine || blind,"
+new = "ambiguous: all.entries > mine,"
+
+[[proof]]
+id = "uc-6"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::an_unreadable_sibling_makes_the_approval_ambiguous"
+origin = "docs/internals/mcp-host.md:294"
+behavior = "有一份前景子代理的日誌沒讀到時，跟它同時跑的停在核准的呼叫也列"
+mutation = "uc-6-m"
+why = "`tools:A` 停在核准那一筆沒列，第 3 行不存在"
+at = "host/src/composition/unknown_calls.rs:1935"
+asserts = 2
+proved = "第 2 個：A 那一筆有列"
+
+[[mutation]]
+id = "uc-7-m"
+how = "讀過的子代理重開時又從磁碟整份重讀"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "            .is_some_and(|log| log.subagent && !log.unreadable)"
+new = "            .is_some_and(|log| log.subagent && log.unreadable)"
+
+[[proof]]
+id = "uc-7"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_subagent_opened_again_goes_on_from_where_it_was_read"
+origin = "docs/internals/mcp-host.md:289"
+behavior = "判過就定案；重開的子代理接著讀過的地方"
+mutation = "uc-7-m"
+why = "重讀把第 1 行又判一次"
+at = "host/src/composition/unknown_calls.rs:1948"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "uc-8-m"
+how = "子代理重開時不管之前有沒有讀到都不再讀"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "            .is_some_and(|log| log.subagent && !log.unreadable)"
+new = "            .is_some_and(|log| log.subagent)"
+
+[[proof]]
+id = "uc-8"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_subagent_whose_log_became_readable_is_read_when_it_is_opened"
+origin = "none"
+behavior = "之前讀不到的子代理，打開時重新讀"
+mutation = "uc-8-m"
+why = "之前那一筆沒讀進來"
+at = "host/src/composition/unknown_calls.rs:1961"
+asserts = 1
+proved = "唯一的斷言"
+origin_note = "unknown_calls.rs 的註解與 docs/internals/mcp-host.md〈結果不明的呼叫〉都沒寫這一點"
+
+[[mutation]]
+id = "uc-9-m"
+how = "沒略過分叉帶來的那一段，原對話派的子代理也去讀"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "        .map_or(0, |at| at + 1);"
+new = "        .map_or(0, |_| 0);"
+
+[[proof]]
+id = "uc-9"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::the_subagents_of_the_conversation_it_was_forked_from_are_not_read"
+origin = "docs/internals/mcp-host.md:294"
+behavior = "分叉出去的對話不讀原對話的子代理日誌"
+mutation = "uc-9-m"
+why = "原對話的 A 被讀了，印出東西"
+at = "host/src/composition/unknown_calls.rs:1967"
+asserts = 3
+proved = "第 1 個"
+
+[[mutation]]
+id = "uc-10-m"
+how = "目錄指到但沒讀的子代理當成讀到了（空的）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "            unreadable: true,\n            ..Log::new(true)"
+new = "            unreadable: false,\n            ..Log::new(true)"
+
+[[proof]]
+id = "uc-10"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_fork_lists_what_the_conversation_itself_sent"
+origin = "docs/internals/mcp-host.md:294"
+behavior = "分叉不讀原對話的子代理日誌，跟它搶同一個 `callId` 的主對話呼叫仍要列"
+mutation = "uc-10-m"
+why = "分叉裡那一筆被漏掉"
+at = "host/src/composition/unknown_calls.rs:1981"
+asserts = 4
+proved = "第 2 個：分叉逐行餵列出 R 3"
+
+[[mutation]]
+id = "uc-11-m"
+how = "打開新子代理日誌時沒把「讀不到」的記號清掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "                .or_insert_with(|| Log::new(subagent))\n                .unreadable = false;"
+new = "                .or_insert_with(|| Log::new(subagent));"
+
+[[proof]]
+id = "uc-11"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_subagent_opened_after_its_catalog_is_not_a_missing_log"
+origin = "none"
+behavior = "目錄先記、日誌後開的子代理不算讀不到"
+mutation = "uc-11-m"
+why = "子代理一直算讀不到，主對話那段變成說不清而列出"
+at = "host/src/composition/unknown_calls.rs:1997"
+asserts = 1
+proved = "唯一的斷言"
+origin_note = "unknown_calls.rs 的註解與 docs/internals/mcp-host.md〈結果不明的呼叫〉都沒寫這一點"
+
+[[mutation]]
+id = "uc-12-m"
+how = "沒看 `isSeeded`，分叉也當成子代理"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "    if header[\"isSeeded\"] == true {\n        return None;\n    }\n"
+new = ""
+
+[[proof]]
+id = "uc-12"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_fork_is_not_somebodys_subagent"
+origin = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs:881"
+behavior = "帶 `isSeeded` 的是分叉，不是子代理"
+mutation = "uc-12-m"
+why = "分叉回了上一層"
+at = "host/src/composition/unknown_calls.rs:2005"
+asserts = 2
+proved = "第 2 個"
+
+[[mutation]]
+id = "uc-13-m"
+how = "超過 20 筆時列最前面的 20 筆"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "let listed = found[skipped..].iter();"
+new = "let listed = found[..found.len() - skipped].iter();"
+
+[[proof]]
+id = "uc-13"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::loading_says_the_total_and_lists_the_last_twenty"
+origin = "docs/internals/mcp-host.md:293"
+behavior = "載入時最多列最後 20 筆"
+mutation = "uc-13-m"
+why = "第一筆是 seq 1 那一筆"
+at = "host/src/composition/unknown_calls.rs:2017"
+asserts = 6
+proved = "第 5 個：列的是最後 20 筆"
+
+[[mutation]]
+id = "uc-14-m"
+how = "印字串時沒有跳脫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "let mut escaped = text.escape_debug();"
+new = "let mut escaped = text.chars();"
+
+[[proof]]
+id = "uc-14"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::what_is_printed_is_escaped_and_short_and_has_no_arguments"
+origin = "docs/internals/mcp-host.md:293"
+behavior = "印出來的字串跳脫、截短，不帶參數"
+mutation = "uc-14-m"
+why = "控制字元原樣印出"
+at = "host/src/composition/unknown_calls.rs:2029"
+asserts = 4
+proved = "第 2 個：沒有控制字元"
+
+[[mutation]]
+id = "uc-15-m"
+how = "目錄名的安全字元漏了 `.`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "\"._-\".contains(plain)"
+new = "\"_-\".contains(plain)"
+
+[[proof]]
+id = "uc-15"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::directory_names_are_the_ones_node_uses"
+origin = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs:952"
+behavior = "會話目錄名跟 TS 的 `sessionDirectoryName` 一樣"
+mutation = "uc-15-m"
+why = "帶 `.` 的 id 編出別的名字"
+at = "host/src/composition/unknown_calls.rs:2045"
+asserts = 2
+proved = "迴圈裡帶 `.` 的向量"
+rows = 14
+
+[[mutation]]
+id = "uc-16-m"
+how = "有日誌沒讀到時照樣拿核准抵掉重進的行數"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "            true => 0,"
+new = "            true => asks.iter().map(|ask| ask.reentries()).sum(),"
+
+[[proof]]
+id = "uc-16"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::an_unreadable_sibling_cannot_vouch_for_the_reentries"
+origin = "docs/internals/mcp-host.md:294"
+behavior = "有子代理日誌沒讀到時，被拒絕的呼叫也可能列"
+mutation = "uc-16-m"
+why = "被拒絕那一筆沒列，第 3 行不存在"
+at = "host/src/composition/unknown_calls.rs:2058"
+asserts = 2
+proved = "第 2 個"
+
+[[mutation]]
+id = "uc-17-m"
+how = "載入主對話時把已經開著的子代理又讀一次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "            if self.logs.contains_key(child) {\n                continue;\n            }\n"
+new = ""
+
+[[proof]]
+id = "uc-17"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_subagent_already_open_is_not_judged_at_the_end_of_its_file"
+origin = "docs/internals/mcp-host.md:291"
+behavior = "接回時沒打開的才讀到檔尾就判；開著的不判"
+mutation = "uc-17-m"
+why = "開著的子代理在檔尾被判，主對話打開時印了行"
+at = "host/src/composition/unknown_calls.rs:2071"
+asserts = 3
+proved = "第 2 個：打開主對話沒印東西"
+
+[[mutation]]
+id = "uc-18-m"
+how = "主對話讀過就不再讀"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "            .is_some_and(|log| log.subagent && !log.unreadable)"
+new = "            .is_some_and(|log| !log.unreadable)"
+
+[[proof]]
+id = "uc-18"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_conversation_opened_again_is_read_again"
+origin = "none"
+behavior = "主對話的日誌重開時重讀磁碟"
+mutation = "uc-18-m"
+why = "重開什麼都沒印"
+at = "host/src/composition/unknown_calls.rs:2085"
+asserts = 3
+proved = "第 1 個：重讀印兩行"
+origin_note = "unknown_calls.rs 的註解與 docs/internals/mcp-host.md〈結果不明的呼叫〉都沒寫這一點"
+
+[[mutation]]
+id = "uc-19-m"
+how = "最後半行也當成壞檔"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "if tail.contains(&b'\\n') {"
+new = "if !tail.is_empty() {"
+
+[[proof]]
+id = "uc-19"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_torn_last_line_is_not_a_broken_log"
+origin = "none"
+behavior = "寫一半的最後一行不算壞"
+mutation = "uc-19-m"
+why = "整份算不出來，只印一行"
+at = "host/src/composition/unknown_calls.rs:2103"
+asserts = 1
+proved = "唯一的斷言"
+origin_note = "unknown_calls.rs 的註解與 docs/internals/mcp-host.md〈結果不明的呼叫〉都沒寫這一點"
+
+[[mutation]]
+id = "uc-20-m"
+how = "只看檔名開頭是 `session.` 就當成別版的日誌"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "name.starts_with(\"session.\") && name.ends_with(\".jsonl\")"
+new = "name.starts_with(\"session.\")"
+
+[[proof]]
+id = "uc-20"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::only_a_log_of_another_version_is_called_another_version"
+origin = "docs/internals/mcp-host.md:293"
+behavior = "只有別版的日誌檔才說是別版格式"
+mutation = "uc-20-m"
+why = "`session.lock` 也被說成別版"
+at = "host/src/composition/unknown_calls.rs:2120"
+asserts = 1
+proved = "迴圈第 3 筆：session.lock"
+rows = 4
+
+[[mutation]]
+id = "uc-21-m"
+how = "分叉的分叉從第一個分叉記號起算"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "        .rposition(|(_, event)| *event"
+new = "        .position(|(_, event)| *event"
+
+[[proof]]
+id = "uc-21"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_fork_of_a_fork_owns_only_what_comes_after_the_last_mark"
+origin = "docs/internals/mcp-host.md:294"
+behavior = "只有最後一個分叉記號之後的是自己派的"
+mutation = "uc-21-m"
+why = "上一代分叉派的 B 也去讀"
+at = "host/src/composition/unknown_calls.rs:2128"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "uc-22-m"
+how = "印完沒把清單清掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "let found = std::mem::take(&mut self.found);"
+new = "let found = self.found.clone();"
+
+[[proof]]
+id = "uc-22"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::what_was_printed_is_not_printed_again_and_a_long_batch_is_cut"
+origin = "docs/internals/mcp-host.md:289"
+behavior = "印過的不再印"
+mutation = "uc-22-m"
+why = "第二次又印同一筆"
+at = "host/src/composition/unknown_calls.rs:2140"
+asserts = 3
+proved = "第 2 個"
+
+[[mutation]]
+id = "uc-23-m"
+how = "補的那一句的碼也當成原因印出來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "                class == Class::Unknown || (class == Class::NotSent"
+new = "                class == Class::Unknown || class == Class::NoResult || (class == Class::NotSent"
+
+[[proof]]
+id = "uc-23"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::the_reason_is_the_code_or_that_there_is_no_result"
+origin = "docs/internals/mcp-host.md:292"
+behavior = "Node 補的 `TOOL_OUTCOME_UNKNOWN` 當作沒有結果"
+mutation = "uc-23-m"
+why = "印成「錯誤碼」而不是「沒有結果」"
+at = "host/src/composition/unknown_calls.rs:2155"
+asserts = 5
+proved = "第 3 個"
+
+[[mutation]]
+id = "uc-24-m"
+how = "同一個 `callId` 有別筆時不算說不清"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
+old = "ambiguous: all.entries > mine || blind,"
+new = "ambiguous: blind,"
+
+[[proof]]
+id = "uc-24"
+test = "rs:host/src/lib.rs > composition::unknown_calls::tests::random_conversations_lose_nothing_and_read_the_same_every_way"
+origin = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs:4"
+behavior = "隨機的對話不漏送出過的呼叫，逐行、重讀、接回、分叉結果一致"
+mutation = "uc-24-m"
+why = "送出過的呼叫被別筆的核准蓋掉而漏列"
+at = "host/src/composition/unknown_calls.rs:2851"
+asserts = 1
+proved = "唯一的斷言（1500 個種子）"
+rows = 1500
