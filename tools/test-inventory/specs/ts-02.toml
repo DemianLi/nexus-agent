@@ -290,43 +290,59 @@ asserts = 0
 proved = "無：沒有斷言，壞掉時是逾時"
 
 [[mutation]]
-id = "fwd-forget-drops-all"
-how = "forget 一個 socket 時把全部轉送中的都切了"
+id = "fwd-forget-ends-cleanly"
+how = "forget 切之前先把進行中的下行正常收尾，客戶端以為回應是完整的"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-forward.ts"
-old = "    this.#agents.get(socketPath)?.destroy();\n    this.#agents.delete(socketPath);"
-new = "    for (const agent of this.#agents.values()) agent.destroy();\n    this.#agents.clear();"
+old = "  readonly #agents = new Map<string, Agent>();\n"
+new = "  readonly #agents = new Map<string, Agent>();\n  readonly #open = new Map<string, Set<import('node:http').IncomingMessage>>();\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "          const status = incoming.statusCode ?? 502;\n"
+new = "          const status = incoming.statusCode ?? 502;\n          const live = this.#open.get(socketPath) ?? new Set();\n          this.#open.set(socketPath, live.add(incoming));\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "    this.#agents.get(socketPath)?.destroy();\n"
+new = "    for (const incoming of this.#open.get(socketPath) ?? []) incoming.push(null);\n    this.#agents.get(socketPath)?.destroy();\n"
 
 [[proof]]
 id = "fwd-7"
 test = "ts:src/front-forward.test.ts > FrontForwarder > forget 只切掉那個 socket 上轉送中的"
 origin = "harness/apps/harness/src/front-forward.ts:174"
 behavior = "forget 只切掉那個 socket 上的連線，別的 socket 照常"
-mutation = "fwd-forget-drops-all"
-why = "別的 socket 那條也被切，讀第二框會拋；close 那個案例本來就全切，不受影響"
-at = "src/front-forward.test.ts:215"
+mutation = "fwd-forget-ends-cleanly"
+why = "被切掉的下行變成正常讀完，reject 的斷言拿到 {done}；close 不走 forget 的這一段，那個案例不受影響"
+at = "src/front-forward.test.ts:209"
 asserts = 3
-proved = "第 3 個：別的 socket 照常收到第二框"
+proved = "第 1 個：那個 socket 上的每一條讀下一框會拋"
 feature = "只切掉那個 socket"
 
 [[mutation]]
-id = "fwd-close-only-first"
-how = "close 只收了第一個 socket 的 agent 就停"
+id = "fwd-close-ends-cleanly"
+how = "close 停機時先把進行中的下行正常收尾再切，客戶端以為回應是完整的"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-forward.ts"
-old = "    for (const agent of this.#agents.values()) agent.destroy();\n    this.#agents.clear();"
-new = "    for (const agent of this.#agents.values()) {\n      agent.destroy();\n      break;\n    }\n    this.#agents.clear();"
+old = "  readonly #agents = new Map<string, Agent>();\n"
+new = "  readonly #agents = new Map<string, Agent>();\n  readonly #open = new Map<string, Set<import('node:http').IncomingMessage>>();\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "          const status = incoming.statusCode ?? 502;\n"
+new = "          const status = incoming.statusCode ?? 502;\n          const live = this.#open.get(socketPath) ?? new Set();\n          this.#open.set(socketPath, live.add(incoming));\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "    for (const agent of this.#agents.values()) agent.destroy();\n"
+new = "    for (const live of this.#open.values()) for (const incoming of live) incoming.push(null);\n    for (const agent of this.#agents.values()) agent.destroy();\n"
 
 [[proof]]
 id = "fwd-8"
 test = "ts:src/front-forward.test.ts > FrontForwarder > close 切掉全部轉送中的"
 origin = "harness/apps/harness/src/front-forward.ts:180"
 behavior = "close 切掉全部 socket 的轉送中連線"
-mutation = "fwd-close-only-first"
-why = "第二個 socket 那條沒切，等它 reject 的 expect 永遠不回。forget 那個案例不叫 close（只有收尾清理會叫），不受影響"
-at = "src/front-forward.test.ts:211"
+mutation = "fwd-close-ends-cleanly"
+why = "停機切掉的下行變成正常讀完，reject 的斷言拿到 {done}；forget 那個案例在斷言跑完前不叫 close，不受影響"
+at = "src/front-forward.test.ts:209"
 asserts = 3
-proved = "第 2 個：別的 socket 也被切"
+proved = "第 1 個：close 之後讀下一框會拋"
 feature = "切掉全部"
 
 [[mutation]]
@@ -367,3 +383,11 @@ why = "拿到 502 回應，沒有拋"
 at = "src/front-forward.test.ts:270"
 asserts = 1
 proved = "唯一的斷言"
+
+[[note]]
+run = "ts-02-0011"
+why = "改壞是 forget 把別的 socket 也切掉。測試紅了，但拋的是下行串流的 aborted，沒有任何堆疊行落在測試檔（訊息只有 aborted），對不到斷言行，不算。換一種改壞"
+
+[[note]]
+run = "ts-02-0012"
+why = "改壞是 close 只收第一個 socket。另一條沒切，await expect(...).rejects 永遠不回，整條逾時，報在 it.each 那一行（183），不是斷言紅，不算。換一種改壞"
