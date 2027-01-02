@@ -527,12 +527,12 @@ proved = "寫入後各行程仍只試一次"
 # ── per-thread.integration.serve-plugin-snapshot.test.ts（5 條）──
 
 [[mutation]]
-id = "startup-summary-not-logged"
-how = "啟動那一份快照寫成功時沒記摘要行（條件寫反）"
+id = "startup-summary-logged-twice"
+how = "啟動那一次寫快照時沒關掉自動記摘要，啟動那幾行又記一次"
 [[mutation.edits]]
 path = "harness/apps/harness/src/serve-run.ts"
-old = "if (startupSnapshotWritten) log("
-new = "if (!startupSnapshotWritten) log("
+old = "(await snapshotWriter.publish(startupSnapshot, { announce: false }));"
+new = "(await snapshotWriter.publish(startupSnapshot));"
 
 [[mutation]]
 id = "startup-read-marked-next-thread"
@@ -579,8 +579,8 @@ id = "sn-1"
 test = "ts:src/per-thread.integration.serve-plugin-snapshot.test.ts > serve 的對照快照檔（#1406） > 啟動就寫一份：列數與 id 同 --dump-config，每一列都是 same，日誌記一行摘要與路徑"
 origin = "docs/reference/plugin-files.md:188"
 behavior = "寫了快照之後日誌記一行摘要與路徑，第一次一定記"
-mutation = "startup-summary-not-logged"
-why = "啟動那一次不記，日誌一行摘要都沒有"
+mutation = "startup-summary-logged-twice"
+why = "啟動時摘要記了兩行，toHaveLength(1) 過不了"
 at = "src/per-thread.integration.serve-plugin-snapshot.test.ts:91"
 asserts = 7
 proved = "啟動的摘要恰好一行"
@@ -630,3 +630,7 @@ at = "src/per-thread.integration.serve-plugin-snapshot.test.ts:193"
 asserts = 3
 proved = "最後一個：檔逐字元不變"
 rows = 2
+
+[[note]]
+run = "ts-10-0030"
+why = "改壞只弄掉前台啟動那一次的記錄，但對話行程（options.conversation 有值，startupSnapshotWritten 是 false）反過來記了一行，總數還是 1。換成讓前台記兩次"
