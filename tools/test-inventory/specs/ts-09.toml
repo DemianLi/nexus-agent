@@ -10,17 +10,25 @@ path = "harness/apps/harness/src/thread-plugin-list.ts"
 old = "      const loaded = await options.load(warn);\n      options.onGaps?.(gapsOf(loaded.dropped));"
 new = "      const loaded = options.startup ?? (await options.load(warn));\n      options.onGaps?.(gapsOf(loaded.dropped));"
 
+[[mutation]]
+id = "rc-journal-config-set-ignored"
+how = "重播變更紀錄時漏掉 `config-set`"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-journal.ts"
+old = "        if (target === undefined) patches.push({ id: record.id, name: record.name, config });\n        else target['config'] = config;"
+new = "        if (target !== undefined) target['config'] = config;"
+
 [[proof]]
 id = "rc-1"
 test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式關著：變更紀錄把網址從 A 改到 B，新 thread 的工具呼叫打到 B"
 origin = "docs/internals/plugin-list.md:112"
 behavior = "組合模式關著時，`next-thread` 的 MCP 列改了之後，新對話用新的那一份"
-mutation = "rc-new-thread-uses-startup-list"
-why = "新對話還綁啟動時的網址 A：快照不會把舊對話標成不是 current、新對話標成 current，測試呼叫的輔助函式 switchUrl 在斷言上紅"
+mutation = "rc-journal-config-set-ignored"
+verdict = "uncertain"
+why = "試了兩種。一、新對話沿用啟動時讀到的清單（ts-09-0013）：仍綠，替新對話起的行程可能在紀錄寫下之後才起動，啟動時讀的就是新清單，看時序分不出「啟動時讀」與「開對話時重讀」。二、重播紀錄時漏掉 config-set：紅在 switchUrl 裡較早的斷言（快照的 sync），走不到第 251 行。做不到一種穩定紅在「新 thread 打到 B」的像真改壞"
 at = "src/per-thread.integration.mcp-runtime-config.test.ts:251"
-top = "src/per-thread.integration.mcp-runtime-config.test.ts:239"
 asserts = 1
-proved = "switchUrl 裡「舊對話不是 current、新對話是」那一個斷言"
+proved = "無：沒有紅在自己的斷言"
 
 [[mutation]]
 id = "rc-host-list-kept-across-restart"
@@ -103,11 +111,11 @@ test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：
 origin = "docs/internals/plugin-list.md:118"
 behavior = "對話行程回「跟磁碟上不一樣」的那一版不是 `current`"
 mutation = "rc-front-ignores-disk-answer"
-why = "舊對話回的是「不一樣」，前台卻把它當成磁碟上那一份，標成 current"
-at = "src/per-thread.integration.mcp-runtime-config.test.ts:354"
+why = "重起後前台要靠對話行程回的答案認舊對話的版本；回的是「不一樣」卻被當成磁碟上那一份，舊對話標成 current。重起之前走的是對話行程綁定時的版本，不受影響"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:365"
 asserts = 5
 rows = 2
-proved = "第二個斷言：改網址之後舊對話不是 current"
+proved = "第三個斷言：前台重起之後舊對話仍不是 current"
 
 [[mutation]]
 id = "rc-default-export-namesake-unchecked"
@@ -151,7 +159,7 @@ mutation = "rc-default-export-namesake-unchecked"
 why = "同名插件被掛上，行程裡照插件名認成落盤開著，日誌寫了出來"
 also_red = ["ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式開著：關掉日誌又插入同名的插件（原始碼路徑），日誌與核准檢查一起關著，放行的呼叫照送（#4415）"]
 also_red_why = "原始碼路徑指到的核心模組也走 default export 這一支，兩條共用這道檢查；原始碼路徑另有只紅它的改壞（rc-ns-source）。相容層這一條沒有只屬於它的路徑：它就是這一支最普通的形狀"
-at = "src/per-thread.integration.mcp-runtime-config.test.ts:413"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:417"
 asserts = 4
 proved = "第二個斷言：日誌與核准檔都沒有"
 
@@ -163,7 +171,7 @@ behavior = "v2 插件用 manifest id 佔用 `session-persistence` 時不掛"
 feature = "v2 插件（manifest id）"
 mutation = "rc-v2-name-from-export-only"
 why = "它沒有具名匯出的 name，檢查看不到 manifest id，被掛上、日誌寫了出來"
-at = "src/per-thread.integration.mcp-runtime-config.test.ts:413"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:417"
 asserts = 4
 proved = "第二個斷言：日誌與核准檔都沒有"
 
@@ -175,7 +183,7 @@ behavior = "v2 插件用具名匯出的 `name` 佔用 `session-persistence` 時�
 feature = "v2 插件（具名匯出 name）"
 mutation = "rc-v2-name-from-manifest-only"
 why = "它的 manifest id 是 my-persistence，只看 id 就放它過，被掛上、日誌寫了出來"
-at = "src/per-thread.integration.mcp-runtime-config.test.ts:413"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:417"
 asserts = 4
 proved = "第二個斷言：日誌與核准檔都沒有"
 
@@ -187,7 +195,7 @@ behavior = "用檔案路徑指到核心那一顆的列也不算 `@nexus/core/ses
 feature = "原始碼路徑"
 mutation = "rc-core-file-name-exempt"
 why = "照檔名放行，核心那一顆經路徑掛上、日誌寫了出來"
-at = "src/per-thread.integration.mcp-runtime-config.test.ts:413"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:417"
 asserts = 4
 proved = "第二個斷言：日誌與核准檔都沒有"
 
@@ -267,3 +275,27 @@ why = "沒記下請求編號，拿到 TransportClosed 就回「response stream c
 at = "src/per-thread.integration.mcp-runtime-config.test.ts:486"
 asserts = 4
 proved = "第一個斷言：錯誤講明太大"
+
+[[note]]
+run = "ts-09-0013"
+why = "沿用啟動時清單仍綠：新對話的行程起得晚時，啟動時讀的已經是新清單"
+
+[[note]]
+run = "ts-09-0006"
+why = "預期紅在改網址之後那一行（354），實際紅在前台重起之後那一行（365）：重起前的版本由對話行程綁定時自己給，改到的是前台重起後認舊對話那條路。365 驗的就是名稱的「前台重起之後照樣」，改 at"
+
+[[note]]
+run = "ts-09-0007"
+why = "多行斷言的行號寫成 toEqual 參數開頭那一行（413），實際是 `.toEqual` 那一行（417），同一個斷言"
+
+[[note]]
+run = "ts-09-0010"
+why = "同 ts-09-0007：行號寫錯，同一個斷言"
+
+[[note]]
+run = "ts-09-0011"
+why = "同 ts-09-0007：行號寫錯，同一個斷言"
+
+[[note]]
+run = "ts-09-0012"
+why = "同 ts-09-0007：行號寫錯，同一個斷言"
