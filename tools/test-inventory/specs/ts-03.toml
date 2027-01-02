@@ -1,0 +1,749 @@
+# ts-03：harness/apps/harness/src/front-wire.test.ts 的 122 條。格式見 ../README.md。
+
+# ── 嵌入版 ──
+
+[[mutation]]
+id = "refused-header-leaks"
+how = "記完 access 之後忘了把內部的拒絕標頭從回應上刪掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      response.headers.delete(EMBED_REFUSED_HEADER);\n"
+new = ""
+
+[[proof]]
+id = "t001"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的嵌入版 > 身分放進內部標頭往下傳；對話行程拒絕帶回的原因記成 access，轉給客戶端前刪掉"
+origin = "docs/internals/embed-login.md:19"
+behavior = "對話行程用內部標頭帶回拒絕原因，前台記完 access 要把那個標頭刪掉，不交給客戶端"
+mutation = "refused-header-leaks"
+why = "客戶端拿得到 x-nexus-embed-refused，第一個斷言要的是 null"
+at = "src/front-wire.test.ts:196"
+asserts = 5
+proved = "第 1 個：回應上沒有拒絕標頭"
+
+[[mutation]]
+id = "cut-keeps-upstream"
+how = "重驗沒過切掉下行時，只結束客戶端那一頭，漏了中止往對話行程的連線"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        fail?.(new StreamCutError(`嵌入版下行重驗沒過，已切掉（${reason}）`));\n        upstream.abort();\n"
+new = "        fail?.(new StreamCutError(`嵌入版下行重驗沒過，已切掉（${reason}）`));\n"
+
+[[proof]]
+id = "t002"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的嵌入版 > 轉送中的下行重驗沒過：2 秒內切掉、往對話行程的連線一起斷，稽核記 opened 與 cut"
+origin = "harness/apps/harness/src/front-wire.ts:10"
+behavior = "重驗沒過就切掉下行，往對話行程的那條連線一起斷，稽核記 cut"
+mutation = "cut-keeps-upstream"
+why = "客戶端那頭照樣以錯誤結束、稽核照記，但假的對話行程那條連線沒關，closed 一直是空的"
+at = "src/front-wire.test.ts:236"
+asserts = 7
+proved = "第 7 個：往對話行程的連線關了"
+
+# ── 打開方式 ──
+
+[[mutation]]
+id = "plain-reads-open-run"
+how = "打開方式只看嵌入路由的唯讀清單：一般路由讀歷史、開下行也用 run 開"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        READ_ONLY_KINDS.has(route.kind) ? 'read-only' : 'run',"
+new = "        READ_ONLY_KINDS.has(route.kind) && embedded !== undefined ? 'read-only' : 'run',"
+[[mutation]]
+id = "embed-reads-open-run"
+how = "打開方式漏了嵌入路由：嵌入版讀歷史、開下行也用 run 開"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        READ_ONLY_KINDS.has(route.kind) ? 'read-only' : 'run',"
+new = "        READ_ONLY_KINDS.has(route.kind) && embedded === undefined ? 'read-only' : 'run',"
+
+[[proof]]
+id = "t003"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的打開方式 > 一般路由：開下行與讀歷史用 read-only，送指令用 run"
+origin = "harness/apps/harness/src/front-wire.ts:19"
+behavior = "一般路由開下行與讀歷史用 read-only 開行程，送指令用 run"
+feature = "一般路由"
+mutation = "plain-reads-open-run"
+why = "一般路由的三次打開方式全變 run；嵌入路由那個案例 embedded 有值，照舊"
+at = "src/front-wire.test.ts:268"
+asserts = 2
+proved = "第 2 個：三次的打開方式"
+
+[[proof]]
+id = "t004"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的打開方式 > 嵌入路由：開下行與讀歷史用 read-only，送指令用 run"
+origin = "harness/apps/harness/src/front-wire.ts:19"
+behavior = "嵌入路由開下行與讀歷史用 read-only 開行程，送指令用 run"
+feature = "嵌入路由"
+mutation = "embed-reads-open-run"
+why = "嵌入路由的三次打開方式全變 run；一般路由那個案例照舊"
+at = "src/front-wire.test.ts:268"
+asserts = 2
+proved = "第 2 個：三次的打開方式"
+
+# ── 可寫根 ──
+
+[[mutation]]
+id = "forward-ignores-shared-root"
+how = "轉送前要行程時沒問 usesSharedRoot，一律當不是舊對話"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        request.signal,\n        await usesSharedRoot(route.threadId),\n"
+new = "        request.signal,\n        false,\n"
+
+[[proof]]
+id = "t005"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的可寫根 > 開行程時照 usesSharedRoot 逐條帶 sharedRoot"
+origin = "harness/apps/harness/src/front-wire.ts:115"
+behavior = "開行程時逐條問 usesSharedRoot，是舊對話的那條帶 sharedRoot 告訴監督行程"
+mutation = "forward-ignores-shared-root"
+why = "old 那一條也帶 false，清單是 [false, false]"
+at = "src/front-wire.test.ts:298"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "shared-root-default-true"
+how = "沒給 usesSharedRoot 時的預設寫成「都是舊對話」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "options.usesSharedRoot ?? (() => Promise.resolve(false));"
+new = "options.usesSharedRoot ?? (() => Promise.resolve(true));"
+
+[[proof]]
+id = "t006"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的可寫根 > 沒給 usesSharedRoot：每一條都不是舊對話"
+origin = "harness/apps/harness/src/front-wire.ts:115"
+behavior = "沒給 usesSharedRoot 時，每一條都不帶 sharedRoot"
+mutation = "shared-root-default-true"
+why = "清單是 [true]"
+at = "src/front-wire.test.ts:321"
+asserts = 1
+proved = "唯一的斷言"
+
+# ── release ──
+
+[[mutation]]
+id = "only-embed-downlinks-counted"
+how = "下行計數只包到嵌入版那一支，一般路由的下行收掉不送 release"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    if (!eventStream) return response;\n"
+new = "    if (!eventStream || !guarded) return response;\n"
+[[mutation]]
+id = "only-plain-downlinks-counted"
+how = "下行計數只包到不經重驗的那一支，嵌入版的下行收掉不送 release"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    if (!eventStream) return response;\n"
+new = "    if (!eventStream) return response;\n    if (guarded) return guardStream(guard, response, upstream, request, route.threadId, principal);\n"
+
+[[proof]]
+id = "t007"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的 release > 一般路由：這條 thread 最後一條下行收掉才 release，讀歷史不 release"
+origin = "harness/apps/harness/src/front-wire.ts:20"
+behavior = "一般路由：這條 thread 的最後一條下行收掉時送 release"
+feature = "一般路由"
+mutation = "only-embed-downlinks-counted"
+why = "一般路由的兩條下行都沒被計數，收掉之後 released 一直是空的；嵌入路由照舊"
+at = "src/front-wire.test.ts:355"
+asserts = 2
+proved = "第 2 個：兩條都收掉後 release 一次"
+
+[[proof]]
+id = "t008"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的 release > 嵌入路由：這條 thread 最後一條下行收掉才 release，讀歷史不 release"
+origin = "harness/apps/harness/src/front-wire.ts:20"
+behavior = "嵌入路由：這條 thread 的最後一條下行收掉時送 release"
+feature = "嵌入路由"
+mutation = "only-plain-downlinks-counted"
+why = "嵌入版的兩條下行只包了稽核那一層、沒計數，收掉之後 released 一直是空的；一般路由照舊"
+at = "src/front-wire.test.ts:355"
+asserts = 2
+proved = "第 2 個：兩條都收掉後 release 一次"
+
+[[mutation]]
+id = "upstream-end-not-counted"
+how = "下行本文讀完那一支漏了減一，只有取消與出錯才算收掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "          if (chunk.done) {\n            finish();\n"
+new = "          if (chunk.done) {\n"
+
+[[proof]]
+id = "t009"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的 release > 對話行程那頭把下行結束了，照樣算收掉"
+origin = "harness/apps/harness/src/front-wire.ts:319"
+behavior = "下行是對話行程那頭結束的，也算收掉、送 release"
+mutation = "upstream-end-not-counted"
+why = "客戶端讀到完也沒減一，released 一直是空的"
+at = "src/front-wire.test.ts:369"
+asserts = 1
+proved = "唯一的斷言"
+
+# ── 內部路由、分叉、@ ──
+
+[[mutation]]
+id = "thread-subpaths-proxied"
+how = "解不出路由、但路徑裡指名了 thread 的請求也當成讀取轉給那條的對話行程（寬鬆代理）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (route === undefined) return local.handle(request);\n"
+new = """      if (route === undefined) {
+        const named = /\\/threads\\/([^/]+)\\//.exec(pathname)?.[1];
+        const who = auth.authenticate(request.headers);
+        if (named === undefined || who === undefined) return local.handle(request);
+        return forwardTo(request, { kind: 'history', threadId: named }, 'run', who, false);
+      }
+"""
+
+[[proof]]
+id = "t010"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的內部路由 > 客戶端打 /internal/threads/…：前台本地答，不轉給對話行程"
+origin = "harness/apps/harness/src/front-wire.ts:3"
+behavior = "只有指名一條 thread 的 wire 路由才轉送；客戶端打 /internal/threads/… 由前台本地答"
+mutation = "thread-subpaths-proxied"
+why = "第一個 /internal/threads/t1/plugins 就被轉給假的對話行程，回的是 200，不是本地那支的 418"
+at = "src/front-wire.test.ts:395"
+asserts = 3
+rows = 9
+proved = "第 1 個、9 筆裡的第 1 筆：plugins 回 418"
+
+[[mutation]]
+id = "fork-source-opened-run"
+how = "分叉時來源的行程用 run 開，沒照只讀開"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      route.threadId,\n      'read-only',\n      id,\n"
+new = "      route.threadId,\n      'run',\n      id,\n"
+
+[[proof]]
+id = "t011"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的分叉（設計 §4-3） > 來源用 read-only 開、向它要 seed；分得出去才替子 thread 用 run 開、交給它建；內部路由不帶身分標頭"
+origin = "harness/apps/harness/src/front-wire.ts:565"
+behavior = "分叉時來源用 read-only 開，子 thread 用 run 開"
+mutation = "fork-source-opened-run"
+literal_note = "'run' 是打開方式本身，改壞是把來源開錯，不是認案例"
+why = "打開方式變成 ['run', 'run']"
+at = "src/front-wire.test.ts:485"
+asserts = 8
+proved = "第 3 個：兩次的打開方式"
+
+[[mutation]]
+id = "fork-child-asks-own-root"
+how = "子 thread 的行程用它自己的 id 問可寫根，沒照抄來源的判斷"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "const child = await socketFor(childId, 'run', id, request.signal, sourceSharedRoot);"
+new = "const child = await socketFor(childId, 'run', id, request.signal, await usesSharedRoot(childId));"
+
+[[proof]]
+id = "t012"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的分叉（設計 §4-3） > 舊 thread 的分叉：子 thread 還沒有 header，照抄來源的判斷開它的行程"
+origin = "docs/internals/process-model.md:58"
+behavior = "舊對話分叉出來的子 thread 照來源的判斷帶 sharedRoot"
+mutation = "fork-child-asks-own-root"
+why = "子 thread 還沒有 header，問它自己得到 false，清單是 [true, false]"
+at = "src/front-wire.test.ts:505"
+asserts = 2
+proved = "第 1 個：兩次開行程的 sharedRoot"
+
+[[mutation]]
+id = "fork-answer-not-unwrapped"
+how = "分不出去時把 fork-seed 的整個回應原樣回給客戶端，漏了取出裡面的 answer"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (result.fork === undefined) return json(result.answer);"
+new = "if (result.fork === undefined) return json(result);"
+
+[[proof]]
+id = "t013"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的分叉（設計 §4-3） > 分不出去：原樣回來源行程的那一份，不替子 thread 開行程"
+origin = "harness/apps/harness/src/front-wire.ts:566"
+behavior = "分不出去的，原樣回來源行程給的那一份回答"
+mutation = "fork-answer-not-unwrapped"
+why = "客戶端拿到外面多包一層 { answer }"
+at = "src/front-wire.test.ts:518"
+asserts = 3
+proved = "第 1 個：回答原樣"
+
+[[mutation]]
+id = "fork-ignores-stop-admission"
+how = "分叉那一支漏了停准入的檢查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "          if (admissionStopped) return serverClosing(forkId);\n"
+new = ""
+
+[[proof]]
+id = "t014"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的分叉（設計 §4-3） > 停准入之後回 server_closing，不開任何行程"
+origin = "none"
+origin_note = "文件與註解沒直接寫停准入後分叉要拒（front-wire.ts:845 只講 subagent.send 與 run.start）"
+behavior = "停准入之後分叉回 server_closing，不開任何行程"
+mutation = "fork-ignores-stop-admission"
+why = "照常分叉，回的是成功而不是 server_closing"
+at = "src/front-wire.test.ts:528"
+asserts = 3
+proved = "第 1 個：回 server_closing"
+
+[[mutation]]
+id = "embed-fork-goes-internal"
+how = "分叉那一支沒排除嵌入路由"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "route.method === 'thread.fork' && embedded === undefined"
+new = "route.method === 'thread.fork'"
+
+[[proof]]
+id = "t015"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的分叉（設計 §4-3） > 嵌入路由的分叉照一般轉送，不走內部路由"
+origin = "harness/apps/harness/src/front-wire.ts:847"
+behavior = "嵌入路由的 thread.fork 照一般轉送，不走內部路由"
+mutation = "embed-fork-goes-internal"
+why = "對話行程收到的是 fork-seed 與 fork-adopt，不是原本那條嵌入路徑"
+at = "src/front-wire.test.ts:541"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "session-references-forwarded"
+how = "漏了「@ 的會話候選前台自己答」這一支"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (route.kind === 'session-references') return local.handle(request);\n"
+new = ""
+
+[[proof]]
+id = "t016"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的 @ 會話候選 > 前台冷讀磁碟答，不為一份清單起對話行程"
+origin = "harness/apps/harness/src/front-wire.ts:831"
+behavior = "@ 的會話候選由前台冷讀磁碟答，不為它起對話行程"
+mutation = "session-references-forwarded"
+why = "請求被轉給對話行程，回 200 而不是本地的 418"
+at = "src/front-wire.test.ts:553"
+asserts = 3
+proved = "第 1 個：由本地答"
+
+# ── run.cancel 與評分 ──
+
+[[mutation]]
+id = "plain-cancel-spawns"
+how = "「沒有行程的 run.cancel 本地答」只套到嵌入路由"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (isRunCancelMethod(route.method) && supervisor.socketOf(route.threadId) === undefined) {"
+new = "if (isRunCancelMethod(route.method) && embedded !== undefined && supervisor.socketOf(route.threadId) === undefined) {"
+[[mutation]]
+id = "embed-cancel-spawns"
+how = "「沒有行程的 run.cancel 本地答」只套到一般路由"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (isRunCancelMethod(route.method) && supervisor.socketOf(route.threadId) === undefined) {"
+new = "if (isRunCancelMethod(route.method) && embedded === undefined && supervisor.socketOf(route.threadId) === undefined) {"
+
+[[proof]]
+id = "t017"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的 run.cancel 與評分 > 一般路由：沒有行程時 run.cancel 由前台本地答，不起行程"
+origin = "harness/apps/harness/src/front-wire.ts:17"
+behavior = "一般路由：沒有行程時 run.cancel 由前台本地答，不起行程"
+feature = "一般路由"
+mutation = "plain-cancel-spawns"
+why = "一般路由的 run.cancel 被轉出去，回 200 不是 418；嵌入路由照舊"
+at = "src/front-wire.test.ts:576"
+asserts = 3
+proved = "第 1 個：由本地答"
+
+[[proof]]
+id = "t018"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的 run.cancel 與評分 > 嵌入路由：沒有行程時 run.cancel 由前台本地答，不起行程"
+origin = "harness/apps/harness/src/front-wire.ts:17"
+behavior = "嵌入路由：沒有行程時 run.cancel 由前台本地答，不起行程"
+feature = "嵌入路由"
+mutation = "embed-cancel-spawns"
+why = "嵌入路由的 run.cancel 被轉出去，回 200 不是 418；一般路由照舊"
+at = "src/front-wire.test.ts:576"
+asserts = 3
+proved = "第 1 個：由本地答"
+
+[[mutation]]
+id = "plain-feedback-answered-locally"
+how = "沒有行程時，一般路由的評分指令也跟 run.cancel 一樣由前台本地答"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (isRunCancelMethod(route.method) && supervisor.socketOf(route.threadId) === undefined) {"
+new = "if ((isRunCancelMethod(route.method) || (embedded === undefined && route.method.startsWith('feedback.'))) && supervisor.socketOf(route.threadId) === undefined) {"
+[[mutation]]
+id = "embed-feedback-answered-locally"
+how = "沒有行程時，嵌入路由的評分指令也跟 run.cancel 一樣由前台本地答"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (isRunCancelMethod(route.method) && supervisor.socketOf(route.threadId) === undefined) {"
+new = "if ((isRunCancelMethod(route.method) || (embedded !== undefined && route.method.startsWith('feedback.'))) && supervisor.socketOf(route.threadId) === undefined) {"
+
+[[proof]]
+id = "t019"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的 run.cancel 與評分 > 一般路由：沒有行程時評分照樣轉給對話行程（要寫那條的日誌）"
+origin = "harness/apps/harness/src/front-wire.ts:17"
+behavior = "一般路由：沒有行程時評分照樣轉給對話行程"
+feature = "一般路由"
+mutation = "plain-feedback-answered-locally"
+literal_note = "'feedback.' 是指令家族的前綴，改壞是把評分當成可以本地答的指令"
+why = "一般路由的評分由本地答，回 418 不是 200；嵌入路由照舊"
+at = "src/front-wire.test.ts:594"
+asserts = 3
+proved = "第 1 個：轉出去拿到 200"
+
+[[proof]]
+id = "t020"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的 run.cancel 與評分 > 嵌入路由：沒有行程時評分照樣轉給對話行程（要寫那條的日誌）"
+origin = "harness/apps/harness/src/front-wire.ts:17"
+behavior = "嵌入路由：沒有行程時評分照樣轉給對話行程"
+feature = "嵌入路由"
+mutation = "embed-feedback-answered-locally"
+literal_note = "'feedback.' 是指令家族的前綴，改壞是把評分當成可以本地答的指令"
+why = "嵌入路由的評分由本地答，回 418 不是 200；一般路由照舊"
+at = "src/front-wire.test.ts:594"
+asserts = 3
+proved = "第 1 個：轉出去拿到 200"
+
+# ── 收尾（#1787）──
+
+[[mutation]]
+id = "plain-closing-not-refused"
+how = "停准入的拒絕只套到嵌入路由"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        if (admissionStopped) {\n          if (route.method === SUBAGENT_SEND_METHOD) {"
+new = "        if (admissionStopped && embedded !== undefined) {\n          if (route.method === SUBAGENT_SEND_METHOD) {"
+[[mutation]]
+id = "embed-closing-not-refused"
+how = "停准入的拒絕只套到一般路由"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        if (admissionStopped) {\n          if (route.method === SUBAGENT_SEND_METHOD) {"
+new = "        if (admissionStopped && embedded === undefined) {\n          if (route.method === SUBAGENT_SEND_METHOD) {"
+
+[[proof]]
+id = "t021"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的收尾（#1787） > 一般路由：stopAdmission 之後，沒有行程的 run.start 與 subagent.send 回 server_closing，不起行程"
+origin = "harness/apps/harness/src/front-wire.ts:845"
+behavior = "一般路由：停准入後沒有行程的 run.start 與 subagent.send 回 server_closing，不起行程"
+feature = "一般路由"
+mutation = "plain-closing-not-refused"
+why = "一般路由的 run.start 照轉，回的是對話行程的空物件；嵌入路由照舊"
+at = "src/front-wire.test.ts:624"
+asserts = 3
+rows = 2
+proved = "第 1 個、第 1 筆：run.start 回 server_closing"
+
+[[proof]]
+id = "t022"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的收尾（#1787） > 嵌入路由：stopAdmission 之後，沒有行程的 run.start 與 subagent.send 回 server_closing，不起行程"
+origin = "harness/apps/harness/src/front-wire.ts:845"
+behavior = "嵌入路由：停准入後沒有行程的 run.start 與 subagent.send 回 server_closing，不起行程"
+feature = "嵌入路由"
+mutation = "embed-closing-not-refused"
+why = "嵌入路由的 run.start 照轉，回的是對話行程的空物件；一般路由照舊"
+at = "src/front-wire.test.ts:624"
+asserts = 3
+rows = 2
+proved = "第 1 個、第 1 筆：run.start 回 server_closing"
+
+[[mutation]]
+id = "client-closing-header-passed"
+how = "轉送時要刪的請求標頭清單漏了收尾標頭，客戶端自己帶的照傳"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "  FRONT_CLOSING_HEADER,\n]);"
+new = "]);"
+
+[[proof]]
+id = "t023"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的收尾（#1787） > 有行程的照轉，停准入之後帶標頭（對話行程照它擋這一個請求）；之前客戶端自己帶的被刪掉"
+origin = "harness/apps/harness/src/front-forward.ts:46"
+behavior = "只有前台能說它在收尾：客戶端帶來的收尾標頭一律刪"
+mutation = "client-closing-header-passed"
+why = "停准入前那一個請求帶著客戶端偽造的 '1' 到了對話行程，第一格不是 undefined"
+at = "src/front-wire.test.ts:643"
+asserts = 2
+proved = "第 2 個：兩次收到的收尾標頭"
+
+[[mutation]]
+id = "shutdown-down-not-closing"
+how = "監督行程因關機回 down 時，漏了換成 server_closing，照一般的行程沒起來回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "  if (cause === undefined) return serverClosing(id);\n"
+new = ""
+
+[[proof]]
+id = "t024"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的收尾（#1787） > 監督行程答 shutdown：回 server_closing，不是 unknown_error"
+origin = "none"
+origin_note = "文件與註解沒寫監督行程答 shutdown 時前台回什麼"
+behavior = "監督行程答 down(shutdown) 時回 server_closing"
+mutation = "shutdown-down-not-closing"
+why = "回的是 thread_process_down"
+at = "src/front-wire.test.ts:684"
+asserts = 1
+proved = "唯一的斷言"
+
+# ── 轉送失敗 ──
+
+[[mutation]]
+id = "connections-reused"
+how = "轉送器開了 keep-alive，同一個 socket 重用連線"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "agent = new Agent({ keepAlive: false });"
+new = "agent = new Agent({ keepAlive: true });"
+
+[[proof]]
+id = "t025"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 對方對同一條連線的第二個請求直接斷線：先 activity 再 access 都成功，各執行一次"
+origin = "harness/apps/harness/src/front-forward.ts:11"
+behavior = "每個請求開一條新連線不重用，所以接連的 activity 與 access 不會撞上被關掉的舊連線"
+mutation = "connections-reused"
+why = "第二個請求重用第一條連線、被對方直接斷掉"
+at = "src/front-wire.test.ts:739"
+asserts = 4
+proved = "第 3 個：access 成功"
+
+[[proof]]
+id = "t026"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 對方對同一條連線的第二個請求直接斷線：接著的 run.start 成功，只執行一次"
+origin = "harness/apps/harness/src/front-forward.ts:11"
+behavior = "每個請求開一條新連線不重用，所以讀完歷史接著的 run.start 會成功"
+mutation = "connections-reused"
+why = "run.start 重用讀歷史那條連線、被對方斷掉，回的是 unknown_error"
+at = "src/front-wire.test.ts:750"
+asserts = 2
+proved = "第 1 個：run.start 成功"
+
+[[mutation]]
+id = "client-request-resent"
+how = "轉客戶端的請求失敗時自動重送一次"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = """      response = await forwarder.forward(outgoing, outcome.socket, {
+        ...principalHeaders(principal),
+        ...(admissionStopped && { [FRONT_CLOSING_HEADER]: '1' }),
+      });
+"""
+new = """      const extra = {
+        ...principalHeaders(principal),
+        ...(admissionStopped && { [FRONT_CLOSING_HEADER]: '1' }),
+      };
+      const again = outgoing.clone();
+      response = await forwarder
+        .forward(outgoing, outcome.socket, extra)
+        .catch(() => forwarder.forward(again, outcome.socket, extra));
+"""
+
+[[proof]]
+id = "t027"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 轉客戶端的請求，對方執行完才斷線：回錯誤，不重送"
+origin = "harness/apps/harness/src/front-forward.ts:11"
+behavior = "轉客戶端的請求，對方執行完才斷線：分不出執行了沒有，回錯誤、不重送"
+feature = "轉客戶端的請求"
+mutation = "client-request-resent"
+why = "run.start 被送了兩次；內部路由那個案例走另一支"
+at = "src/front-wire.test.ts:800"
+asserts = 2
+proved = "第 2 個：對方只執行一次"
+
+[[mutation]]
+id = "internal-request-resent"
+how = "打內部路由失敗時自動重送一次"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = """      return await forwarder.forward(
+        new Request(`http://localhost${internalThreadPath(threadId, action)}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body,
+          signal,
+        }),
+        socket,
+      );
+"""
+new = """      const send = () =>
+        forwarder.forward(
+          new Request(`http://localhost${internalThreadPath(threadId, action)}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body,
+            signal,
+          }),
+          socket,
+        );
+      return await send().catch(send);
+"""
+
+[[proof]]
+id = "t028"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 內部路由，對方執行完才斷線：回錯誤，不重送"
+origin = "harness/apps/harness/src/front-forward.ts:11"
+behavior = "打內部路由的請求，對方執行完才斷線：回錯誤、不重送"
+feature = "內部路由"
+mutation = "internal-request-resent"
+why = "label-correct 被送了兩次；轉客戶端的那個案例走另一支"
+at = "src/front-wire.test.ts:800"
+asserts = 2
+proved = "第 2 個：對方只執行一次"
+
+[[mutation]]
+id = "stop-resent"
+how = "問對話行程（activity／stop／release）失敗時先重送一次"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = """    return await forwarder.forward(
+      new Request(`http://localhost${internalThreadPath(threadId, action)}`, {
+        method: action === 'activity' || action === 'access' ? 'GET' : 'POST',
+        signal: limit.signal,
+      }),
+      socket,
+    );
+"""
+new = """    const send = () =>
+      forwarder.forward(
+        new Request(`http://localhost${internalThreadPath(threadId, action)}`, {
+          method: action === 'activity' || action === 'access' ? 'GET' : 'POST',
+          signal: limit.signal,
+        }),
+        socket,
+      );
+    return await send().catch(send);
+"""
+
+[[proof]]
+id = "t029"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 封存時的 stop，對方執行完才斷線：拋錯，不重送"
+origin = "harness/apps/harness/src/front-forward.ts:11"
+behavior = "封存時的 stop，對方執行完才斷線：拋錯、不重送"
+mutation = "stop-resent"
+why = "stop 被送了兩次"
+at = "src/front-wire.test.ts:811"
+asserts = 3
+proved = "第 3 個：對方只執行一次"
+
+[[mutation]]
+id = "client-error-forgets-socket"
+how = "轉客戶端的請求只要出錯就切掉整個 socket 的連線，不分是不是行程沒了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (processGone(error)) forwarder.forget(outcome.socket);"
+new = "      forwarder.forget(outcome.socket);"
+[[mutation]]
+id = "internal-error-forgets-socket"
+how = "打內部路由只要出錯就切掉整個 socket 的連線，不分是不是行程沒了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (processGone(error)) forwarder.forget(socket);"
+new = "      forwarder.forget(socket);"
+
+[[proof]]
+id = "t030"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 轉客戶端的請求 ECONNRESET（行程還在）：同一條 thread 開著的下行不受影響"
+origin = "harness/apps/harness/src/front-wire.ts:703"
+behavior = "轉客戶端的請求斷線但行程還在：只斷這一條，同一條 thread 開著的下行不跟著斷"
+feature = "轉客戶端的請求"
+mutation = "client-error-forgets-socket"
+why = "開著的下行跟著被切，讀不到第二顆事件"
+at = "src/front-wire.test.ts:837"
+asserts = 3
+proved = "第 3 個：下行還收得到"
+
+[[proof]]
+id = "t031"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 內部路由 ECONNRESET（行程還在）：同一條 thread 開著的下行不受影響"
+origin = "harness/apps/harness/src/front-wire.ts:703"
+behavior = "打內部路由斷線但行程還在：只斷這一條，同一條 thread 開著的下行不跟著斷"
+feature = "內部路由"
+mutation = "internal-error-forgets-socket"
+why = "開著的下行跟著被切，讀不到第二顆事件"
+at = "src/front-wire.test.ts:837"
+asserts = 3
+proved = "第 3 個：下行還收得到"
+
+[[mutation]]
+id = "client-forgets-only-refused"
+how = "轉客戶端的請求只把 ECONNREFUSED 當成行程沒了，漏了 socket 檔不在"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (processGone(error)) forwarder.forget(outcome.socket);"
+new = "      if ((error as NodeJS.ErrnoException).code === 'ECONNREFUSED') forwarder.forget(outcome.socket);"
+[[mutation]]
+id = "client-forgets-only-missing"
+how = "轉客戶端的請求只把 ENOENT 當成行程沒了，漏了沒人在聽"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (processGone(error)) forwarder.forget(outcome.socket);"
+new = "      if ((error as NodeJS.ErrnoException).code === 'ENOENT') forwarder.forget(outcome.socket);"
+[[mutation]]
+id = "internal-forgets-only-refused"
+how = "打內部路由只把 ECONNREFUSED 當成行程沒了，漏了 socket 檔不在"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (processGone(error)) forwarder.forget(socket);"
+new = "      if ((error as NodeJS.ErrnoException).code === 'ECONNREFUSED') forwarder.forget(socket);"
+[[mutation]]
+id = "internal-forgets-only-missing"
+how = "打內部路由只把 ENOENT 當成行程沒了，漏了沒人在聽"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (processGone(error)) forwarder.forget(socket);"
+new = "      if ((error as NodeJS.ErrnoException).code === 'ENOENT') forwarder.forget(socket);"
+
+[[proof]]
+id = "t032"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 轉客戶端的請求，socket 那頭沒有行程（ENOENT）：切掉整個 socket 的連線"
+origin = "harness/apps/harness/src/front-wire.ts:703"
+behavior = "轉客戶端的請求遇到 socket 檔不在（ENOENT）就切掉整個 socket 的連線"
+feature = "轉客戶端的請求，ENOENT"
+mutation = "client-forgets-only-refused"
+literal_note = "改壞是少認一種錯誤碼，不是認案例"
+why = "ENOENT 不再叫 forget；同一支的 ECONNREFUSED 照叫，內部路由走另一支"
+at = "src/front-wire.test.ts:870"
+asserts = 2
+proved = "第 2 個：forget 被叫"
+
+[[proof]]
+id = "t033"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 轉客戶端的請求，socket 那頭沒有行程（ECONNREFUSED）：切掉整個 socket 的連線"
+origin = "harness/apps/harness/src/front-wire.ts:703"
+behavior = "轉客戶端的請求遇到沒人在聽（ECONNREFUSED）就切掉整個 socket 的連線"
+feature = "轉客戶端的請求，ECONNREFUSED"
+mutation = "client-forgets-only-missing"
+literal_note = "改壞是少認一種錯誤碼，不是認案例"
+why = "ECONNREFUSED 不再叫 forget；其餘三個案例照舊"
+at = "src/front-wire.test.ts:870"
+asserts = 2
+proved = "第 2 個：forget 被叫"
+
+[[proof]]
+id = "t034"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 內部路由，socket 那頭沒有行程（ENOENT）：切掉整個 socket 的連線"
+origin = "harness/apps/harness/src/front-wire.ts:703"
+behavior = "打內部路由遇到 socket 檔不在（ENOENT）就切掉整個 socket 的連線"
+feature = "內部路由，ENOENT"
+mutation = "internal-forgets-only-refused"
+literal_note = "改壞是少認一種錯誤碼，不是認案例"
+why = "內部路由的 ENOENT 不再叫 forget；其餘三個案例照舊"
+at = "src/front-wire.test.ts:870"
+asserts = 2
+proved = "第 2 個：forget 被叫"
+
+[[proof]]
+id = "t035"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 內部路由，socket 那頭沒有行程（ECONNREFUSED）：切掉整個 socket 的連線"
+origin = "harness/apps/harness/src/front-wire.ts:703"
+behavior = "打內部路由遇到沒人在聽（ECONNREFUSED）就切掉整個 socket 的連線"
+feature = "內部路由，ECONNREFUSED"
+mutation = "internal-forgets-only-missing"
+literal_note = "改壞是少認一種錯誤碼，不是認案例"
+why = "內部路由的 ECONNREFUSED 不再叫 forget；其餘三個案例照舊"
+at = "src/front-wire.test.ts:870"
+asserts = 2
+proved = "第 2 個：forget 被叫"
