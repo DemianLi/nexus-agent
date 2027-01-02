@@ -1252,3 +1252,177 @@ why = "features 寫成兩個迴圈，但每條測試的名稱只講一個；改�
 [[note]]
 run = "ts-12-0074"
 why = "features 寫成兩個迴圈，但每條測試的名稱只講一個；改成各自那一個，改壞不變，重跑"
+
+# ── sandbox-spawner.integration.test.ts ──
+
+[[mutation]]
+id = "read-roots-skip-global-ignores"
+how = "讀根漏列全域的忽略規則檔"
+[[mutation.edits]]
+path = "harness/apps/harness/src/ripgrep-sandbox.ts"
+old = "const candidates = [...(await repoIgnoreFiles(cwd)), ...(await globalIgnoreFiles(env))];"
+new = "const candidates = [...(await repoIgnoreFiles(cwd))];"
+
+[[mutation]]
+id = "done-not-waiting-streams"
+how = "行程一結束就讓 done 收尾，不等兩條輸出連線讀完"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-spawner-client.ts"
+old = "void Promise.all(conns.map(closedOf)).then(() => finish(result));"
+new = "finish(result);"
+
+[[mutation]]
+id = "glob-bad-sort-flag"
+how = "glob 傳給 rg 的排序旗標寫錯"
+[[mutation.edits]]
+path = "harness/apps/harness/src/contained-backend.ts"
+old = "'--sort=modified'"
+new = "'--sort=mtime'"
+
+[[mutation]]
+id = "read-roots-include-home"
+how = "讀根把整個 HOME 也列進去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/ripgrep-sandbox.ts"
+old = "    ...new Set(files.filter((path) => path !== undefined)),\n"
+new = "    ...new Set(files.filter((path) => path !== undefined)),\n    ...(env.HOME === undefined ? [] : [env.HOME]),\n"
+
+[[mutation]]
+id = "full-access-sent-as-workspace-write"
+how = "全權模式對 spawner 送成 workspace-write"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-spawner-client.ts"
+old = "'danger-full-access': 'full-access',"
+new = "'danger-full-access': 'workspace-write',"
+
+[[mutation]]
+id = "start-dir-mapped-to-sandbox"
+how = "spawner 回的起點錯誤被歸成沙箱不可用"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-spawner-client.ts"
+old = "              : event.kind === 'start-dir'\n                ? 'start-dir'"
+new = "              : event.kind === 'start-dir'\n                ? 'sandbox-unavailable'"
+
+[[mutation]]
+id = "no-ref-while-in-flight"
+how = "起工具時沒讓控制通道撐住事件迴圈"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-spawner-client.ts"
+old = "        events.ref();\n"
+new = ""
+
+[[mutation]]
+id = "exec-enoent-not-not-found"
+how = "exec 的 ENOENT 沒歸成找不到"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-spawner-client.ts"
+old = "event.kind === 'exec' && event.errno === 2"
+new = "event.kind === 'exec' && event.errno === 13"
+
+[[mutation]]
+id = "retry-never-clears"
+how = "退避計時到了沒清掉退避旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-spawner-client.ts"
+old = "      this.#retry = undefined;\n      this.#current = this.#connect();"
+new = "      this.#current = this.#connect();"
+
+[[proof]]
+id = "si-1"
+test = "ts:src/sandbox-spawner.integration.test.ts > 真的 spawner 跑 rg > 各處的忽略規則在沙箱裡照樣生效：結果跟直接 spawn 一字不差"
+origin = "harness/apps/harness/src/ripgrep-sandbox.ts:6"
+behavior = "沙箱裡的讀根要讓 rg 讀得到忽略規則，結果跟直接起一樣"
+mutation = "read-roots-skip-global-ignores"
+why = "沙箱裡讀不到全域忽略檔，by-global.txt 進了結果"
+at = "src/sandbox-spawner.integration.test.ts:90"
+asserts = 3
+proved = "第 2 個（不含 found 裡的）：沙箱結果等於直接起"
+
+[[proof]]
+id = "si-2"
+test = "ts:src/sandbox-spawner.integration.test.ts > 真的 spawner 跑 rg > 工具結束了但 stdout 還沒讀完：done 不先 settle，輸出不會被截斷"
+origin = "harness/apps/harness/src/tool-process.ts:53"
+behavior = "要有人讀完 stdout、stderr，done 才 settle"
+mutation = "done-not-waiting-streams"
+why = "沒人讀 stdout，done 就先收了"
+at = "src/sandbox-spawner.integration.test.ts:112"
+asserts = 3
+proved = "第 1 個：300ms 時還是 pending"
+
+[[proof]]
+id = "si-3"
+test = "ts:src/sandbox-spawner.integration.test.ts > 真的 spawner 跑 rg > glob 也走得通"
+origin = "docs/internals/sandbox.md:9"
+behavior = "glob 起的 rg 經沙箱跑得起來並回檔案"
+mutation = "glob-bad-sort-flag"
+why = "rg 拒絕旗標，result.error 有值"
+at = "src/sandbox-spawner.integration.test.ts:122"
+asserts = 2
+proved = "第 1 個：沒有 error"
+
+[[proof]]
+id = "si-4"
+test = "ts:src/sandbox-spawner.integration.test.ts > 真的 spawner 跑 rg > 讀不到 serve 的 home：連明指路徑都被 Landlock 擋下"
+origin = "harness/apps/harness/src/ripgrep-sandbox.ts:2"
+behavior = "rg 的讀根不含 serve 的 home"
+mutation = "read-roots-include-home"
+why = "rg 讀得到秘密檔，結束碼 0 而不是 2"
+at = "src/sandbox-spawner.integration.test.ts:145"
+asserts = 3
+proved = "第 1 個：結束碼 2"
+
+[[proof]]
+id = "si-5"
+test = "ts:src/sandbox-spawner.integration.test.ts > 真的 spawner 跑 rg > 全權模式：讀得到外面"
+origin = "harness/apps/harness/src/sandbox-protocol.ts:16"
+behavior = "全權模式不上 Landlock"
+mutation = "full-access-sent-as-workspace-write"
+why = "空的讀根下被 Landlock 擋住，結束碼不是 0"
+at = "src/sandbox-spawner.integration.test.ts:165"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "si-6"
+test = "ts:src/sandbox-spawner.integration.test.ts > 真的 spawner 跑 rg > 起點讀不到：兩條路同一句，不說成沙箱不可用（#1945）"
+origin = "harness/apps/harness/src/ripgrep-runner.ts:85"
+behavior = "起點讀不到說的是搜尋目錄不可讀，不是沙箱不可用"
+mutation = "start-dir-mapped-to-sandbox"
+why = "訊息變成 SANDBOX_UNAVAILABLE"
+at = "src/sandbox-spawner.integration.test.ts:179"
+asserts = 2
+proved = "第 1 個：spawner 那條說 not accessible"
+
+[[proof]]
+id = "si-7"
+test = "ts:src/sandbox-spawner.integration.test.ts > 真的 spawner 跑 rg > 沒有別的東西撐著事件迴圈：搜尋等得到結局，搜完行程自己結束"
+origin = "harness/apps/harness/src/sandbox-spawner-client.ts:123"
+behavior = "有工具在跑時控制通道撐著事件迴圈"
+mutation = "no-ref-while-in-flight"
+why = "driver 行程沒等到結局就結束，execFileSync 拋"
+at = "src/sandbox-spawner.integration.test.ts:204"
+asserts = 1
+proved = "driver 等得到結局（execFileSync 成功結束）"
+at_note = "driver 的頂層 await 沒結局時 node 以非零結束，execFileSync 在這行拋；這條驗的就是等得到結局"
+
+[[proof]]
+id = "si-8"
+test = "ts:src/sandbox-spawner.integration.test.ts > 真的 spawner 跑 rg > 執行檔不在：說 rg 找不到"
+origin = "harness/apps/harness/src/ripgrep-runner.ts:84"
+behavior = "內附 rg 不在時訊息是 bundled ripgrep not found"
+mutation = "exec-enoent-not-not-found"
+why = "訊息變成 ripgrep launch failed"
+at = "src/sandbox-spawner.integration.test.ts:223"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "si-9"
+test = "ts:src/sandbox-spawner.integration.test.ts > 真的 spawner 跑 rg > spawner 被殺：跑到一半的搜尋結束、不會掛住，退避之後下一次搜尋成功"
+origin = "harness/apps/harness/src/sandbox-spawner-client.ts:8"
+behavior = "退避過後下一次搜尋起得了新的一代"
+mutation = "retry-never-clears"
+why = "退避旗標一直在，之後每次都回 sandbox-unavailable"
+at = "src/sandbox-spawner.integration.test.ts:255"
+asserts = 4
+proved = "第 3 個：退避之後搜尋成功"
