@@ -2693,7 +2693,7 @@ function reduceInputRequested(
     };
   } else if (
     kind === UNKNOWN_OUTCOME_PENDING_KIND &&
-    payload?.question !== undefined &&
+    payload.question !== undefined &&
     payload.current !== undefined &&
     payload.items !== undefined
   ) {
