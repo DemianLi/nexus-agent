@@ -301,3 +301,235 @@ why = "Linux 上回了那一段文字"
 at = "host/src/composition/mod.rs:861"
 asserts = 1
 proved = "唯一的斷言"
+
+# ── composition/outcome_choice.rs ──
+
+[[mutation]]
+id = "oc-lines-zipped"
+how = "回條准的行把答案跟 current 一對一配（zip），不是每個答案配每個 current"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs"
+old = "        self.answers\n            .iter()\n            .flat_map(|answer| {\n                self.currents\n                    .iter()\n                    .map(move |current| line(answer, current))\n            })"
+new = "        self.answers\n            .iter()\n            .zip(self.currents.iter())\n            .map(|(answer, current)| line(answer, current))"
+
+[[proof]]
+id = "oc-1"
+test = "rs:host/src/lib.rs > composition::outcome_choice::tests::a_card_with_three_unknowns_writes_three_lines"
+origin = "docs/internals/session-log.md:117"
+behavior = "三筆不明的回條准三行，一筆一行"
+mutation = "oc-lines-zipped"
+why = "只有一個 current，配完只剩第一筆答案，後兩行沒有對應的回條"
+at = "host/src/composition/outcome_choice.rs:394"
+asserts = 3
+proved = "第 2、3 行收得下"
+at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
+
+[[mutation]]
+id = "oc-used-lines-stay"
+how = "用掉回條時漏了把寫過的行拿掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs"
+old = "            lines.retain(|line| !used.0.contains(line));\n"
+new = ""
+
+[[proof]]
+id = "oc-2"
+test = "rs:host/src/lib.rs > composition::outcome_choice::tests::every_current_of_a_question_is_written_once"
+origin = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs:50"
+behavior = "回條裡每一行只准寫一次"
+mutation = "oc-used-lines-stay"
+why = "寫過的那一行還在，第二次寫同一行被收下"
+at = "host/src/composition/outcome_choice.rs:408"
+asserts = 3
+proved = "寫過的行不能再寫"
+top = "host/src/composition/outcome_choice.rs:337"
+at_note = "`refused` 是驗「這一批要被拒」的輔助函式，紅在這裡就是不該收的被收了"
+
+[[mutation]]
+id = "oc-empty-receipts-stay"
+how = "用完的回條沒有從佇列拿掉，空殼一直佔位"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs"
+old = "        self.waiting.retain(|lines| !lines.is_empty());\n"
+new = ""
+
+[[proof]]
+id = "oc-3"
+test = "rs:host/src/lib.rs > composition::outcome_choice::tests::receipts_wait_side_by_side_and_used_ones_make_room"
+origin = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs:121"
+behavior = "回條可以好幾張一起等；用完的讓出位子，不把還在等的擠掉"
+mutation = "oc-empty-receipts-stay"
+why = "空殼累積到 256 張，最早那張還沒寫的回條被擠掉"
+at = "host/src/composition/outcome_choice.rs:424"
+asserts = 3
+proved = "300 張用掉之後最早那張還寫得進去"
+rows = 300
+at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
+
+[[mutation]]
+id = "oc-fold-any-repeat"
+how = "收合時把任何連續相同的字都收成一個，不只 U+FFFD"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs"
+old = "if next != '\\u{fffd}' || !out.ends_with('\\u{fffd}') {"
+new = "if !out.ends_with(next) {"
+
+[[proof]]
+id = "oc-4"
+test = "rs:host/src/lib.rs > composition::outcome_choice::tests::only_repeated_replacement_characters_are_folded"
+origin = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs:101"
+behavior = "只收合連續的 U+FFFD，別的重複字不動"
+mutation = "oc-fold-any-repeat"
+why = "`aa`、`11` 也被收掉"
+at = "host/src/composition/outcome_choice.rs:436"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "oc-match-receipt-keys-only"
+how = "比對只看回條有的欄位，行裡多出來的欄位不管"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs"
+old = "self.waiting.iter().flatten().any(|line| *line == data)"
+new = "self.waiting.iter().flatten().any(|line| line.as_object().is_some_and(|keys| keys.iter().all(|(key, value)| data.get(key) == Some(value))))"
+
+[[proof]]
+id = "oc-5"
+test = "rs:host/src/lib.rs > composition::outcome_choice::tests::a_line_that_differs_from_its_receipt_writes_nothing"
+origin = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs:3"
+behavior = "葉子要寫的那一行要跟回條組出來的一模一樣才收"
+mutation = "oc-match-receipt-keys-only"
+why = "多一格 `note` 的那一行被收下，`expect_err` 拿到 Ok"
+at = "host/src/composition/outcome_choice.rs:483"
+asserts = 7
+proved = "表格裡 \"extra\" 那一筆"
+rows = 18
+at_note = "`expect_err` 就是驗「這一批要被拒」的那一步"
+
+[[mutation]]
+id = "oc-same-line-twice"
+how = "同一批裡同一行寫兩次，沒有擋第二次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs"
+old = "if !used.0.contains(&data) && self.waiting"
+new = "if self.waiting"
+
+[[proof]]
+id = "oc-6"
+test = "rs:host/src/lib.rs > composition::outcome_choice::tests::a_batch_that_cannot_be_trusted_is_refused_whole"
+origin = "docs/internals/session-log.md:43"
+behavior = "核不過的一批整批拒收"
+mutation = "oc-same-line-twice"
+why = "同一批寫兩次同一行，兩次都配得到回條"
+at = "host/src/composition/outcome_choice.rs:520"
+asserts = 3
+proved = "\"twice\" 那一批被拒"
+rows = 6
+top = "host/src/composition/outcome_choice.rs:337"
+at_note = "`refused` 是驗「這一批要被拒」的輔助函式，紅在這裡就是不該收的被收了"
+
+[[mutation]]
+id = "oc-resume-forgets-child"
+how = "接回既有日誌時沒認它是子代理的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "child: is_child_header(&header),"
+new = "child: false,"
+
+[[proof]]
+id = "oc-7"
+test = "rs:host/src/lib.rs > composition::outcome_choice::tests::only_the_log_of_a_conversation_takes_a_choice"
+origin = "none"
+behavior = "只有主對話的日誌收 `tool/outcome-choice`，接回來的子代理日誌也不收"
+mutation = "oc-resume-forgets-child"
+why = "接回的子代理日誌當成主對話的，那一行配得到回條就收了"
+at = "host/src/composition/outcome_choice.rs:562"
+asserts = 3
+proved = "接回的子代理日誌拒收"
+origin_note = "docs/ 只寫核對的兩種來源，沒寫只收主對話的日誌；只有 outcome_choice.rs 的錯誤訊息"
+top = "host/src/composition/outcome_choice.rs:337"
+at_note = "`refused` 是驗「這一批要被拒」的輔助函式，紅在這裡就是不該收的被收了"
+
+[[mutation]]
+id = "oc-reset-keeps-receipts"
+how = "葉子斷線重設時漏了丟回條"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = "                        self.receipts.disconnected();\n"
+new = ""
+
+[[proof]]
+id = "oc-8"
+test = "rs:host/src/lib.rs > composition::outcome_choice::tests::a_gone_leaf_takes_its_receipts_with_it"
+origin = "none"
+behavior = "葉子斷線，還沒寫的回條一起丟掉"
+mutation = "oc-reset-keeps-receipts"
+why = "斷線前的回條還在，新日誌照收"
+at = "host/src/composition/outcome_choice.rs:576"
+asserts = 0
+proved = "唯一的 `refused`"
+origin_note = "log_port.rs 與 outcome_choice.rs 的註解、docs/ 都沒寫"
+top = "host/src/composition/outcome_choice.rs:337"
+at_note = "`refused` 是驗「這一批要被拒」的輔助函式，紅在這裡就是不該收的被收了"
+
+[[mutation]]
+id = "oc-consume-before-gate"
+how = "核准閘門還沒核就先把回條用掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = "                    gate.map_or(Ok(()), |gate| gate.admit(batch, source))?;\n"
+new = "                    self.receipts.consume(&used);\n                    gate.map_or(Ok(()), |gate| gate.admit(batch, source))?;\n"
+
+[[proof]]
+id = "oc-9"
+test = "rs:host/src/lib.rs > composition::outcome_choice::tests::a_refused_approval_in_the_batch_keeps_the_receipt"
+origin = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs:147"
+behavior = "整批都收才用掉回條；被核准閘門擋下的批不用掉"
+mutation = "oc-consume-before-gate"
+why = "第一批被閘門擋下時回條已經用掉，之後合法的那一批也被拒"
+at = "host/src/composition/outcome_choice.rs:595"
+asserts = 1
+proved = "被拒過兩批之後同一行仍收得下"
+at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
+
+[[mutation]]
+id = "oc-compare-processed-data"
+how = "跟來源比時拿處理過（拿掉 interruptId、收合過）的 data 去比"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs"
+old = "found.get(&seq)) != Some(&event[\"data\"])"
+new = "found.get(&seq)) != Some(&data)"
+
+[[proof]]
+id = "oc-10"
+test = "rs:host/src/lib.rs > composition::outcome_choice::tests::a_fork_may_repeat_the_choices_in_its_source"
+origin = "docs/internals/session-log.md:117"
+behavior = "分叉時從來源日誌原樣抄來的行要收"
+mutation = "oc-compare-processed-data"
+why = "原樣抄來的行跟少了 interruptId 的 data 不相等，被拒"
+at = "host/src/composition/outcome_choice.rs:610"
+asserts = 5
+proved = "分叉的第一批抄來源的行收得下"
+rows = 3
+at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
+
+[[mutation]]
+id = "oc-fold-unknown-only"
+how = "只收合 `unknown` 的 callId，漏了 `current` 的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs"
+old = "for call in [\"unknown\", \"current\"] {"
+new = "for call in [\"unknown\"] {"
+
+[[proof]]
+id = "oc-11"
+test = "rs:host/src/lib.rs > composition::outcome_choice::tests::a_call_id_with_a_lone_surrogate_survives_the_bridge_and_node"
+origin = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs:100"
+behavior = "callId 有落單代理對時，葉子照收到的寫或照原樣寫都配得到回條"
+mutation = "oc-fold-unknown-only"
+why = "`current.callId` 換成幾個 U+FFFD 不同就配不到"
+at = "host/src/composition/outcome_choice.rs:691"
+asserts = 6
+proved = "回條與行的寫法不同的那幾筆收得下"
+rows = 6
+at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
