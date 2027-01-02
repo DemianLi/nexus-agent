@@ -377,13 +377,14 @@ proved = "第一個斷言（就緒前不組）"
 [[proof]]
 id = "mr-2"
 test = "ts:src/per-thread-mcp-report.test.ts > startMcpHostReport > 不擋起動：宿主一直不就緒時照樣回來，收尾放掉、一行都不印"
-origin = "harness/apps/harness/src/per-thread-mcp-report.ts:92"
+origin = "none"
 behavior = "收尾時宿主還沒就緒，放掉等待之後不再試連"
 mutation = "mr-no-closed-check-after-ready"
 why = "release 放掉等待後照樣往下叫 probe，not.toHaveBeenCalled 看到 1 次"
 at = "src/per-thread-mcp-report.test.ts:92"
 asserts = 2
 proved = "第一個斷言（不組）"
+origin_note = "per-thread-mcp-report.ts:92 只說收尾之後不再印，沒寫不再組；mcp-host.md:218 講的是組合模式那一支"
 
 [[proof]]
 id = "mr-3"
@@ -787,11 +788,11 @@ new = "        void line;\n"
 
 [[mutation]]
 id = "cp-lifecycle-prefers-old"
-how = "協定協商把舊版列成首選，新 server 也走舊版"
+how = "握手直接走舊版的 initialize，沒先試新協定"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/mcp/connection.rs"
-old = "preferred_versions: vec![ProtocolVersion::V_2026_07_28],"
-new = "preferred_versions: vec![ProtocolVersion::V_2025_11_25],"
+old = "    ClientLifecycleMode::Auto {\n        preferred_versions: vec![ProtocolVersion::V_2026_07_28],\n        legacy_version: Some(ProtocolVersion::V_2025_11_25),\n    }\n"
+new = "    ClientLifecycleMode::Initialize\n"
 
 [[mutation]]
 id = "cp-lifecycle-no-legacy"
@@ -940,7 +941,7 @@ origin = "harness/native/sandbox-spawner/host/src/mcp/connection.rs:8"
 behavior = "宿主先試新協定，新協定的 server 就用新版呼叫"
 feature = "新協定"
 mutation = "cp-lifecycle-prefers-old"
-why = "呼叫用舊版協定版本，protocolVersion 不是 2026-07-28；舊協定那一案本來就是舊版，不比版本"
+why = "呼叫用舊版協定版本，protocolVersion 不是 2026-07-28；舊協定那一案本來就走 initialize，不比版本"
 asserts = 7
 proved = "協定版本那一個"
 at = "src/per-thread.integration.composition.test.ts:442"
@@ -1006,7 +1007,7 @@ at = "src/per-thread.integration.composition.test.ts:584"
 [[proof]]
 id = "cp-15"
 test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 量測：同一個 MCP 工具呼叫開關關與開的耗時，1 KiB／1 MiB／16 MiB 的端到端時間與記憶體高水位，超過 16 MiB 照舊拒（#2699）"
-origin = "docs/internals/mcp-host.md:184"
+origin = "docs/internals/mcp-host.md:500"
 behavior = "超過 16 MiB 的呼叫，開關開拿到的錯跟開關關一樣"
 mutation = "cp-call-error-rewrapped"
 why = "開關開的錯多了「組合行程：」前綴，跟開關關的不同"
@@ -1089,19 +1090,19 @@ at = "src/per-thread.integration.conversation-search.test.ts:65"
 
 [[mutation]]
 id = "dl-jsonl-lease-kept"
-how = "對話行程收尾時漏放寫租約"
+how = "收尾時假設一定拿過租約（?. 寫成 !.），沒拿過就拋"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "    this.#lease = undefined;\n    try {\n      await lease?.release();\n    } catch (error: unknown) {\n      failures.push(error);\n    }"
-new = "    this.#lease = undefined;\n    void lease;"
+old = "      await lease?.release();\n    } catch (error: unknown) {\n      failures.push(error);"
+new = "      await lease!.release();\n    } catch (error: unknown) {\n      failures.push(error);"
 
 [[mutation]]
 id = "dl-composition-log-not-closed"
-how = "組合行程收到 log_close 沒把那份日誌丟掉，寫租約一直握著"
+how = "收尾時漏查日誌開過沒有，一律送 log_close"
 [[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
-old = "                self.sessions.remove(&log);\n"
-new = ""
+path = "harness/apps/harness/src/composition-session-store.ts"
+old = "    const log = this.#log;\n    if (log !== undefined) {\n      try {\n        const { reply } = await this.#link.send('log_close', { log });"
+new = "    const log = this.#log!;\n    {\n      try {\n        const { reply } = await this.#link.send('log_close', { log });"
 
 [[proof]]
 id = "dl-1"
@@ -1110,7 +1111,7 @@ origin = "harness/apps/harness/src/front-wire.ts:895"
 behavior = "刪除時請載入中的對話行程放手，放手後刪得掉"
 feature = "composition: false"
 mutation = "dl-jsonl-lease-kept"
-why = "對話行程放手後租約還握著，刪除等到時限仍拿不到，回的不是成功"
+why = "只讀打開沒拿過租約，收尾拋 TypeError，放手的請求失敗，刪除回的不是成功"
 asserts = 3
 rows = 3
 proved = "第一個斷言（刪除成功）"
@@ -1123,7 +1124,7 @@ origin = "harness/apps/harness/src/front-wire.ts:895"
 behavior = "刪除時請載入中的對話行程放手，放手後刪得掉"
 feature = "composition: true"
 mutation = "dl-composition-log-not-closed"
-why = "組合行程不放那份日誌的租約，刪除等到時限仍拿不到，回的不是成功"
+why = "只讀打開沒開過日誌，log_close 被拒，放手的請求失敗，刪除回的不是成功"
 asserts = 3
 rows = 3
 proved = "第一個斷言（刪除成功）"
@@ -1162,3 +1163,419 @@ verdict = "uncertain"
 why = "通過時不印是 fixture 用 onTestFailed 登記決定的（per-thread.fixture.ts，屬測試），產品只走到 serve 與遮蔽器，都不決定印不印。拿遮蔽器改壞實際跑過仍綠：沒有可改的產品碼能只弄壞這個行為"
 asserts = 5
 proved = "無：改產品看不見"
+
+# ── per-thread.integration.downlink-embed.test.ts（10） ──
+
+[[mutation]]
+id = "de-threads-match-too-wide"
+how = "判「是不是 /threads 底下」寫得太寬，/internal/threads 也交給 wire"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "return isThreadsPath(pathname) || isThreadsPath(withoutEmbedPrefix(pathname) ?? '')"
+new = "return pathname.includes('/threads') || isThreadsPath(withoutEmbedPrefix(pathname) ?? '')"
+
+[[mutation]]
+id = "de-failed-record-no-dedupe"
+how = "寫 failed 之前漏了「這一列同一個觸發已經記過」的兩次檢查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-failure-recorder.ts"
+old = "if (trigger === undefined || hasFailedRecord(records, row.id, trigger)) continue;"
+new = "if (trigger === undefined) continue;"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-failure-recorder.ts"
+old = "if (seq === undefined || hasFailedRecord(current, row.id, seq)) return undefined;"
+new = "if (seq === undefined) return undefined;"
+
+[[mutation]]
+id = "de-idle-ignores-subscribers"
+how = "判閒置時漏看「還有下行掛著」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-handler.ts"
+old = "      (releasing || pump.subscriberCount === 0) &&\n"
+new = ""
+
+[[mutation]]
+id = "de-release-ignores-read-only"
+how = "監督行程收到 release 時漏查「是不是只讀開的」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if !self.conversations[index].read_only {\n            return;\n        }\n"
+new = ""
+
+[[mutation]]
+id = "de-feed-status-dropped"
+how = "全域下行把對話行程送來的狀態框丟掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-feed.ts"
+old = "        statusSeen = true;\n        this.#setRunning(frame.running);\n"
+new = "        statusSeen = true;\n"
+
+[[mutation]]
+id = "de-flush-skips-all"
+how = "排空時一個活著的行程都不問"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "  if (targets.length === 0) return [];\n  const deadline"
+new = "  if (targets.length >= 0) return [];\n  const deadline"
+
+[[mutation]]
+id = "de-cancel-cold-forwards"
+how = "沒有行程的 run.cancel 沒有由前台自己答，照樣往下轉、起了行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        if (isRunCancelMethod(route.method) && supervisor.socketOf(route.threadId) === undefined) {\n          return local.handle(request);\n        }\n"
+new = ""
+
+[[mutation]]
+id = "de-stop-not-sent"
+how = "前台請對話行程停的那一步什麼都沒送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      const response = await call(threadId, 'stop');\n      await response?.body?.cancel();\n"
+new = ""
+
+[[mutation]]
+id = "de-embed-owner-subject-unchecked"
+how = "嵌入版開 thread 的擁有者比對漏了比使用者"
+[[mutation.edits]]
+path = "harness/apps/harness/src/embed/thread-owner.ts"
+old = "    owner.userId === principal.userId &&\n    owner.embedder === principal.embedder\n"
+new = "    owner.embedder === principal.embedder\n"
+
+[[mutation]]
+id = "de-stream-rescan-slow"
+how = "前台重驗嵌入下行的間隔寫成五倍"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "}, active.intervalMs ?? IDENTITY_TABLE_STAT_INTERVAL_MS);"
+new = "}, active.intervalMs ?? IDENTITY_TABLE_STAT_INTERVAL_MS * 5);"
+
+[[proof]]
+id = "de-1"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 對話行程的內部路由不經前台：帶擁有者 cookie 打前台的 activity／plugins／stop 落到靜態檔（404／405），行程照常"
+origin = "harness/apps/harness/src/wire-handler.ts:5732"
+behavior = "對話行程的內部路由不經前台：前台收到照一般的靜態檔路徑答"
+mutation = "de-threads-match-too-wide"
+why = "內部路由被交給 wire，POST 那幾條不是 405"
+asserts = 4
+rows = 9
+proved = "迴圈裡的狀態碼那一個"
+at = "src/per-thread.integration.downlink-embed.test.ts:59"
+
+[[proof]]
+id = "de-2"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 掉列紀錄：同一列在兩個對話行程都掛不上，紀錄裡只有一筆 failed"
+origin = "harness/apps/harness/src/plugin-failure-recorder.ts:12"
+behavior = "同一列同一個觸發在幾個對話行程掛不上，只記一筆 failed"
+mutation = "de-failed-record-no-dedupe"
+why = "每個行程回報都各寫一筆，failed 超過 1"
+asserts = 8
+proved = "恰好一筆那一個"
+at = "src/per-thread.integration.downlink-embed.test.ts:115"
+
+[[proof]]
+id = "de-3"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 只讀開的下行：開著就不照只讀的閒置時間收，關掉之後才收"
+origin = "docs/internals/process-model.md:54"
+behavior = "開著事件連線的行程不算閒置"
+mutation = "de-idle-ignores-subscribers"
+why = "下行開著也回報閒置，4 秒內被收，子行程清單跟開啟時不同"
+asserts = 3
+proved = "第二個斷言（開著不收）"
+at = "src/per-thread.integration.downlink-embed.test.ts:135"
+
+[[proof]]
+id = "de-4"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 講過話的 thread：下行收掉前台送 release，監督行程不收它（只收只讀開的）"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:21"
+behavior = "release 只收只讀開啟的，已經轉成一般的不理"
+mutation = "de-release-ignores-read-only"
+why = "講過話的那個也被收掉，清單跟下行收掉時不同"
+asserts = 3
+proved = "第三個斷言（4 秒後還在）"
+at = "src/per-thread.integration.downlink-embed.test.ts:159"
+
+[[proof]]
+id = "de-5"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 全域下行與列表的在跑：前台從對話行程接過來，跟 single 一樣"
+origin = "harness/apps/harness/src/front-feed.ts:9"
+behavior = "全域下行的在跑／閒著來自對話行程的狀態框"
+mutation = "de-feed-status-dropped"
+why = "狀態框沒轉出去，statuses 一直沒有 true"
+asserts = 5
+proved = "第一個斷言（下行收到在跑）"
+at = "src/per-thread.integration.downlink-embed.test.ts:185"
+
+[[proof]]
+id = "de-6"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 搜之前排空的來回：活著的對話行程 0、1、4 條各搜 20 次，印出多花多少"
+origin = "docs/internals/process-model.md:123"
+behavior = "搜之前請活著的對話行程排空（量它的耗時）"
+mutation = "de-flush-skips-all"
+verdict = "uncertain"
+why = "這條量的是排空來回的耗時，只印出來、沒有斷言；斷言只核「活著幾個行程」這個準備狀態。把排空整個拿掉實際跑過仍綠"
+asserts = 2
+rows = 2
+proved = "無：對它要量的東西沒有斷言"
+
+[[proof]]
+id = "de-7"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 沒有行程的 thread：run.cancel 照 single 回受理、不起行程；評分要寫日誌，起一個"
+origin = "harness/apps/harness/src/front-wire.ts:16"
+behavior = "沒有行程的 thread 的 run.cancel 由前台答，不起行程"
+mutation = "de-cancel-cold-forwards"
+why = "取消轉下去起了一個行程，子行程清單多一個"
+asserts = 5
+proved = "第三個斷言（不起行程）"
+at = "src/per-thread.integration.downlink-embed.test.ts:246"
+
+[[proof]]
+id = "de-8"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 封存由前台寫：問對話行程在跑什麼、請它停，之後那個行程的閘門就擋"
+origin = "harness/apps/harness/src/wire-handler.ts:801"
+behavior = "封存帶 stopActivity 時前台請對話行程停，這一輪就停了"
+mutation = "de-stop-not-sent"
+why = "沒送停，那一輪串完整段，回覆裡有完整的慢回覆"
+asserts = 5
+proved = "第四個斷言（停了）"
+at = "src/per-thread.integration.downlink-embed.test.ts:278"
+
+[[proof]]
+id = "de-9"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 嵌入版（身分由前台往下傳） > 嵌入身分開的 thread 歸那個人：本人跑得了一輪，別人打開被拒、記 access"
+origin = "docs/internals/process-model.md:36"
+behavior = "嵌入版的 thread 只有開它的那個使用者打得開"
+mutation = "de-embed-owner-subject-unchecked"
+why = "同一個嵌入方的 bob 也打得開，回的不是 rejected"
+asserts = 3
+proved = "第二個斷言（別人被拒）"
+at = "src/per-thread.integration.downlink-embed.test.ts:324"
+
+[[proof]]
+id = "de-10"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 嵌入版（身分由前台往下傳） > 撤權（#2489）：從表上拿掉之後，經前台轉送的下行 2 秒內被切掉，稽核記 opened 與 cut"
+origin = "docs/internals/process-model.md:38"
+behavior = "從身分對應表拿掉的人，開著的下行 2 秒內被切掉"
+mutation = "de-stream-rescan-slow"
+why = "重驗每 5 秒一次，切掉超過 2 秒"
+asserts = 5
+proved = "第四個斷言（2 秒內）"
+at = "src/per-thread.integration.downlink-embed.test.ts:372"
+
+[[note]]
+run = "ts-08-0045"
+why = "紅在 431 而不是 442：把舊版列成 discover 的首選，新 server 不收、整個連不上，沒弄到「用哪一版」那一點。改成直接走 initialize"
+
+[[note]]
+run = "ts-08-0056"
+why = "紅得如預期；出處原本指到 mcp-host.md:184（只講錯誤碼），改指 500（一則回應最多 16 MiB），重跑"
+
+[[note]]
+run = "ts-08-0029"
+why = "紅得如預期；出處原本指到的那一行只講「之後不再印」，沒講不再試連，改成 none，重跑"
+
+[[note]]
+run = "ts-08-0061"
+why = "改壞後仍綠：這一條是只讀打開就刪，收尾時漏放租約沒有被刪除看到。換改壞"
+
+[[note]]
+run = "ts-08-0062"
+why = "改壞後仍綠：組合行程不丟日誌，只讀打開時組合行程那邊沒有開那份日誌。換改壞"
+
+# ── per-thread.integration.downlink-embed.test.ts（10） ──
+
+[[mutation]]
+id = "de-threads-match-too-wide"
+how = "判「是不是 /threads 底下」寫得太寬，/internal/threads 也交給 wire"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "return isThreadsPath(pathname) || isThreadsPath(withoutEmbedPrefix(pathname) ?? '')"
+new = "return pathname.includes('/threads') || isThreadsPath(withoutEmbedPrefix(pathname) ?? '')"
+
+[[mutation]]
+id = "de-failed-record-no-dedupe"
+how = "寫 failed 之前漏了「這一列同一個觸發已經記過」的兩次檢查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-failure-recorder.ts"
+old = "if (trigger === undefined || hasFailedRecord(records, row.id, trigger)) continue;"
+new = "if (trigger === undefined) continue;"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-failure-recorder.ts"
+old = "if (seq === undefined || hasFailedRecord(current, row.id, seq)) return undefined;"
+new = "if (seq === undefined) return undefined;"
+
+[[mutation]]
+id = "de-idle-ignores-subscribers"
+how = "判閒置時漏看「還有下行掛著」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-handler.ts"
+old = "      (releasing || pump.subscriberCount === 0) &&\n"
+new = ""
+
+[[mutation]]
+id = "de-release-ignores-read-only"
+how = "監督行程收到 release 時漏查「是不是只讀開的」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if !self.conversations[index].read_only {\n            return;\n        }\n"
+new = ""
+
+[[mutation]]
+id = "de-feed-status-dropped"
+how = "全域下行把對話行程送來的狀態框丟掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-feed.ts"
+old = "        statusSeen = true;\n        this.#setRunning(frame.running);\n"
+new = "        statusSeen = true;\n"
+
+[[mutation]]
+id = "de-flush-skips-all"
+how = "排空時一個活著的行程都不問"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "  if (targets.length === 0) return [];\n  const deadline"
+new = "  if (targets.length >= 0) return [];\n  const deadline"
+
+[[mutation]]
+id = "de-cancel-cold-forwards"
+how = "沒有行程的 run.cancel 沒有由前台自己答，照樣往下轉、起了行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        if (isRunCancelMethod(route.method) && supervisor.socketOf(route.threadId) === undefined) {\n          return local.handle(request);\n        }\n"
+new = ""
+
+[[mutation]]
+id = "de-stop-not-sent"
+how = "前台請對話行程停的那一步什麼都沒送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      const response = await call(threadId, 'stop');\n      await response?.body?.cancel();\n"
+new = ""
+
+[[mutation]]
+id = "de-embed-owner-subject-unchecked"
+how = "嵌入版開 thread 的擁有者比對漏了比使用者"
+[[mutation.edits]]
+path = "harness/apps/harness/src/embed/thread-owner.ts"
+old = "    owner.userId === principal.userId &&\n    owner.embedder === principal.embedder\n"
+new = "    owner.embedder === principal.embedder\n"
+
+[[mutation]]
+id = "de-stream-rescan-slow"
+how = "前台重驗嵌入下行的間隔寫成五倍"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "}, active.intervalMs ?? IDENTITY_TABLE_STAT_INTERVAL_MS);"
+new = "}, active.intervalMs ?? IDENTITY_TABLE_STAT_INTERVAL_MS * 5);"
+
+[[proof]]
+id = "de-1"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 對話行程的內部路由不經前台：帶擁有者 cookie 打前台的 activity／plugins／stop 落到靜態檔（404／405），行程照常"
+origin = "harness/apps/harness/src/wire-handler.ts:5732"
+behavior = "對話行程的內部路由不經前台：前台收到照一般的靜態檔路徑答"
+mutation = "de-threads-match-too-wide"
+why = "內部路由被交給 wire，POST 那幾條不是 405"
+asserts = 4
+rows = 9
+proved = "迴圈裡的狀態碼那一個"
+at = "src/per-thread.integration.downlink-embed.test.ts:59"
+
+[[proof]]
+id = "de-2"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 掉列紀錄：同一列在兩個對話行程都掛不上，紀錄裡只有一筆 failed"
+origin = "harness/apps/harness/src/plugin-failure-recorder.ts:12"
+behavior = "同一列同一個觸發在幾個對話行程掛不上，只記一筆 failed"
+mutation = "de-failed-record-no-dedupe"
+why = "每個行程回報都各寫一筆，failed 超過 1"
+asserts = 8
+proved = "恰好一筆那一個"
+at = "src/per-thread.integration.downlink-embed.test.ts:115"
+
+[[proof]]
+id = "de-3"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 只讀開的下行：開著就不照只讀的閒置時間收，關掉之後才收"
+origin = "docs/internals/process-model.md:54"
+behavior = "開著事件連線的行程不算閒置"
+mutation = "de-idle-ignores-subscribers"
+why = "下行開著也回報閒置，4 秒內被收，子行程清單跟開啟時不同"
+asserts = 3
+proved = "第二個斷言（開著不收）"
+at = "src/per-thread.integration.downlink-embed.test.ts:135"
+
+[[proof]]
+id = "de-4"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 講過話的 thread：下行收掉前台送 release，監督行程不收它（只收只讀開的）"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:21"
+behavior = "release 只收只讀開啟的，已經轉成一般的不理"
+mutation = "de-release-ignores-read-only"
+why = "講過話的那個也被收掉，清單跟下行收掉時不同"
+asserts = 3
+proved = "第三個斷言（4 秒後還在）"
+at = "src/per-thread.integration.downlink-embed.test.ts:159"
+
+[[proof]]
+id = "de-5"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 全域下行與列表的在跑：前台從對話行程接過來，跟 single 一樣"
+origin = "harness/apps/harness/src/front-feed.ts:9"
+behavior = "全域下行的在跑／閒著來自對話行程的狀態框"
+mutation = "de-feed-status-dropped"
+why = "狀態框沒轉出去，statuses 一直沒有 true"
+asserts = 5
+proved = "第一個斷言（下行收到在跑）"
+at = "src/per-thread.integration.downlink-embed.test.ts:185"
+
+[[proof]]
+id = "de-6"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 搜之前排空的來回：活著的對話行程 0、1、4 條各搜 20 次，印出多花多少"
+origin = "docs/internals/process-model.md:123"
+behavior = "搜之前請活著的對話行程排空（量它的耗時）"
+mutation = "de-flush-skips-all"
+verdict = "uncertain"
+why = "這條量的是排空來回的耗時，只印出來、沒有斷言；斷言只核「活著幾個行程」這個準備狀態。把排空整個拿掉實際跑過仍綠"
+asserts = 2
+rows = 2
+proved = "無：對它要量的東西沒有斷言"
+
+[[proof]]
+id = "de-7"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 沒有行程的 thread：run.cancel 照 single 回受理、不起行程；評分要寫日誌，起一個"
+origin = "harness/apps/harness/src/front-wire.ts:16"
+behavior = "沒有行程的 thread 的 run.cancel 由前台答，不起行程"
+mutation = "de-cancel-cold-forwards"
+why = "取消轉下去起了一個行程，子行程清單多一個"
+asserts = 5
+proved = "第三個斷言（不起行程）"
+at = "src/per-thread.integration.downlink-embed.test.ts:246"
+
+[[proof]]
+id = "de-8"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 封存由前台寫：問對話行程在跑什麼、請它停，之後那個行程的閘門就擋"
+origin = "harness/apps/harness/src/wire-handler.ts:801"
+behavior = "封存帶 stopActivity 時前台請對話行程停，這一輪就停了"
+mutation = "de-stop-not-sent"
+why = "沒送停，那一輪串完整段，回覆裡有完整的慢回覆"
+asserts = 5
+proved = "第四個斷言（停了）"
+at = "src/per-thread.integration.downlink-embed.test.ts:278"
+
+[[proof]]
+id = "de-9"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 嵌入版（身分由前台往下傳） > 嵌入身分開的 thread 歸那個人：本人跑得了一輪，別人打開被拒、記 access"
+origin = "docs/internals/process-model.md:36"
+behavior = "嵌入版的 thread 只有開它的那個使用者打得開"
+mutation = "de-embed-owner-subject-unchecked"
+why = "同一個嵌入方的 bob 也打得開，回的不是 rejected"
+asserts = 3
+proved = "第二個斷言（別人被拒）"
+at = "src/per-thread.integration.downlink-embed.test.ts:324"
+
+[[proof]]
+id = "de-10"
+test = "ts:src/per-thread.integration.downlink-embed.test.ts > per-thread：監督行程、前台與對話行程 > 嵌入版（身分由前台往下傳） > 撤權（#2489）：從表上拿掉之後，經前台轉送的下行 2 秒內被切掉，稽核記 opened 與 cut"
+origin = "docs/internals/process-model.md:38"
+behavior = "從身分對應表拿掉的人，開著的下行 2 秒內被切掉"
+mutation = "de-stream-rescan-slow"
+why = "重驗每 5 秒一次，切掉超過 2 秒"
+asserts = 5
+proved = "第四個斷言（2 秒內）"
+at = "src/per-thread.integration.downlink-embed.test.ts:372"
