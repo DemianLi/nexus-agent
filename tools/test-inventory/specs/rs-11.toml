@@ -2248,8 +2248,8 @@ id = "rs11-111"
 test = "rs:tests/supervisor.rs > nothing_is_left_after_a_leafless_composition_is_collected"
 origin = "harness/native/sandbox-spawner/README.md:115"
 behavior = "沒有葉子的組合行程被收後什麼都不留"
-mutation = "collected-composition-fds-leaked"
-why = "組合行程收完了，監督行程仍握著它控制通道的 pipe"
+mutation = "leafless-marked-not-stopped"
+why = "到時限沒真的停它，組合行程、它的 pipe 與 socket 檔都還在"
 at = "tests/supervisor.rs:7021"
 at_note = "斷言在 #[track_caller] 的輔助函式裡，回報在這一行"
 asserts = 1
@@ -2295,14 +2295,6 @@ new = "if cause != DeathCause::Evicted {\n            let _ = std::fs::remove_di
 run = "rs-11-0133"
 why = "原改壞（逐出後留著組合行程）改壞後是綠的：--idle-ms 300 下留下的組合行程隨後照沒有葉子的時限收掉，最後一樣乾淨。換成逐出的那條路沒刪暫存目錄"
 
-[[mutation]]
-id = "collected-composition-fds-leaked"
-how = "組合行程收屍後沒把它控制通道的 fd 關掉"
-[[mutation.edits]]
-path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
-old = "        self.serve_pending();\n    }\n}\n"
-new = "        std::mem::forget(composition.proc);\n        self.serve_pending();\n    }\n}\n"
-
 [[note]]
 run = "rs-11-0131"
 why = "原改壞（組合行程收屍只刪前台 socket）改壞後是綠的：因 --idle-ms 被收的組合行程讀到 EOF 正常結束、自己刪掉了它的 socket。換成收屍後沒關控制通道的 fd"
@@ -2310,3 +2302,15 @@ why = "原改壞（組合行程收屍只刪前台 socket）改壞後是綠的：
 [[note]]
 run = "rs-11-0134"
 why = "紅在 Harness::start 綁 front.sock（AddrInUse）：/tmp 裡前幾次跑留下的 nsup-h-<pid>-<n> 撞到重用的 pid，是準備資料的紅，不算。清掉自己跑出來的暫存目錄後重跑"
+
+[[mutation]]
+id = "leafless-marked-not-stopped"
+how = "沒有葉子的組合行程到時限只記成連帶收，漏了真的叫它停"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "                composition.collect(now, self.args.eof_grace);\n            }\n        }\n    }"
+new = "                composition.peer = true;\n            }\n        }\n    }"
+
+[[note]]
+run = "rs-11-0143"
+why = "原改壞（收屍後不關控制通道的 fd）改壞後是綠的：讀寫端在收屍前就各自關掉了，留下的 Proc 不佔 fd。換成到時限沒真的停組合行程"
