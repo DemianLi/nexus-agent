@@ -81,6 +81,9 @@ def copy_tree(source: Path, root: Path, rust: bool) -> None:
         subprocess.run(['cp', '-rT', str(HERE), str(root / HERE.relative_to(REPO))], check=True)  # 工具自己可能改過
         return
     root.parent.mkdir(parents=True, exist_ok=True)
+    if os.geteuid() == 0:
+        # 產品不讀「上層是 sticky、自己又不擁有」的目錄裡的設定，放在 `/var/tmp` 底下就要連這一層都交出去。
+        os.chown(root.parent, UID, UID)
     skip = ['--exclude=./.git', f'--exclude=./{CRATE}/target/release', f'--exclude=./{CRATE}/target/debug/incremental',
             *([] if rust else [f'--exclude=./{CRATE}/target'])]
     half = root.with_name(root.name + '.half')
@@ -141,9 +144,11 @@ def run_ts(root: Path, files: list[str], timeout: float, target: Path) -> dict:
         code, log = user_sh(['node_modules/.bin/vitest', 'run', *files, f'--reporter={root / HERE.relative_to(REPO) / "reporter.mjs"}', '--includeTaskLocation'],
                        root / APP, timeout, base_env(INVENTORY_REPORT=str(out), **ts_env(target)))
         seconds = round(time.time() - began, 1)
-        if code is None or not out.exists():
+        if not out.exists():
             return dict(tests={}, files={}, problems=['逾時' if code is None else clean(log[-1500:], root)], seconds=seconds)
         data = json.loads(out.read_text())
+        if not data['finished']:
+            data['problems'].append(f'沒跑完，只有跑完的 {len(data["files"])} 檔')
     for x in data['tests']:
         x['id'] = f'ts:{x["file"]} > {x["name"]}'
         for e in x['errors']:

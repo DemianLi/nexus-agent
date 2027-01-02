@@ -13,15 +13,19 @@ ap.add_argument('lang', choices=['ts', 'rs'])
 ap.add_argument('-o', required=True)
 ap.add_argument('--root', required=True, help='副本（沒有就複製一份）；測試用一般使用者跑，原本的 checkout 可能寫不進去')
 ap.add_argument('--target', default=str(lib.REPO / lib.CRATE / 'target'), help='TypeScript 用的 Rust 執行檔在哪')
-ap.add_argument('--timeout', type=int, default=1500)
-ap.add_argument('--only', nargs='*', help='Rust：只重跑這幾個測試目標，併回 -o 已有的結果')
+ap.add_argument('--timeout', type=int, default=3600)
+ap.add_argument('--only', nargs='*', help='只重跑這幾個檔（Rust 是測試目標），併回 -o 已有的結果')
 args = ap.parse_args()
 root = Path(args.root).resolve()
 lib.copy_tree(lib.REPO, root, args.lang == 'rs')
 began = time.time()
 out: dict = dict(tests={}, files={}, problems=[])
 if args.lang == 'ts':
-    out = lib.run_ts(root, lib.ts_files(root), args.timeout, Path(args.target))
+    out = lib.run_ts(root, args.only or lib.ts_files(root), args.timeout, Path(args.target))
+    if args.only:
+        old = json.loads(Path(args.o).read_text())
+        out['tests'] = {k: x for k, x in old['tests'].items() if x['file'] not in args.only} | out['tests']
+        out['files'] = old['files'] | out['files']
 else:
     bins, error = lib.rust_build(root, args.only)
     if error:

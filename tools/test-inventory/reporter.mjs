@@ -5,9 +5,20 @@ import { relative } from 'node:path';
 export default class {
   onInit(vitest) {
     this.root = vitest.config.root;
+    this.done = [];
+  }
+
+  // 每跑完一檔就寫一次：被時限停掉時，跑完的檔還在。
+  onTestModuleEnd(module) {
+    this.done.push(module);
+    this.write(this.done, [], false);
   }
 
   onTestRunEnd(modules, unhandled) {
+    this.write(modules, unhandled, true);
+  }
+
+  write(modules, unhandled, finished) {
     const where = (file) => relative(this.root, file);
     const pack = (e) => ({
       message: String(e.message ?? e),
@@ -38,6 +49,6 @@ export default class {
         });
       }
     }
-    writeFileSync(process.env.INVENTORY_REPORT, JSON.stringify({ tests, files, problems }));
+    writeFileSync(process.env.INVENTORY_REPORT, JSON.stringify({ finished, tests, files, problems }));
   }
 }

@@ -72,7 +72,9 @@ def main() -> None:
     taken = set()
     for ident in rs['tests']:
         target, name = ident.removeprefix('rs:').split(' > ')
-        hits = [s for s in sources if s['target'] == target and name.startswith(s['prefix']) and name.split('::')[-1] == s['fn']]
+        # `src/` 底下的模組掛在 lib 還是執行檔，從檔名看不出來，所以同一個 package 的 `src/` 一起找。
+        home = target.split('src/')[0] + 'src/' if 'src/' in target else target
+        hits = [s for s in sources if s['file'].startswith(home) and name.startswith(s['prefix']) and name.split('::')[-1] == s['fn']]
         hits = [s for s in hits if len(s['prefix']) == max(len(h['prefix']) for h in hits)]
         if len(hits) != 1:
             orphans.append(f'名單上的對到 {len(hits)} 處原始碼：{ident}')
@@ -101,6 +103,7 @@ def main() -> None:
                                                       {f'{lib.CRATE}/{k}': v for k, v in sorted(rs['files'].items())}, ensure_ascii=False, indent=1) + '\n')
     print(f'名單 {len(items)} 條：TypeScript {sum(x["lang"] == "ts" for x in items)}、Rust {sum(x["lang"] == "rs" for x in items)}；展開出來的 {sum(x["param"] for x in items)}')
     print('基線', dict(Counter((x['id'][:2], x['state']) for x in base)))
+    (lib.HERE / 'unmatched.txt').write_text('\n'.join(orphans) + '\n')
     print(f'對不到的 {len(orphans)}：')
     print('\n'.join(orphans))
 
