@@ -635,6 +635,7 @@ new = "(?:token|secret|password|api_key|authorization|cookie|\\w+(?=\"))\"?"
 
 [[proof]]
 id = "p-pt-keep-json"
+literal_note = "多出來的 '))' 是正規表示式裡的引號被字面值掃描切出來的殘段，不是測試裡的值"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：{\"role\":\"conversation\",\"thread\":\"thread-lag-2\",\"pid\":4242,\"cause\":\"stalled\",\"signal\":9}"
 origin = "none"
 origin_note = "fixture 檔頭只寫「不知道的照形狀遮」，沒寫哪些要原樣留著；docs/ 也沒寫"
@@ -998,3 +999,68 @@ why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明�
 [[note]]
 run = "ts-07-0041"
 why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0045"
+why = "check.py 要 literal_note 說明多出的字面值；補上後改壞與預期不變，重跑"
+
+# ── leaf-module-graph.test.ts ──
+
+[[mutation]]
+id = "mg-static-cordis"
+how = "葉子的根多了一個靜態的 Cordis 根 import（薄層漏依賴到舊路徑）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-root.ts"
+old = "import { LeafTree } from './leaf-tree.js';\n"
+new = "import { LeafTree } from './leaf-tree.js';\nimport './cordis-root.js';\n"
+
+[[proof]]
+id = "p-mg-nocordis"
+test = "ts:src/leaf-module-graph.test.ts > 組合模式葉子的模組圖（#3622） > 載入入口、掛上出貨清單的 v2 列、組出 agent 的整段，沒有載到任何 @nexus/cordis*"
+origin = "docs/internals/process-model.md:346"
+behavior = "組合模式這條路整段不載入 Cordis"
+mutation = "mg-static-cordis"
+why = "葉子的根一載入就把 cordis-root 連同 Cordis 帶進來，清單不是空的"
+at = "src/leaf-module-graph.test.ts:57"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "mg-memory-handle"
+how = "葉子可給的 handle 清單漏了 memory"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "  'memory',\n"
+new = ""
+
+[[proof]]
+id = "p-mg-applied"
+test = "ts:src/leaf-module-graph.test.ts > 組合模式葉子的模組圖（#3622） > 量的是真的那一段：對話行程入口與插件都載到了，v2 的列都掛上"
+origin = "harness/apps/harness/src/leaf-module-graph.fixture.ts:2"
+origin_note = "出處是測試用子行程的檔頭；docs/ 沒寫這條量測的涵蓋範圍"
+behavior = "量的那一段真的把出貨清單與另加的 v2 列都掛上（memory 在內）"
+mutation = "mg-memory-handle"
+why = "memory 那一列拿不到 handle，掛不起來，outcomes.memory 不是 applied"
+at = "src/leaf-module-graph.test.ts:65"
+asserts = 6
+proved = "第 4 個：mcp 與 memory 都 applied"
+
+[[mutation]]
+id = "mg-recorder-misses"
+how = "記錄器只記解析結果是相對或套件名以外的檔，漏記 @nexus 的套件（測試用子行程的記錄漏接）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-module-graph.fixture.ts"
+old = "    loaded.push(`${specifier} -> ${resolved.url}`);"
+new = "    if (!specifier.startsWith('@nexus/') && !resolved.url.includes('/vendor/'))\n      loaded.push(`${specifier} -> ${resolved.url}`);"
+
+[[proof]]
+id = "p-mg-recorder"
+test = "ts:src/leaf-module-graph.test.ts > 組合模式葉子的模組圖（#3622） > 記錄器抓得到：同一段之後再載 Cordis 根就看得見"
+origin = "harness/apps/harness/src/leaf-module-graph.fixture.ts:2"
+origin_note = "出處是測試用子行程的檔頭；docs/ 沒寫"
+behavior = "記錄器抓得到之後才載入的 Cordis"
+mutation = "mg-recorder-misses"
+why = "Cordis 的模組一個都沒記下，清單是空的，not.toEqual([]) 紅。守的是記錄器本身（在 fixture 檔裡），產品這一側沒有可以改壞的地方"
+at = "src/leaf-module-graph.test.ts:73"
+asserts = 1
+proved = "唯一的斷言"
