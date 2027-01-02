@@ -1168,3 +1168,7 @@ why = "自檢不比 phase 之後 check_pairs 正常返回，測試紅是因為 s
 [[note]]
 run = "rs-08-0031"
 why = "Bound 的期望值寫成葉子自己的 phase，check_pairs 照樣正常返回；跟 0022 一樣，should_panic 沒等到 panic 時沒有位置可定"
+
+[[note]]
+run = "rs-08-0048"
+why = "沒在收的那一對整段略過，check_pairs 正常返回；跟 0022、0031 同一件事：should_panic 沒等到 panic 時定不出行號。三種改壞都試過（不比 phase、Bound 期望葉子自己的 phase、略過沒在收的），留給覆核"
