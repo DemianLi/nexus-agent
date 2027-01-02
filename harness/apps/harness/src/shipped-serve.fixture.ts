@@ -161,6 +161,13 @@ export async function bothWarned(
   );
 }
 
+/** 日誌一行一行送來，多行的訊息接在底下縮排：從 `first` 那一行起，連同底下縮排的一起交出來。 */
+export function wholeMessage(lines: readonly string[], first: number): string {
+  const rest = lines.slice(first + 1);
+  const next = rest.findIndex((line) => /^\S/u.test(line));
+  return [lines[first], ...(next < 0 ? rest : rest.slice(0, next))].join('\n');
+}
+
 /** 前台寫完這條對話綁上之後的那一份對照快照：對話答完時它不一定寫好了。沒開會話落盤的快照不列對話，用不了這個。 */
 export async function snapshotAfter(home: string, thread: string): Promise<PluginSnapshot> {
   return await vi.waitFor(

@@ -2,17 +2,24 @@
  * 起出貨 serve 的那支工具自己：不必真的起 serve 就驗得到的部分。起錯行程模式的在 `per-thread.integration.shipped-serve.test.ts`。
  */
 
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { checkFrame, frameViolations } from './channel-frame-check.fixture.js';
 import { listenHttp } from './fake-openai.testkit.js';
+import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import {
   bothWarned,
   describeShipped,
   framesChecked,
+  snapshotAfter,
   startShippedServe,
   watchFrames,
+  wholeMessage,
 } from './shipped-serve.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -56,6 +63,46 @@ describe('bothWarned', () => {
     setTimeout(() => lines.push('掉了 a'), 20);
     await bothWarned(lines, /掉了/u, 5_000);
   });
+});
+
+describe('wholeMessage', () => {
+  it('下一行有縮排：一起交出來，到頂格的那一行為止', () => {
+    expect(wholeMessage(['前', '錯了：', '  原因', '    細節', '別的', '  別的底下'], 1)).toBe(
+      '錯了：\n  原因\n    細節',
+    );
+  });
+
+  it('下一行頂格：只有它自己', () => {
+    expect(wholeMessage(['錯了', '別的', '  別的底下'], 0)).toBe('錯了');
+  });
+
+  it('後面都是縮排、沒有別的行：交到最後；它就是最後一行：只有它自己', () => {
+    expect(wholeMessage(['錯了：', '  原因', '  細節'], 0)).toBe('錯了：\n  原因\n  細節');
+    expect(wholeMessage(['錯了'], 0)).toBe('錯了');
+  });
+});
+
+describe('snapshotAfter', () => {
+  const { tempDir } = useTempDirs();
+  /** 一份快照：一列沒有 `live`，一列的每個版本各綁著這幾條對話。 */
+  const snapshot = (...versions: readonly string[][]): string =>
+    JSON.stringify({
+      rows: [{ id: 'x' }, { id: 'echo', live: versions.map((threads) => ({ threads })) }],
+    });
+
+  it('只列出別條對話：繼續等，等到列出這一條的那一份', async () => {
+    const home = tempDir('nexus-snapshot-after-');
+    const path = join(home, PLUGIN_SNAPSHOT_FILE_NAME);
+    writeFileSync(path, snapshot(['a']));
+    setTimeout(() => writeFileSync(path, snapshot(['a', 'b'])), 100);
+    expect(JSON.stringify(await snapshotAfter(home, 'b'))).toBe(snapshot(['a', 'b']));
+  });
+
+  it('兩個版本只有一個列到這條：放行', async () => {
+    const home = tempDir('nexus-snapshot-after-');
+    writeFileSync(join(home, PLUGIN_SNAPSHOT_FILE_NAME), snapshot(['a'], ['b']));
+    expect(JSON.stringify(await snapshotAfter(home, 'b'))).toBe(snapshot(['a'], ['b']));
+  }, 2_000);
 });
 
 describe('describeShipped', () => {
@@ -162,6 +209,14 @@ describe('watchFrames：收到的下行框照宣告驗', () => {
       expect(await read()).toBe(page);
     });
     expect(frameViolations.splice(0)).toHaveLength(1);
+  });
+
+  it('JSON 是 null：沒有框可驗，原樣交回', async () => {
+    await served('application/json', ['null'], async (url, read) => {
+      watchFrames(url);
+      expect(await read()).toBe('null');
+    });
+    expect(frameViolations).toEqual([]);
   });
 
   it('不是 SSE 也不是 JSON 的：原樣交回', async () => {

@@ -18,7 +18,12 @@ import type { PluginChange } from './plugin-change.js';
 import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
 import type { JournalBody, JournalRecord } from './plugin-journal.js';
-import { bothWarned, describeShipped, startShippedServe } from './shipped-serve.fixture.js';
+import {
+  bothWarned,
+  describeShipped,
+  startShippedServe,
+  wholeMessage,
+} from './shipped-serve.fixture.js';
 import type { ShippedServe } from './shipped-serve.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { sayOrError as say } from './serve-under-test.fixture.js';
@@ -337,10 +342,7 @@ describeShipped('寫不進去不擋 thread（驗收 G）', () => {
     const complaints = lines.filter((line) => line.includes('沒寫成'));
     expect(complaints).toHaveLength(1);
     // 原因原文只進紀錄，這一句的日誌不帶它。
-    // 日誌一行一行送來，多行的訊息接在底下縮排：連續行一起看，到下一行頂格的為止。
-    const after = lines.slice(lines.indexOf(complaints[0]!) + 1);
-    const next = after.findIndex((line) => /^\S/u.test(line));
-    const complaint = [complaints[0], ...after.slice(0, next < 0 ? undefined : next)].join('\n');
+    const complaint = wholeMessage(lines, lines.indexOf(complaints[0]!));
     expect(complaint).not.toContain('故意在 apply 裡壞掉');
 
     rmSync(lock);
