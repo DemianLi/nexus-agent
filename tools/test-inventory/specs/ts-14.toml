@@ -370,8 +370,8 @@ id = "lines-after-bad-line-still-read"
 how = "壞行之後的行漏了略過，照樣往下收"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      if (isTurnCloser(value)) throw issue;\n      continue;\n"
-new = "      if (isTurnCloser(value)) throw issue;\n"
+old = "    if (issue !== undefined) {\n      if (isTurnCloser(value)) throw issue;\n      continue;\n"
+new = "    if (issue !== undefined) {\n      if (isTurnCloser(value)) throw issue;\n"
 
 [[proof]]
 id = "ts14-017"
@@ -390,8 +390,8 @@ id = "later-closer-only-when-bad"
 how = "壞行之後的收尾只有自己也壞的才算數"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      if (isTurnCloser(value)) throw issue;\n      continue;\n"
-new = "      if (isTurnCloser(value) && problem !== undefined) throw issue;\n      continue;\n"
+old = "    if (issue !== undefined) {\n      if (isTurnCloser(value)) throw issue;\n      continue;\n"
+new = "    if (issue !== undefined) {\n      if (isTurnCloser(value) && problem !== undefined) throw issue;\n      continue;\n"
 
 [[proof]]
 id = "ts14-018"
@@ -430,8 +430,8 @@ id = "later-closer-needs-seq"
 how = "壞行之後的收尾要有數字 seq 才算數"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      if (isTurnCloser(value)) throw issue;\n      continue;\n"
-new = "      if (isTurnCloser(value) && typeof (value as Record<string, unknown>)['seq'] === 'number') throw issue;\n      continue;\n"
+old = "    if (issue !== undefined) {\n      if (isTurnCloser(value)) throw issue;\n      continue;\n"
+new = "    if (issue !== undefined) {\n      if (isTurnCloser(value) && typeof (value as Record<string, unknown>)['seq'] === 'number') throw issue;\n      continue;\n"
 
 [[proof]]
 id = "ts14-020"
