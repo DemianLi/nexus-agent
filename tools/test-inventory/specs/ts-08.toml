@@ -718,3 +718,311 @@ why = "紅在預期的 659，只是規格沒寫 top：拋出的位置是 src/mod
 [[note]]
 run = "ts-08-0036"
 why = "紅在預期的 160，只是規格沒寫 top：拋出的位置是 close() 裡的 src/per-thread-mcp-report.ts:142"
+
+# ── per-thread.integration.composition.test.ts（16） ──
+
+[[mutation]]
+id = "cp-supervisor-drops-composition"
+how = "監督行程解 argv 時把 --composition 的值吃掉、沒記下來，沒起一對"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "\"--composition\" => composition = Some(value()?),"
+new = "\"--composition\" => {\n                value()?;\n            }"
+
+[[mutation]]
+id = "cp-launcher-not-passing-composition"
+how = "啟動器沒把設定列的 composition 傳下去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    ...(compositionModeOn('per-thread', setting) && { composition: true as const }),\n"
+new = ""
+
+[[mutation]]
+id = "cp-probe-warning-prefixed"
+how = "組合模式的試連把宿主那句前面自己加了字"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "outcome.kind === 'warning' ? outcome.message : null"
+new = "outcome.kind === 'warning' ? `試連失敗：${outcome.message}` : null"
+
+[[mutation]]
+id = "cp-report-first-warning-only"
+how = "起動報告只列第一則 MCP 警告"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "probe.warnings.filter((warning) => mcpIds.has(warning.origin.id)),"
+new = "probe.warnings.filter((warning) => mcpIds.has(warning.origin.id)).slice(0, 1),"
+
+[[mutation]]
+id = "cp-timeout-always-fatal"
+how = "連不上是逾時那一類時，不看 failOnStartupError 一律讓那一列失敗"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-mcp/src/index.ts"
+old = "  if (config.failOnStartupError) throw error;\n  const retried"
+new = "  if (config.failOnStartupError || messageOf(error).includes('still connecting')) throw error;\n  const retried"
+
+[[mutation]]
+id = "cp-report-composition-flag-lost"
+how = "起動報告排版時漏把組合模式傳下去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "    composition,\n  );"
+new = "    false,\n  );"
+
+[[mutation]]
+id = "cp-old-thread-not-rejoined"
+how = "沒連上的那一列沒登記到每一輪開頭再試的清單"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-mcp/src/index.ts"
+old = "const undos = [rounds.add(row), hub.add(roundSource(row))];"
+new = "const undos = [hub.add(roundSource(row))];"
+
+[[mutation]]
+id = "cp-thread-warning-not-logged"
+how = "組裝 thread 時外掛交出的警告漏記進伺服器日誌"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "        warn(`[組裝] thread \"${threadId}\" 警告：${line}`);\n"
+new = "        void line;\n"
+
+[[mutation]]
+id = "cp-lifecycle-prefers-old"
+how = "協定協商把舊版列成首選，新 server 也走舊版"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/connection.rs"
+old = "preferred_versions: vec![ProtocolVersion::V_2026_07_28],"
+new = "preferred_versions: vec![ProtocolVersion::V_2025_11_25],"
+
+[[mutation]]
+id = "cp-lifecycle-no-legacy"
+how = "協定協商漏了退回舊版"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/connection.rs"
+old = "legacy_version: Some(ProtocolVersion::V_2025_11_25),"
+new = "legacy_version: None,"
+
+[[mutation]]
+id = "cp-servers-first-only"
+how = "寫進宿主名字表時只取第一台"
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-mcp-servers.ts"
+old = "[...mcpRows(entries)].map(([name, [config]]) => [name, hostMcpServer(config!, cwd)]),"
+new = "[...mcpRows(entries)]\n      .slice(0, 1)\n      .map(([name, [config]]) => [name, hostMcpServer(config!, cwd)]),"
+
+[[mutation]]
+id = "cp-cancel-notice-legacy-only"
+how = "取消時只有舊協定送 notifications/cancelled，新協定什麼都不送"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/bridge.rs"
+old = "            let _ = peer.send_notification(notice.into()).await;\n"
+new = "            if !live.peer.modern {\n                let _ = peer.send_notification(notice.into()).await;\n            }\n"
+
+[[mutation]]
+id = "cp-cancel-notice-modern-only"
+how = "取消時只有新協定送 notifications/cancelled，舊協定漏送"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/bridge.rs"
+old = "            let _ = peer.send_notification(notice.into()).await;\n"
+new = "            if live.peer.modern {\n                let _ = peer.send_notification(notice.into()).await;\n            }\n"
+
+[[mutation]]
+id = "cp-call-error-rewrapped"
+how = "組合行程轉回呼叫的錯誤時自己在訊息前面加了字"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mcp_port.rs"
+old = "                self.by_leaf.remove(&leaf);\n                self.out.push_back(Out::Finish(leaf, outcome));\n            }\n            Some(Route::Open"
+new = "                self.by_leaf.remove(&leaf);\n                let outcome = outcome.map_err(|e| error(e.code, format!(\"組合行程：{}\", e.message)));\n                self.out.push_back(Out::Finish(leaf, outcome));\n            }\n            Some(Route::Open"
+
+[[mutation]]
+id = "cp-default-composition-on"
+how = "設定列 composition 的預設值寫成開"
+[[mutation.edits]]
+path = "harness/apps/harness/src/settings/process-model.ts"
+old = "composition: z.boolean().default(false),"
+new = "composition: z.boolean().default(true),"
+
+[[proof]]
+id = "cp-1"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：一對（組合行程加葉子，#2769） > 前台的請求經組合行程轉到葉子，這一輪照常答；葉子帶 --pair-socket，組合行程在監督行程底下"
+origin = "harness/native/sandbox-spawner/src/supervisor/args.rs:121"
+behavior = "給了 --composition 就每條對話起一對，葉子帶 --pair-socket"
+mutation = "cp-supervisor-drops-composition"
+why = "沒起一對，葉子是一般的對話行程，照常答、但 argv 沒有 --pair-socket"
+asserts = 4
+rows = 1
+proved = "第三個斷言（葉子的 argv 有 --pair-socket）"
+at = "src/per-thread.integration.composition.test.ts:125"
+
+[[proof]]
+id = "cp-2"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開：serve 自己帶 --composition 起組合行程，葉子接上，一輪對話完成"
+origin = "harness/apps/harness/src/settings/process-model.ts:12"
+behavior = "設定列 composition 開著時監督行程帶 --composition，起組合行程"
+mutation = "cp-launcher-not-passing-composition"
+why = "啟動器沒帶 --composition，對話照完成，但監督行程底下沒有 nexus-composition，長度 0"
+asserts = 5
+proved = "第三個斷言（有組合行程）"
+at = "src/per-thread.integration.composition.test.ts:150"
+
+[[proof]]
+id = "cp-3"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開：前台開始聽之後經宿主試連報一次，名字與原因句同開關關，開兩條 thread 不再報（#3814）"
+origin = "docs/internals/process-model.md:311"
+behavior = "組合模式開著時，起動報告的名字與原因句跟開關關一樣"
+mutation = "cp-probe-warning-prefixed"
+why = "開關開那一台的原因句多了「試連失敗：」，跟開關關的那一行不同"
+asserts = 9
+proved = "名單兩行相同那一個"
+at = "src/per-thread.integration.composition.test.ts:193"
+
+[[proof]]
+id = "cp-4"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開、預熱池是 0、沒有人開對話：連不上的 HTTP 與 stdio server 各報一次，組合行程一個都沒起（#4259）"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:6"
+behavior = "沒有人開對話、預熱池 0，每一台連不上的都當場報一次"
+mutation = "cp-report-first-warning-only"
+why = "只列第一則（HTTP 那台），stdio 那一行一直不出現，等到期限仍是 0"
+asserts = 6
+proved = "第一個斷言（stdio 那一行恰好 1）"
+at = "src/per-thread.integration.composition.test.ts:233"
+
+[[proof]]
+id = "cp-5"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開，握手卡住的 HTTP server（failOnStartupError: false）：起動照印網址、報告與第一條對話在上限內回來，server 恢復後下一條新對話有工具（#4259）"
+origin = "harness/packages/nexus-plugin-mcp/src/index.ts:273"
+behavior = "沒寫 failOnStartupError 的列連不上時照樣掛上、只交一則話，不算沒掛上"
+feature = "failOnStartupError: false"
+mutation = "cp-timeout-always-fatal"
+why = "逾時那一列被當成失敗，報告多出「警告：1 列沒有掛上：」，長度 1；true 那一案本來就走拋出，不受影響"
+literal_note = "'still connecting' 是宿主逾時訊息的字樣，改壞用它認出「逾時那一類」，兩個案例都吃得到同一句，不是只認這個案例"
+asserts = 8
+proved = "沒掛上那一行的筆數（0）"
+at = "src/per-thread.integration.composition.test.ts:301"
+
+[[proof]]
+id = "cp-6"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開，握手卡住的 HTTP server（failOnStartupError: true）：起動照印網址、報告與第一條對話在上限內回來，server 恢復後下一條新對話有工具（#4259）"
+origin = "harness/packages/nexus-plugin-mcp/src/index.ts:273"
+behavior = "寫了 failOnStartupError 的列連不上時整列不掛，組合模式的報告印「1 列沒有掛上：」"
+feature = "failOnStartupError: true"
+mutation = "cp-report-composition-flag-lost"
+why = "照非組合模式排版成「1 列沒有掛上，其餘照樣起來：」，整行比對找不到，長度 0；false 那一案沒有掉的列，不受影響"
+asserts = 8
+proved = "沒掛上那一行的筆數（1）"
+at = "src/per-thread.integration.composition.test.ts:301"
+
+[[proof]]
+id = "cp-7"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開，舊的 initialize 永遠不回的 HTTP server：恢復後新對話第一句就有工具，舊對話下一句補上，都不必按重連（#4259）"
+origin = "docs/internals/mcp-host.md:68"
+behavior = "server 恢復後，舊對話下一句就補上工具"
+mutation = "cp-old-thread-not-rejoined"
+why = "舊對話那一列沒有每輪再試，第二句仍沒有工具，拿到 false"
+asserts = 4
+proved = "第四個斷言（舊對話補上）"
+at = "src/per-thread.integration.composition.test.ts:342"
+
+[[proof]]
+id = "cp-8"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開，stdio 的列連不上：名字與原因句同開關關（宿主照表包守衛起 server），thread 組裝時照樣記"
+origin = "docs/internals/process-model.md:318"
+behavior = "對話組裝時連不上的記一行 [組裝] thread 警告"
+mutation = "cp-thread-warning-not-logged"
+why = "那一行沒記，等到期限仍是 0 行"
+asserts = 8
+proved = "組裝警告恰好一行"
+at = "src/per-thread.integration.composition.test.ts:380"
+
+[[proof]]
+id = "cp-9"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開，新協定（@modelcontextprotocol/server 2.x）：工具呼叫經組合行程由宿主代發，宿主照 servers 表連、從受管憑證檔代入憑證（#2699）"
+origin = "harness/native/sandbox-spawner/host/src/mcp/connection.rs:8"
+behavior = "宿主先試新協定，新協定的 server 就用新版呼叫"
+feature = "新協定"
+mutation = "cp-lifecycle-prefers-old"
+why = "呼叫用舊版協定版本，protocolVersion 不是 2026-07-28；舊協定那一案本來就是舊版，不比版本"
+asserts = 7
+proved = "協定版本那一個"
+at = "src/per-thread.integration.composition.test.ts:442"
+
+[[proof]]
+id = "cp-10"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開，舊協定：工具呼叫經組合行程由宿主代發，宿主照 servers 表連、從受管憑證檔代入憑證（#2699）"
+origin = "harness/native/sandbox-spawner/host/src/mcp/connection.rs:8"
+behavior = "對方是舊協定時宿主退回 initialize，工具照樣代發得到"
+feature = "舊協定"
+mutation = "cp-lifecycle-no-legacy"
+why = "舊 server 連不上，工具呼叫的那一格沒有「橋｜」；新協定那一案不需要退回"
+asserts = 7
+proved = "第一個斷言（工具結果）"
+at = "src/per-thread.integration.composition.test.ts:431"
+
+[[proof]]
+id = "cp-11"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開，清單掛兩台 MCP server：兩列都起，兩台的工具都經宿主呼叫得到（#3891）"
+origin = "harness/apps/harness/src/host-mcp-servers.ts:70"
+behavior = "清單上每一台都進宿主的名字表，兩台的工具都叫得到"
+mutation = "cp-servers-first-only"
+why = "第二台不在名字表裡，crm 的呼叫不是 done"
+asserts = 4
+proved = "兩次呼叫的名字與狀態"
+at = "src/per-thread.integration.composition.test.ts:493"
+
+[[proof]]
+id = "cp-12"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開，清單掛兩台連不上的 MCP server：起動時兩列經宿主試連，各報一次（#3891）"
+origin = "docs/internals/mcp-host.md:13"
+behavior = "起動時每一列試連一次，連不上的各報一次"
+mutation = "cp-report-first-warning-only"
+why = "只列第一則，兩台加起來只有 1 行"
+asserts = 4
+proved = "兩列共 2 行"
+at = "src/per-thread.integration.composition.test.ts:529"
+
+[[proof]]
+id = "cp-13"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開，新協定：取消一次工具呼叫，server 那一側的那則請求被中止（#2570、#2699）"
+origin = "docs/internals/mcp-host.md:795"
+behavior = "新協定的 HTTP：取消後那則 POST 被中止"
+feature = "新協定"
+mutation = "cp-cancel-notice-legacy-only"
+why = "新協定什麼都不送，那則請求沒被中止，等到期限仍是 false；舊協定照送"
+asserts = 3
+proved = "第二個斷言（被中止）"
+at = "src/per-thread.integration.composition.test.ts:584"
+
+[[proof]]
+id = "cp-14"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開，舊協定：取消一次工具呼叫，server 那一側的那則請求被中止（#2570、#2699）"
+origin = "docs/internals/mcp-host.md:795"
+behavior = "舊協定的 HTTP：取消後 server 收到通知、POST 被中止"
+feature = "舊協定"
+mutation = "cp-cancel-notice-modern-only"
+why = "舊協定漏送通知，server 沒收到 notifications/cancelled；新協定照送"
+asserts = 3
+proved = "第三個斷言（收到取消通知）"
+at = "src/per-thread.integration.composition.test.ts:589"
+
+[[proof]]
+id = "cp-15"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 量測：同一個 MCP 工具呼叫開關關與開的耗時，1 KiB／1 MiB／16 MiB 的端到端時間與記憶體高水位，超過 16 MiB 照舊拒（#2699）"
+origin = "docs/internals/mcp-host.md:184"
+behavior = "超過 16 MiB 的呼叫，開關開拿到的錯跟開關關一樣"
+mutation = "cp-call-error-rewrapped"
+why = "開關開的錯多了「組合行程：」前綴，跟開關關的不同"
+asserts = 4
+rows = 2
+proved = "兩邊錯誤訊息相同那一個"
+at = "src/per-thread.integration.composition.test.ts:708"
+
+[[proof]]
+id = "cp-16"
+test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常"
+origin = "harness/apps/harness/src/settings/process-model.ts:12"
+behavior = "composition 預設關：不起組合行程"
+mutation = "cp-default-composition-on"
+why = "沒寫設定卻起了組合行程，監督行程底下不是空的"
+asserts = 5
+rows = 1
+proved = "第二個斷言（沒有組合行程）"
+at = "src/per-thread.integration.composition.test.ts:720"
