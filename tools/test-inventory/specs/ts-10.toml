@@ -1650,3 +1650,300 @@ why = "同 ts-10-0095"
 [[note]]
 run = "ts-10-0101"
 why = "預期寫成呼叫 until 的那一行，實際紅在 until 裡 270 行的 throw：它在這條測試自己的範圍內，就是「15 秒內沒搜到」那個判斷。改 at 重跑"
+
+# ── per-thread.integration.startup-warning.test.ts（15 條）──
+
+[[mutation]]
+id = "apply-drops-not-may-close"
+how = "在 apply 掉的列不算可能擋對話"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "const mayClose = new Set(sent.map(({ row }) => row.id).filter((id) => !lacking.has(id)));"
+new = "const mayClose = new Set(\n    sent\n      .map(({ row }) => row.id)\n      .filter((id) => {\n        const verdict = snapshot?.verdict(id);\n        return !lacking.has(id) && !(verdict?.kind === 'dropped' && verdict.stage === 'apply');\n      }),\n  );"
+
+[[mutation]]
+id = "requires-drops-not-may-close"
+how = "掉在 requires 的列一律不算可能擋對話"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "const mayClose = new Set(sent.map(({ row }) => row.id).filter((id) => !lacking.has(id)));"
+new = "const mayClose = new Set(\n    sent\n      .map(({ row }) => row.id)\n      .filter((id) => {\n        const verdict = snapshot?.verdict(id);\n        return !lacking.has(id) && !(verdict?.kind === 'dropped' && verdict.stage === 'requires');\n      }),\n  );"
+
+[[mutation]]
+id = "host-services-count-as-lacking"
+how = "判只是缺服務時沒扣掉只有對話行程才有的宿主服務"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "          !host.has(service) &&\n"
+new = ""
+
+[[mutation]]
+id = "lacking-needs-a-declared-provider"
+how = "只有清單上有列宣告提供那個服務，才算只是缺服務"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "      const unserved = missing.every(\n        (service) =>\n          !host.has(service) &&\n"
+new = "      const unserved = missing.every(\n        (service) =>\n          !host.has(service) &&\n          sent.some(({ manifest }) => manifest.provides.some(({ token }) => token === service)) &&\n"
+
+[[mutation]]
+id = "durable-service-counts-as-host"
+how = "把落盤的宿主服務也算成對話行程一定有的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "const host = new Set(KERNEL_HOST_SERVICES.map(({ name }) => name));"
+new = "const host = new Set(\n    [...KERNEL_HOST_SERVICES, ...KERNEL_DURABLE_HOST_SERVICES].map(({ name }) => name),\n  );"
+
+[[mutation]]
+id = "config-drops-marked-may-close"
+how = "設定驗不過的列也標成可能擋對話"
+[[mutation.edits]]
+path = "harness/apps/harness/src/startup-audit.ts"
+old = "return composition && drop.mayCloseThreads === true ? MAY_CLOSE : '';"
+new = "return composition && (drop.mayCloseThreads === true || drop.stage === 'config') ? MAY_CLOSE : '';"
+
+[[mutation]]
+id = "rejected-rows-may-close"
+how = "送進內核之前就被拒收的列也算可能擋對話"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "  const { sent } = kernelRowsToSend(bridged, durable);"
+new = "  const { sent, rejected } = kernelRowsToSend(bridged, durable);"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "const mayClose = new Set(sent.map(({ row }) => row.id).filter((id) => !lacking.has(id)));"
+new = "const mayClose = new Set([\n    ...sent.map(({ row }) => row.id).filter((id) => !lacking.has(id)),\n    ...rejected.keys(),\n  ]);"
+
+[[mutation]]
+id = "assembly-drops-may-close"
+how = "組裝時才掉的列也標成可能擋對話"
+[[mutation.edits]]
+path = "harness/apps/harness/src/startup-audit.ts"
+old = "      !dropsWithoutClosing(entry, drop.cause) && { fatal: true as const }),\n    entry,"
+new = "      !dropsWithoutClosing(entry, drop.cause) && { fatal: true as const }),\n    mayCloseThreads: true as const,\n    entry,"
+
+[[mutation]]
+id = "optional-consumes-injected"
+how = "選配依賴也放進 inject，版本不合就整列掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/v2-adapter.ts"
+old = "if (consume.optional !== true) inject[consume.token]"
+new = "if (consume.optional !== false) inject[consume.token]"
+
+[[mutation]]
+id = "closing-marks-not-counted"
+how = "組合模式下只有可能擋對話的標記才算數，確定擋對話的被當成沒事"
+[[mutation.edits]]
+path = "harness/apps/harness/src/startup-audit.ts"
+old = "if (!closes && !marks.includes(MAY_CLOSE)) return '';"
+new = "if (!marks.includes(MAY_CLOSE)) return '';"
+
+[[mutation]]
+id = "front-per-thread-warns-as-composition"
+how = "per-thread 的前台一律照組合模式講啟動警告"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "    compositionMode || options.conversation?.kernel === true,\n  )) {"
+new = "    compositionMode || options.conversation?.kernel === true || options.front !== undefined,\n  )) {"
+
+[[mutation]]
+id = "single-warns-as-composition"
+how = "行程內單一 server 照組合模式講啟動警告"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "    compositionMode || options.conversation?.kernel === true,\n  )) {"
+new = "    compositionMode ||\n      options.conversation?.kernel === true ||\n      (options.front === undefined && options.conversation === undefined),\n  )) {"
+
+[[mutation]]
+id = "leaf-prints-no-startup-warning"
+how = "對話行程不印啟動警告"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "    trial.warnings,\n    compositionMode || options.conversation?.kernel === true,\n  )) {\n    warn(line);"
+new = "    trial.warnings,\n    compositionMode || options.conversation?.kernel === true,\n  )) {\n    if (options.conversation === undefined) warn(line);"
+
+[[proof]]
+id = "sw-a1"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > apply 拋錯：說所有對話可能打不開、指名列與原因；重啟前開過的與新的對話都開不起來，日誌指名那一列"
+origin = "docs/reference/plugin-files.md:139"
+feature = "apply 拋錯"
+behavior = "組合模式下 apply 出錯的列，啟動警告說所有對話可能打不開"
+mutation = "apply-drops-not-may-close"
+why = "apply 掉的列不再標可能擋對話，警告沒有那一句"
+at = "src/per-thread.integration.startup-warning.test.ts:124"
+asserts = 7
+proved = "啟動警告有「所有對話可能打不開」"
+rows = 2
+
+[[proof]]
+id = "sw-a2"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 要的服務版本不合：說所有對話可能打不開、指名列與原因；重啟前開過的與新的對話都開不起來，日誌指名那一列"
+origin = "docs/reference/plugin-files.md:139"
+feature = "要的服務版本不合"
+behavior = "組合模式下必要服務版本不合的列，啟動警告說所有對話可能打不開"
+mutation = "requires-drops-not-may-close"
+why = "版本不合掉在 requires，不再標可能擋對話"
+at = "src/per-thread.integration.startup-warning.test.ts:124"
+asserts = 7
+proved = "啟動警告有「所有對話可能打不開」"
+rows = 2
+
+[[proof]]
+id = "sw-c"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 缺的服務只有對話行程才有：說可能，對話照開"
+origin = "harness/apps/harness/src/plugin-config.ts:1813"
+origin_note = "文件沒寫，出處是程式的註解"
+behavior = "缺的是只有對話行程才有的宿主服務時不算只是缺服務"
+mutation = "host-services-count-as-lacking"
+why = "memory 被當成沒有人提供，警告不說可能打不開"
+at = "src/per-thread.integration.startup-warning.test.ts:143"
+asserts = 3
+proved = "第 1 個：說可能"
+
+[[proof]]
+id = "sw-d"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 缺的服務沒有人提供：不說可能打不開，對話照開"
+origin = "harness/apps/harness/src/plugin-config.ts:1813"
+feature = "缺的服務沒有人提供"
+origin_note = "文件沒寫這一種，出處是程式的註解"
+also_red = ["ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 清單沒掛落盤而要 sessionDurability：不說可能打不開，對話照開"]
+also_red_why = "清單沒掛落盤時 sessionDurability 也是沒有人提供，走同一個判斷；這一條自己的特徵就是沒有人提供"
+behavior = "不擋對話的掉列不說可能打不開"
+mutation = "lacking-needs-a-declared-provider"
+why = "x 沒有列宣告提供，不再算只是缺服務，警告多了可能打不開"
+at = "src/per-thread.integration.startup-warning.test.ts:170"
+asserts = 4
+proved = "啟動警告那一行照舊"
+
+[[proof]]
+id = "sw-e"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 設定寫錯：不說可能打不開，對話照開"
+origin = "docs/reference/plugin-files.md:137"
+feature = "設定寫錯"
+literal_note = "config 是掉列階段的固定名稱，改壞對所有設定驗不過的列一樣"
+behavior = "不擋對話的掉列不說可能打不開"
+mutation = "config-drops-marked-may-close"
+why = "設定驗不過的列被標成可能擋對話"
+at = "src/per-thread.integration.startup-warning.test.ts:170"
+asserts = 4
+proved = "啟動警告那一行照舊"
+
+[[proof]]
+id = "sw-f"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 送進內核之前就被拒收：不說可能打不開，對話照開"
+origin = "harness/apps/harness/src/plugin-config.ts:1670"
+feature = "送進內核之前就被拒收"
+origin_note = "文件沒寫這一種，出處是程式的註解"
+behavior = "不擋對話的掉列不說可能打不開"
+mutation = "rejected-rows-may-close"
+why = "被拒收的列也算進可能擋對話"
+at = "src/per-thread.integration.startup-warning.test.ts:170"
+asserts = 4
+proved = "啟動警告那一行照舊"
+
+[[proof]]
+id = "sw-g"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 清單沒掛落盤而要 sessionDurability：不說可能打不開，對話照開"
+origin = "harness/apps/harness/src/plugin-config.ts:1819"
+feature = "清單沒掛落盤而要 sessionDurability"
+origin_note = "文件沒寫這一種，出處是程式的註解"
+behavior = "不擋對話的掉列不說可能打不開"
+mutation = "durable-service-counts-as-host"
+why = "沒掛落盤時 sessionDurability 被當成有人提供，不算只是缺服務"
+at = "src/per-thread.integration.startup-warning.test.ts:170"
+asserts = 4
+proved = "啟動警告那一行照舊"
+
+[[proof]]
+id = "sw-h"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 組 thread 時才撞名：不說可能打不開，對話照開"
+origin = "docs/reference/plugin-files.md:137"
+feature = "組 thread 時才撞名"
+behavior = "不擋對話的掉列不說可能打不開"
+mutation = "assembly-drops-may-close"
+why = "組裝時掉的列被標成可能擋對話"
+at = "src/per-thread.integration.startup-warning.test.ts:170"
+asserts = 4
+proved = "啟動警告那一行照舊"
+
+[[proof]]
+id = "sw-i"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 選配依賴版本不合：沒有警告，對話照開"
+origin = "harness/apps/harness/src/v2-adapter.ts:58"
+origin_note = "文件沒寫，出處是程式本身"
+behavior = "選配依賴版本不合不讓那一列掉"
+mutation = "optional-consumes-injected"
+why = "選配的 fs 版本不合也擋住整列，警告出現「列沒有掛上」"
+at = "src/per-thread.integration.startup-warning.test.ts:183"
+asserts = 2
+proved = "第 1 個：沒有警告"
+
+[[proof]]
+id = "sw-j1"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 會攔工具的列掛不上（composition）：說會擋對話，也真的擋"
+origin = "docs/reference/plugin-files.md:139"
+feature = "composition"
+behavior = "會攔工具的列掛不上時，警告說所有對話可能打不開並標擋對話"
+mutation = "closing-marks-not-counted"
+why = "只有確定擋對話的標記時整句被省掉，標題少了可能打不開那一句"
+at = "src/per-thread.integration.startup-warning.test.ts:195"
+asserts = 4
+proved = "第 1 個：標題"
+
+[[proof]]
+id = "sw-j2"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 會攔工具的列掛不上（no-composition）：說會擋對話，也真的擋"
+origin = "docs/reference/plugin-files.md:138"
+feature = "no-composition"
+behavior = "非組合模式下警告說修好之前所有對話都打不開"
+mutation = "front-per-thread-warns-as-composition"
+why = "前台照組合模式講，標題變成可能打不開"
+at = "src/per-thread.integration.startup-warning.test.ts:195"
+asserts = 4
+proved = "第 1 個：標題"
+
+[[proof]]
+id = "sw-j3"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 會攔工具的列掛不上（single）：說會擋對話，也真的擋"
+origin = "docs/reference/plugin-files.md:138"
+feature = "single"
+behavior = "single 下警告說修好之前所有對話都打不開"
+mutation = "single-warns-as-composition"
+why = "single 照組合模式講，標題變成可能打不開"
+at = "src/per-thread.integration.startup-warning.test.ts:195"
+asserts = 4
+proved = "第 1 個：標題"
+
+[[proof]]
+id = "sw-k"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 會攔工具的列送進內核之前就被拒收（組合模式）：對話行程印的那一段也說會擋"
+origin = "docs/reference/plugin-files.md:141"
+behavior = "只在對話行程裡掛不上的列，原因在對話行程的日誌"
+mutation = "leaf-prints-no-startup-warning"
+why = "對話行程那一段不印，日誌裡沒有標擋對話的 acme-gate"
+at = "src/per-thread.integration.startup-warning.test.ts:213"
+asserts = 3
+proved = "第 2 個：有那一行"
+
+[[proof]]
+id = "sw-l1"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 一般的列掛不上（no-composition）：整段訊息照舊，對話照開"
+origin = "docs/reference/plugin-files.md:137"
+feature = "no-composition"
+behavior = "非組合模式下一般的列掛不上，照舊說其餘照樣起來"
+mutation = "front-per-thread-warns-as-composition"
+why = "前台照組合模式講，標題少了「其餘照樣起來」"
+at = "src/per-thread.integration.startup-warning.test.ts:221"
+asserts = 3
+proved = "第 1 個：標題"
+
+[[proof]]
+id = "sw-l2"
+test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 一般的列掛不上（single）：整段訊息照舊，對話照開"
+origin = "docs/reference/plugin-files.md:137"
+feature = "single"
+behavior = "single 下一般的列掛不上，照舊說其餘照樣起來"
+mutation = "single-warns-as-composition"
+why = "single 照組合模式講，標題少了「其餘照樣起來」"
+at = "src/per-thread.integration.startup-warning.test.ts:221"
+asserts = 3
+proved = "第 1 個：標題"
