@@ -1702,6 +1702,7 @@ why = "根內寫入被擋，結果帶 [containment]"
 at = "src/sandbox-escalation.test.ts:294"
 asserts = 2
 proved = "第 1 個：沒被擋"
+literal_note = "workspace-write 是產品的模式名，改的是那一格模式的判斷"
 
 [[proof]]
 id = "se-4"
@@ -1725,6 +1726,7 @@ at = "src/sandbox-escalation.test.ts:330"
 asserts = 3
 proved = "第 1 個：沒有核准卡"
 feature = "目前是 danger-full-access"
+literal_note = "workspace-write 是產品的模式名，改的是可達表"
 
 [[proof]]
 id = "se-nw-workspace-write"
@@ -1992,6 +1994,7 @@ why = "沒提供管道與沒有 checkpointer 回同一句，五句只剩四種"
 at = "src/sandbox-escalation.test.ts:915"
 asserts = 15
 proved = "第 15 個：五句兩兩不同"
+literal_note = "no-service 是產品的出口名，多加一個 case 標籤讓它掉進另一條，不看測試輸入"
 
 [[proof]]
 id = "se-prod"
@@ -2003,3 +2006,15 @@ why = "沒圍堵的組裝工具清單有升級工具"
 at = "src/sandbox-escalation.test.ts:935"
 asserts = 3
 proved = "第 2 個：清單不含升級工具"
+
+[[note]]
+run = "ts-12-0092"
+why = "紅在預期行；補 literal_note 後重跑"
+
+[[note]]
+run = "ts-12-0105"
+why = "紅在預期行；補 literal_note 後重跑"
+
+[[note]]
+run = "ts-12-0117"
+why = "紅在預期行；補 literal_note 後重跑"
