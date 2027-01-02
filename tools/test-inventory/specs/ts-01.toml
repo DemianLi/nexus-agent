@@ -891,3 +891,217 @@ why = "原改壞只交 decisions 陣列、不交外層物件，測試仍綠：�
 [[note]]
 run = "ts-01-0048"
 why = "第二次改成決定清單漏掉第一筆，仍綠：沒有決定時這一輪照樣走完、模型照樣回第二段，這條分不出核准與回絕。改成續接時不帶回答"
+
+# ── cli-composition.test.ts ──
+
+[[mutation]]
+id = "cu1"
+how = "旗標有預設值 false，沒給也把這一格帶出去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli.ts"
+old = "...(values.composition === true && { composition: true as const }),"
+new = "...(values.composition !== undefined && { composition: values.composition as true }),"
+
+[[proof]]
+id = "cu-1"
+test = "ts:src/cli-composition.test.ts > CLI 的 --composition 旗標 > 給了就是組合模式，沒給就沒有這一格（預設路徑不變）"
+origin = "harness/apps/harness/src/cli.ts:170"
+behavior = "`--composition` 給了才是組合模式，沒給走預設路徑"
+mutation = "cu1"
+why = "沒給旗標也有 composition: false 這一格"
+at = "src/cli-composition.test.ts:18"
+asserts = 2
+proved = "第 2 個：沒給就沒有這一格"
+
+[[mutation]]
+id = "cu2"
+how = "環境變數指的檔不存在就悄悄改找監督行程旁邊"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "if (fromEnv !== undefined && fromEnv !== '') return fromEnv;\n  const supervisor"
+new = "if (fromEnv !== undefined && fromEnv !== '' && existsSync(fromEnv)) return fromEnv;\n  const supervisor"
+
+[[proof]]
+id = "cu-2"
+test = "ts:src/cli-composition.test.ts > 找組合行程的執行檔 > 環境變數有給就用它"
+origin = "harness/apps/harness/src/cli-composition.ts:38"
+behavior = "組合行程的環境變數有給就指到它"
+mutation = "cu2"
+why = "給的路徑不存在於這台機器，被丟掉、改走另一條路"
+at = "src/cli-composition.test.ts:24"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cu3"
+how = "空字串沒有當成沒給"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "if (fromEnv !== undefined && fromEnv !== '') return fromEnv;\n  const supervisor"
+new = "if (fromEnv !== undefined) return fromEnv;\n  const supervisor"
+
+[[proof]]
+id = "cu-3"
+test = "ts:src/cli-composition.test.ts > 找組合行程的執行檔 > 環境變數是空字串當沒給：往監督行程旁邊找，找不到就指名兩條路"
+origin = "harness/apps/harness/src/cli-composition.ts:134"
+behavior = "環境變數沒有可用的值時找監督行程旁邊，兩條路都找不到就拋"
+mutation = "cu3"
+why = "直接回空字串，不拋"
+at = "src/cli-composition.test.ts:30"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cu4"
+how = "先建了暫存目錄才找執行檔，找不到時拋在清理範圍外"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "  const compositionBinary = options.binary ?? resolveCompositionBinary(env);\n  const hostBinary = options.hostBinary ?? resolveHostBinary(env, compositionBinary);\n  if (!existsSync(hostBinary)) {\n    throw new Error(\n      `找不到宿主：${HOST_BIN_ENV} 沒設，也找不到組合行程旁邊的 ${HOST_BINARY_NAME}（${hostBinary}）`,\n    );\n  }\n  const dir = mkdtempSync(join(tmpdir(), 'nxc-'));\n"
+new = "  const dir = mkdtempSync(join(tmpdir(), 'nxc-'));\n  const compositionBinary = options.binary ?? resolveCompositionBinary(env);\n  const hostBinary = options.hostBinary ?? resolveHostBinary(env, compositionBinary);\n  if (!existsSync(hostBinary)) {\n    throw new Error(\n      `找不到宿主：${HOST_BIN_ENV} 沒設，也找不到組合行程旁邊的 ${HOST_BINARY_NAME}（${hostBinary}）`,\n    );\n  }\n"
+
+[[proof]]
+id = "cu-4"
+test = "ts:src/cli-composition.test.ts > 起不來的一對 > 找不到組合執行檔：先拋，不建暫存目錄"
+origin = "none"
+behavior = "找不到組合執行檔時在建暫存目錄之前就拋"
+origin_note = "startCliPair 的說明只寫起不來會拋與訊息內容，沒寫暫存目錄；docs 與 README 也沒寫"
+mutation = "cu4"
+why = "拋了，但暫存根底下留著一個 nxc- 目錄"
+at = "src/cli-composition.test.ts:76"
+asserts = 2
+proved = "第 2 個：沒有暫存目錄"
+
+[[mutation]]
+id = "cu5"
+how = "宿主執行檔的檢查排到建暫存目錄之後，拋出時沒清"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "  if (!existsSync(hostBinary)) {\n    throw new Error(\n      `找不到宿主：${HOST_BIN_ENV} 沒設，也找不到組合行程旁邊的 ${HOST_BINARY_NAME}（${hostBinary}）`,\n    );\n  }\n  const dir = mkdtempSync(join(tmpdir(), 'nxc-'));\n"
+new = "  const dir = mkdtempSync(join(tmpdir(), 'nxc-'));\n  if (!existsSync(hostBinary)) {\n    throw new Error(\n      `找不到宿主：${HOST_BIN_ENV} 沒設，也找不到組合行程旁邊的 ${HOST_BINARY_NAME}（${hostBinary}）`,\n    );\n  }\n"
+
+[[proof]]
+id = "cu-5"
+test = "ts:src/cli-composition.test.ts > 起不來的一對 > 執行檔不存在：拋出原因，不留暫存目錄、不留行程"
+origin = "none"
+behavior = "執行檔不存在時拋出原因、不留暫存目錄"
+origin_note = "startCliPair 的說明沒寫起不來時要清暫存目錄；docs 與 README 也沒寫"
+mutation = "cu5"
+why = "原因照拋，但暫存根底下留著一個 nxc- 目錄"
+at = "src/cli-composition.test.ts:94"
+asserts = 2
+proved = "第 2 個：沒有暫存目錄"
+
+[[mutation]]
+id = "cu6"
+how = "拋出的訊息只附組合行程的 stderr，漏了宿主的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "return `${stderr.join('').trim()}${hostText === '' ? '' : `\\n宿主：${hostText}`}`;"
+new = "return stderr.join('').trim();"
+
+[[proof]]
+id = "cu-6"
+test = "ts:src/cli-composition.test.ts > 起不來的一對 > 宿主在送 hello 之前就結束了：拋出原因，不留暫存目錄"
+origin = "harness/apps/harness/src/cli-composition.ts:283"
+behavior = "子行程在綁好之前結束時，訊息附該行程的 stderr"
+mutation = "cu6"
+why = "訊息沒有宿主印的那句「宿主起不來」"
+at = "src/cli-composition.test.ts:118"
+asserts = 2
+proved = "第 1 個：拋出的原因"
+
+[[mutation]]
+id = "cu7"
+how = "逾時訊息沒帶在等哪一步"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "throw new Error(`等不到${what}：${diagnose()}`);"
+new = "throw new Error(`組合模式起動逾時：${diagnose()}`);"
+
+[[proof]]
+id = "cu-7"
+test = "ts:src/cli-composition.test.ts > 起不來的一對 > 宿主起了卻不送 hello：超過等待上限就拋，指名等的是什麼，不留暫存目錄"
+origin = "harness/apps/harness/src/cli-composition.ts:283"
+behavior = "任一步在 `startupMs` 內等不到就拋，指名等的是哪一步"
+mutation = "cu7"
+why = "訊息只說逾時，沒說在等宿主的 hello"
+at = "src/cli-composition.test.ts:147"
+asserts = 2
+proved = "第 1 個：指名等的是什麼"
+
+[[mutation]]
+id = "cu8"
+how = "ps 的兩欄讀反，把父行程當鍵"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "if (pid !== undefined && ppid !== undefined) parents.set(pid, ppid);"
+new = "if (pid !== undefined && ppid !== undefined) parents.set(ppid, pid);"
+
+[[proof]]
+id = "cu-8"
+test = "ts:src/cli-composition.test.ts > 強制收宿主時收哪幾組 MCP server（mcpGroupsToKill） > 組長還在、父行程是宿主的組才收"
+origin = "harness/apps/harness/src/cli-composition.ts:182"
+behavior = "組長還在 `ps` 裡而且父行程是宿主的組才收"
+mutation = "cu8"
+why = "200 查到的不是它的父行程，沒收到"
+at = "src/cli-composition.test.ts:160"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cu9"
+how = "組長查不到時也當成該收（怕漏收）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "parents.get(pgid) === hostPid);"
+new = "(parents.get(pgid) === hostPid || !parents.has(pgid)));"
+
+[[proof]]
+id = "cu-9"
+test = "ts:src/cli-composition.test.ts > 強制收宿主時收哪幾組 MCP server（mcpGroupsToKill） > 組長已經不在（收過屍、號碼可能被重用）不收"
+origin = "harness/apps/harness/src/cli-composition.ts:182"
+behavior = "組長不在 `ps` 裡的組不收"
+mutation = "cu9"
+why = "250 不在行程表裡卻被列進去"
+at = "src/cli-composition.test.ts:164"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cu10"
+how = "只看組長還在不在，沒比父行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "parents.get(pgid) === hostPid);"
+new = "parents.has(pgid));"
+
+[[proof]]
+id = "cu-10"
+test = "ts:src/cli-composition.test.ts > 強制收宿主時收哪幾組 MCP server（mcpGroupsToKill） > 父行程不是宿主（號碼被別的行程拿去用）不收"
+origin = "harness/apps/harness/src/cli-composition.ts:183"
+behavior = "不是宿主子行程的組不收"
+mutation = "cu10"
+why = "300 與 201 活著但父行程不是宿主，卻被列進去"
+at = "src/cli-composition.test.ts:168"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cu11"
+how = "下限寫成大於 0，組號 1 放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "Number.isInteger(pgid) && pgid > 1 &&"
+new = "Number.isInteger(pgid) && pgid > 0 &&"
+
+[[proof]]
+id = "cu-11"
+test = "ts:src/cli-composition.test.ts > 強制收宿主時收哪幾組 MCP server（mcpGroupsToKill） > 0、1、空行與不是數字的行不收"
+origin = "none"
+behavior = "組號 0、1 與不是數字的行不收"
+origin_note = "mcpGroupsToKill 的說明只講組長與父行程兩個條件，沒寫 0、1 不收；docs 與 README 也沒寫"
+mutation = "cu11"
+why = "宿主 pid 給 0 時，父行程是 0 的 1 號被列進去"
+at = "src/cli-composition.test.ts:172"
+asserts = 2
+proved = "第 1 個：1 號不收"
