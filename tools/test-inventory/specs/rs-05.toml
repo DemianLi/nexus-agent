@@ -80,6 +80,7 @@ why = "缺項清單多了選配的 other"
 at = "host/tests/kernel_optional.rs:127"
 asserts = 2
 proved = "第 1 個：Waiting 只列 counter"
+origin_note = "第 45 行寫選配依賴綁不到不擋 apply；「回報的缺項清單不含選配」沒有逐字寫"
 
 [[mutation]]
 id = "published-names-not-notified"
@@ -578,6 +579,7 @@ why = "開關沒作用，一個種子都抓不到"
 at = "host/tests/kernel_permission_sim.rs:1197"
 asserts = 3
 proved = "第 1 個：超過一半的種子抓到"
+rows = 3
 
 [[mutation]]
 id = "delegation-ignores-service"
@@ -640,7 +642,7 @@ new = "            .filter(|_| false)\n"
 [[proof]]
 id = "cy-1"
 test = "rs:host/tests/kernel_cycles.rs > every_small_tree_settles_from_a_cold_start_whatever_finishes_first"
-origin = "docs/internals/kernel-semantics.md:107"
+origin = "docs/internals/kernel-semantics.md:47"
 behavior = "每一棵小樹冷啟動都收斂；只有必要依賴繞成一圈的整份退回"
 mutation = "waiting-candidates-all-healthy"
 why = "必要依賴繞成一圈的樹也切換成功，應該整份退回"
@@ -681,7 +683,7 @@ behavior = "任兩棵兩列樹互換，結果跟直接冷啟動後一棵一樣"
 mutation = "switch-keeps-old-cuts"
 why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
 at = "host/tests/kernel_cycles.rs:458"
-asserts = 3
+asserts = 2
 proved = "swap 裡的比對"
 top = "host/tests/kernel_cycles.rs:428"
 at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
@@ -695,7 +697,7 @@ behavior = "任兩棵兩列樹互換，結果跟直接冷啟動後一棵一樣"
 mutation = "bound-dependents-not-rebuilt"
 why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
 at = "host/tests/kernel_cycles.rs:458"
-asserts = 3
+asserts = 2
 proved = "swap 裡的比對"
 top = "host/tests/kernel_cycles.rs:428"
 at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
@@ -709,7 +711,7 @@ behavior = "任兩棵兩列樹互換，結果跟直接冷啟動後一棵一樣"
 mutation = "cut-change-not-rebuilt"
 why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
 at = "host/tests/kernel_cycles.rs:458"
-asserts = 3
+asserts = 2
 proved = "swap 裡的比對"
 top = "host/tests/kernel_cycles.rs:428"
 at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
@@ -723,7 +725,7 @@ behavior = "抽樣的三列樹互換，結果跟直接冷啟動後一棵一樣"
 mutation = "switch-keeps-old-cuts"
 why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
 at = "host/tests/kernel_cycles.rs:506"
-asserts = 2
+asserts = 1
 proved = "swap 裡的比對"
 top = "host/tests/kernel_cycles.rs:428"
 at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
@@ -737,7 +739,7 @@ behavior = "抽樣的三列樹互換，結果跟直接冷啟動後一棵一樣"
 mutation = "bound-dependents-not-rebuilt"
 why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
 at = "host/tests/kernel_cycles.rs:506"
-asserts = 2
+asserts = 1
 proved = "swap 裡的比對"
 top = "host/tests/kernel_cycles.rs:428"
 at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
@@ -751,7 +753,7 @@ behavior = "抽樣的三列樹互換，結果跟直接冷啟動後一棵一樣"
 mutation = "cut-change-not-rebuilt"
 why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
 at = "host/tests/kernel_cycles.rs:506"
-asserts = 2
+asserts = 1
 proved = "swap 裡的比對"
 top = "host/tests/kernel_cycles.rs:428"
 at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
@@ -847,7 +849,7 @@ test = "rs:host/tests/kernel_cycles.rs > a_cut_dependency_does_not_count_as_wait
 origin = "docs/internals/kernel-semantics.md:49"
 behavior = "切掉的依賴不算在等：不影響放行的順序"
 mutation = "cut-counts-as-awaited"
-why = "放行順序變了，n 先不帶 m 掛了一次或 m 看到的缺名不同"
+why = "切掉的依賴被算進在等，放行順序變了：n 先不帶 m 掛了一次，之後又重掛"
 at = "host/tests/kernel_cycles.rs:654"
 asserts = 3
 proved = "第 3 個：apply 的順序與各自缺名"
@@ -921,7 +923,7 @@ new = "        self.0.cuts = cuts;"
 [[proof]]
 id = "cy-12"
 test = "rs:host/tests/kernel_cycles.rs > each_load_adds_its_own_cuts_under_the_subject_it_is_loaded_into"
-origin = "docs/internals/kernel-semantics.md:48"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:737"
 behavior = "每批 load 用掛上去那一層的主體算邊，切掉的累加"
 mutation = "load-replaces-cut-list"
 why = "第二批的切邊蓋掉第一批的，清單裡沒有 d 那一條"
@@ -1254,6 +1256,7 @@ why = "空的重起把預算花光"
 at = "host/tests/kernel_retry.rs:436"
 asserts = 3
 proved = "第 3 個：之後還要得到"
+rows = 8
 
 [[mutation]]
 id = "set-budget-ignored"
@@ -2011,7 +2014,7 @@ test = "rs:host/tests/kernel_event.rs > a_commit_that_inserts_or_moves_rows_reor
 origin = "docs/internals/kernel-semantics.md:127"
 behavior = "提交插列或換順序，切換時套上新順序"
 mutation = "kept-rows-keep-old-place"
-why = "插進來的 c 跟舊位置的 a 撞號，仍排 a 前面不了"
+why = "留下的列還帶舊位置，插進來的 c 排到 a 後面"
 at = "host/tests/kernel_event.rs:448"
 asserts = 2
 proved = "第 1 個：插列後的順序"
@@ -2772,7 +2775,7 @@ new = ".filter(|m| down.contains_key(m) || self.is_sealed(**m))"
 [[proof]]
 id = "gr-28"
 test = "rs:host/tests/kernel_grant.rs > a_commit_still_switches_with_rows_under_a_sealed_prefix"
-origin = "docs/internals/kernel-semantics.md:107"
+origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:30"
 behavior = "封住的前綴底下的列不擋提交切換"
 mutation = "sealed-candidates-unhealthy"
 why = "整份提交失敗"
@@ -2841,3 +2844,27 @@ proved = "第 1 個：p 是 Sealed"
 [[note]]
 run = "rs-05-0136"
 why = "紅的就是預期那一個斷言（迴圈裡「路徑跳出去」那一筆），規格把行號寫成 519；assert_eq! 起頭是 518，README 規定 Rust 寫 assert 開頭那一行。改掉重跑"
+
+[[note]]
+run = "rs-05-0051"
+why = "紅在預期的行；之後出處改指到寫了「圈上全是必要依賴就整份退回」的那一行，規格變了所以重跑"
+
+[[note]]
+run = "rs-05-0050"
+why = "紅在預期的行；之後出處改指到寫了分批 load 各算各的那一行，規格變了所以重跑"
+
+[[note]]
+run = "rs-05-0122"
+why = "紅在預期的行；之後出處改指到寫了封住的候選不算健康與否的那一行，規格變了所以重跑"
+
+[[note]]
+run = "rs-05-0004"
+why = "紅在預期的行；之後補 origin_note，規格變了所以重跑"
+
+[[note]]
+run = "rs-05-0032"
+why = "紅在預期的行；之後why 寫得含糊，改成照實得值寫，規格變了所以重跑"
+
+[[note]]
+run = "rs-05-0101"
+why = "紅在預期的行；之後why 寫得不通，改成照實得值寫，規格變了所以重跑"
