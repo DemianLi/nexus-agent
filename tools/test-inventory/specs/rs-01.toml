@@ -1668,40 +1668,40 @@ proved = "迴圈第 1 筆：問候中暫停不影響讀端"
 rows = 2
 
 [[mutation]]
-id = "hl-12-m2"
-how = "被隔離時漏了交 `Down`"
+id = "hl-12-m3"
+how = "被隔離後 `deadline` 還要人醒來"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
-old = "                if self.is_up() {\n                    self.in_flight.clear();\n                    self.events.push(HostEvent::Down);\n                }\n                say!"
-new = "                if self.is_up() {\n                    self.in_flight.clear();\n                }\n                say!"
+old = "            State::Up { .. } | State::Quarantined => None,"
+new = "            State::Up { .. } => None,\n            State::Quarantined => Some(Instant::now()),"
 
 [[proof]]
 id = "hl-12"
 test = "rs:host/src/lib.rs > composition::host_link::tests::a_quarantine_before_or_after_the_hello_stops_the_link_for_good"
 origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:7"
-behavior = "連上之後被隔離要交一次 Down"
-mutation = "hl-12-m2"
-why = "連上之後收到 quarantined 沒有 Down"
+behavior = "隔離後沒有要醒來的時刻"
+mutation = "hl-12-m3"
+why = "隔離後 deadline 有值"
 at = "host/src/composition/host_link.rs:822"
 asserts = 0
 proved = "無：斷言全在 `quarantine_stops` 裡"
 at_note = "這條自己沒有斷言"
 
 [[mutation]]
-id = "hl-14-m2"
-how = "第一次被拒之後把 token 丟了，之後不再連"
+id = "hl-14-m3"
+how = "被 `retry_later` 拒絕後把下一次重連排到很久以後"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
 old = "RejectCode::RetryLater => self.drop_link(format!(\"宿主拒絕這條連線：{reason}\"), now),"
-new = "RejectCode::RetryLater => { self.drop_link(format!(\"宿主拒絕這條連線：{reason}\"), now); self.token = None; }"
+new = "RejectCode::RetryLater => { self.drop_link(format!(\"宿主拒絕這條連線：{reason}\"), now); self.state = State::Idle { at: now + HELLO_WAIT * 10 }; }"
 
 [[proof]]
 id = "hl-14"
 test = "rs:host/src/lib.rs > composition::host_link::tests::a_retry_later_keeps_reconnecting_until_the_identity_arrives"
 origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:5"
 behavior = "一般拒絕只退避重連"
-mutation = "hl-14-m2"
-why = "拒絕後沒有下一次連線"
+mutation = "hl-14-m3"
+why = "下一次問候等不到"
 at = "host/src/composition/host_link.rs:882"
 asserts = 1
 proved = "唯一的斷言"
@@ -1713,3 +1713,11 @@ why = "紅在輔助函式 `quarantine_stops`（:799）。這條自己的行只�
 [[note]]
 run = "rs-01-0083"
 why = "紅在輔助函式 `pump` 的 `assert!`（:434，「等不到」）。重連停了一定先卡在 `pump`；試第二種"
+
+[[note]]
+run = "rs-01-0093"
+why = "第二種改壞一樣紅在輔助函式裡，取不到測試自己的行；試第三種"
+
+[[note]]
+run = "rs-01-0094"
+why = "第二種改壞一樣紅在輔助函式裡，取不到測試自己的行；試第三種"
