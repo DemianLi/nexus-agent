@@ -1929,3 +1929,698 @@ why = "權限是預設的 0644"
 at = "src/kernel-tree.test.ts:142"
 asserts = 2
 proved = "第 2 個：權限 0600"
+
+# ── leaf-tree.test.ts ──
+
+[[mutation]]
+id = "lt-rel-tools"
+how = "工具的收回函式什麼都不做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return this.#provider.adopt(treeId(rowId), tool, options);"
+new = "this.#provider.adopt(treeId(rowId), tool, options);\n    return () => {};"
+
+[[proof]]
+id = "p-lt-tools"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > tools：收回之後那一列名下沒有登記"
+origin = "harness/apps/harness/src/leaf-tree.ts:194"
+feature = "tools 這一種登記的收回"
+behavior = "工具登記的收回函式真的撤掉"
+mutation = "lt-rel-tools"
+why = "收回之後還算得到 1 筆"
+at = "src/leaf-tree.test.ts:115"
+asserts = 2
+proved = "第 2 個：收回後是 0"
+
+[[mutation]]
+id = "lt-rel-prestep"
+how = "pre-step 的收回函式什麼都不做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return this.#preSteps.adopt(treeId(rowId), name, listener);"
+new = "this.#preSteps.adopt(treeId(rowId), name, listener);\n    return () => {};"
+
+[[proof]]
+id = "p-lt-prestep"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > agentLoop：收回之後那一列名下沒有登記"
+origin = "harness/apps/harness/src/leaf-tree.ts:404"
+feature = "agentLoop 這一種登記的收回"
+behavior = "pre-step 登記的收回函式真的撤掉"
+mutation = "lt-rel-prestep"
+why = "收回之後還算得到 1 筆"
+at = "src/leaf-tree.test.ts:115"
+asserts = 2
+proved = "第 2 個：收回後是 0"
+
+[[mutation]]
+id = "lt-rel-commands"
+how = "命令的收回函式什麼都不做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return this.#commands.adopt(treeId(rowId), definition);"
+new = "this.#commands.adopt(treeId(rowId), definition);\n    return () => {};"
+
+[[proof]]
+id = "p-lt-commands"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > commands：收回之後那一列名下沒有登記"
+origin = "harness/apps/harness/src/leaf-tree.ts:365"
+feature = "commands 這一種登記的收回"
+behavior = "命令登記的收回函式真的撤掉"
+mutation = "lt-rel-commands"
+why = "收回之後還算得到 1 筆"
+at = "src/leaf-tree.test.ts:115"
+asserts = 2
+proved = "第 2 個：收回後是 0"
+
+[[mutation]]
+id = "lt-rel-proj"
+how = "投影的收回函式什麼都不做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return this.#projections.adopt(treeId(rowId), unit);"
+new = "this.#projections.adopt(treeId(rowId), unit);\n    return () => {};"
+
+[[proof]]
+id = "p-lt-proj"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > projections：收回之後那一列名下沒有登記"
+origin = "harness/apps/harness/src/leaf-tree.ts:329"
+feature = "projections 這一種登記的收回"
+behavior = "投影登記的收回函式真的撤掉"
+mutation = "lt-rel-proj"
+why = "收回之後還算得到 1 筆"
+at = "src/leaf-tree.test.ts:115"
+asserts = 2
+proved = "第 2 個：收回後是 0"
+
+[[mutation]]
+id = "lt-rel-skill"
+how = "技能來源的收回函式什麼都不做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return this.#skillSources.adopt(treeId(rowId), path);"
+new = "this.#skillSources.adopt(treeId(rowId), path);\n    return () => {};"
+
+[[proof]]
+id = "p-lt-skill"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > skillSources：收回之後那一列名下沒有登記"
+origin = "harness/apps/harness/src/leaf-tree.ts:337"
+feature = "skillSources 這一種登記的收回"
+behavior = "技能來源登記的收回函式真的撤掉"
+mutation = "lt-rel-skill"
+why = "收回之後還算得到 1 筆"
+at = "src/leaf-tree.test.ts:115"
+asserts = 2
+proved = "第 2 個：收回後是 0"
+
+[[mutation]]
+id = "lt-rel-memory"
+how = "memory 來源收回時沒從清單拿掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "if (index >= 0) this.#kernelMemorySources.splice(index, 1);"
+new = "if (index < 0) this.#kernelMemorySources.splice(index, 1);"
+
+[[proof]]
+id = "p-lt-memory"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > memory：收回之後那一列名下沒有登記"
+origin = "harness/apps/harness/src/leaf-tree.ts:342"
+feature = "memory 這一種登記的收回"
+behavior = "memory 來源登記的收回函式真的撤掉"
+mutation = "lt-rel-memory"
+why = "收回之後還算得到 1 筆"
+at = "src/leaf-tree.test.ts:115"
+asserts = 2
+proved = "第 2 個：收回後是 0"
+
+[[mutation]]
+id = "lt-rel-gate"
+how = "閘門的收回函式什麼都不做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return this.#provider.adoptGate(treeId(rowId), gate);"
+new = "this.#provider.adoptGate(treeId(rowId), gate);\n    return () => {};"
+
+[[proof]]
+id = "p-lt-gate"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > tools.gate：收回之後那一列名下沒有登記"
+origin = "none"
+origin_note = "adoptKernelGate 沒有註解，docs/ 也沒寫它收回後撤掉"
+feature = "tools.gate 這一種登記的收回"
+behavior = "工具閘門登記的收回函式真的撤掉"
+mutation = "lt-rel-gate"
+why = "收回之後還算得到 1 筆"
+at = "src/leaf-tree.test.ts:115"
+asserts = 2
+proved = "第 2 個：收回後是 0"
+
+[[mutation]]
+id = "lt-rel-result"
+how = "觀察者的收回函式什麼都不做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return this.#provider.adoptResult(treeId(rowId), listener);"
+new = "this.#provider.adoptResult(treeId(rowId), listener);\n    return () => {};"
+
+[[proof]]
+id = "p-lt-result"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > tools.onResult：收回之後那一列名下沒有登記"
+origin = "harness/apps/harness/src/leaf-tree.ts:282"
+feature = "tools.onResult 這一種登記的收回"
+behavior = "tools/result 觀察者的收回函式真的撤掉"
+mutation = "lt-rel-result"
+why = "收回之後還算得到 1 筆"
+at = "src/leaf-tree.test.ts:115"
+asserts = 2
+proved = "第 2 個：收回後是 0"
+
+[[mutation]]
+id = "lt-rel-source"
+how = "來源的收回函式什麼都不做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return this.#provider.adoptThreadSource("
+new = "this.#provider.adoptThreadSource("
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "      options,\n    );\n  }\n"
+new = "      options,\n    );\n    return () => {};\n  }\n"
+
+[[proof]]
+id = "p-lt-source"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > tools.threadSource：收回之後那一列名下沒有登記"
+origin = "harness/apps/harness/src/leaf-tree.ts:208"
+feature = "tools.threadSource 這一種登記的收回"
+behavior = "逐條 thread 工具來源的收回函式真的撤掉"
+mutation = "lt-rel-source"
+why = "收回之後還算得到 1 筆"
+at = "src/leaf-tree.test.ts:115"
+asserts = 2
+proved = "第 2 個：收回後是 0"
+
+[[mutation]]
+id = "lt-rel-service"
+how = "服務收回時沒從清單拿掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "if (index >= 0) this.#kernelServices.splice(index, 1);"
+new = "if (index < 0) this.#kernelServices.splice(index, 1);"
+
+[[proof]]
+id = "p-lt-service"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > 提供的服務：收回之後那一列名下沒有登記"
+origin = "harness/apps/harness/src/leaf-tree.ts:261"
+feature = "提供的服務 這一種登記的收回"
+behavior = "列交出的服務收回時拿掉"
+mutation = "lt-rel-service"
+why = "收回之後還算得到 1 筆"
+at = "src/leaf-tree.test.ts:115"
+asserts = 2
+proved = "第 2 個：收回後是 0"
+
+[[mutation]]
+id = "lt-rel-sub"
+how = "訂閱的收回函式什麼都不做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return this.#subscriptions.add(treeId(rowId), name, listener as Events[EventName], expiry);"
+new = "this.#subscriptions.add(treeId(rowId), name, listener as Events[EventName], expiry);\n    return () => {};"
+
+[[proof]]
+id = "p-lt-sub"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > 事件訂閱：收回之後那一列名下沒有登記"
+origin = "harness/apps/harness/src/leaf-tree.ts:309"
+feature = "事件訂閱 這一種登記的收回"
+behavior = "事件訂閱的收回函式真的撤掉"
+mutation = "lt-rel-sub"
+why = "收回之後還算得到 1 筆"
+at = "src/leaf-tree.test.ts:115"
+asserts = 2
+proved = "第 2 個：收回後是 0"
+
+[[mutation]]
+id = "lt-rules-data-raw"
+how = "資料形式的規則沒經過授權改寫"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "typeof rules === 'function' ? () => authorized(rules()) : authorized(rules),"
+new = "typeof rules === 'function' ? () => authorized(rules()) : rules,"
+
+[[proof]]
+id = "p-lt-rules-data"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > thread.gateRules 給資料的：登記時查授權，讀出來的都改成只能更嚴"
+origin = "harness/apps/harness/src/leaf-tree.ts:206"
+feature = "給資料的規則"
+behavior = "資料形式的 gateRules 讀出來改成只能更嚴"
+mutation = "lt-rules-data-raw"
+why = "讀出來的 tightenOnly 還是 false"
+at = "src/leaf-tree.test.ts:140"
+rows = 2
+asserts = 2
+proved = "第 2 個（迴圈 2 圈，granted=true 那圈）"
+
+[[mutation]]
+id = "lt-rules-fn-raw"
+how = "函式形式的規則沒經過授權改寫"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "() => authorized(rules()) :"
+new = "() => rules() :"
+
+[[proof]]
+id = "p-lt-rules-fn"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > thread.gateRules 給函式的：登記時查授權，讀出來的都改成只能更嚴"
+origin = "harness/apps/harness/src/leaf-tree.ts:206"
+feature = "給函式的規則"
+behavior = "函式形式的 gateRules 讀出來改成只能更嚴"
+mutation = "lt-rules-fn-raw"
+why = "讀出來的 tightenOnly 還是 false"
+at = "src/leaf-tree.test.ts:140"
+rows = 2
+asserts = 2
+proved = "第 2 個（迴圈 2 圈，granted=true 那圈）"
+
+[[mutation]]
+id = "lt-rel-participant"
+how = "參與者的收回函式什麼都不做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return this.#sessionLookup.adopt(treeId(rowId), participant);"
+new = "this.#sessionLookup.adopt(treeId(rowId), participant);\n    return () => {};"
+
+[[proof]]
+id = "p-lt-participant"
+test = "ts:src/leaf-tree.test.ts > 葉子的登記隨列撤（#3622） > sessionLookup 的參與者：收回之後快照裡沒有"
+origin = "harness/apps/harness/src/leaf-tree.ts:417"
+behavior = "會話參與者收回後快照裡沒有"
+mutation = "lt-rel-participant"
+why = "收回後快照裡還有 1 個"
+at = "src/leaf-tree.test.ts:151"
+asserts = 2
+proved = "第 2 個：收回後是 0"
+
+[[mutation]]
+id = "lt-nonv2-anon"
+how = "訊息沒帶列 id"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "message: `${row.id} 不是 v2 的插件"
+new = "message: `有一列不是 v2 的插件"
+
+[[proof]]
+id = "p-lt-nonv2"
+test = "ts:src/leaf-tree.test.ts > 葉子掛不上的列 > 不是 v2、也不由宿主掛的函式插件：指名那一列"
+origin = "none"
+origin_note = "沒有註解或文件寫舊契約列在組合模式怎麼處理；只有錯誤訊息與測試寫了"
+behavior = "舊契約的列掉在 apply，訊息指名那一列"
+mutation = "lt-nonv2-anon"
+why = "訊息裡沒有 old"
+at = "src/leaf-tree.test.ts:164"
+asserts = 2
+proved = "第 2 個：訊息指名 old（第 1 個在輔助函式）"
+
+[[mutation]]
+id = "lt-bare-off"
+how = "沒有模組的舊列當成停用略過"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "#nonV2Verdict(row: TreeRowInput): RowVerdict {\n    if (row.disabled) return { kind: 'off' };"
+new = "#nonV2Verdict(row: TreeRowInput): RowVerdict {\n    if (row.disabled || row.leafModule === undefined) return { kind: 'off' };"
+
+[[proof]]
+id = "p-lt-bare"
+test = "ts:src/leaf-tree.test.ts > 葉子掛不上的列 > 沒有模組命名空間的列也一樣掉"
+origin = "none"
+origin_note = "沒有註解或文件寫舊契約列在組合模式怎麼處理；只有錯誤訊息與測試寫了"
+behavior = "沒有模組命名空間的舊列一樣掉"
+mutation = "lt-bare-off"
+why = "verdict 是 off，輔助函式當場丟「不是 dropped：off」"
+at = "src/leaf-tree.test.ts:170"
+at_note = "紅在呼叫輔助函式 dropped() 那一行：它拋的就是「沒有掉」"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "lt-disabled-dropped"
+how = "舊契約列沒看停用旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "#nonV2Verdict(row: TreeRowInput): RowVerdict {\n    if (row.disabled) return { kind: 'off' };\n"
+new = "#nonV2Verdict(row: TreeRowInput): RowVerdict {\n"
+
+[[proof]]
+id = "p-lt-oldoff"
+test = "ts:src/leaf-tree.test.ts > 葉子掛不上的列 > 停用的舊契約列是 off，不算掉"
+origin = "none"
+origin_note = "沒有註解或文件寫舊契約列在組合模式怎麼處理；只有錯誤訊息與測試寫了"
+behavior = "停用的舊契約列是 off"
+mutation = "lt-disabled-dropped"
+why = "停用的列判成 dropped"
+at = "src/leaf-tree.test.ts:175"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "lt-jsexpr-config"
+how = "只掃 patch，沒掃各列的設定"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "    for (const row of input.rows) assertNoJsExpr(row.config, `${row.id} 的 config`);\n"
+new = ""
+
+[[proof]]
+id = "p-lt-jsexpr"
+test = "ts:src/leaf-tree.test.ts > 葉子掛不上的列 > 設定或 patch 帶 __jsExpr：整份拒絕"
+origin = "harness/apps/harness/src/plugin-host.ts:380"
+behavior = "設定或 patch 帶 __jsExpr 整份拒絕"
+mutation = "lt-jsexpr-config"
+why = "帶 __jsExpr 的設定被放行"
+at = "src/leaf-tree.test.ts:180"
+asserts = 2
+proved = "第 1 個：設定那一份"
+
+[[mutation]]
+id = "lt-durable-sticky"
+how = "落盤旗標只開不關"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "this.#durable = input.durable === true;"
+new = "this.#durable = this.#durable || input.durable === true;"
+
+[[proof]]
+id = "p-lt-durable"
+test = "ts:src/leaf-tree.test.ts > 葉子的宿主服務 > sessionDurability 只在清單掛著落盤時拿得到；沒有的名字拋"
+origin = "harness/apps/harness/src/leaf-tree.ts:463"
+behavior = "落盤沒掛時拿不到 sessionDurability"
+mutation = "lt-durable-sticky"
+why = "拿掉落盤後還拿得到"
+at = "src/leaf-tree.test.ts:195"
+asserts = 4
+proved = "第 3 個：撤掉落盤後拋"
+
+[[mutation]]
+id = "lt-commands-whole"
+how = "命令整個登記處交出去（含登記方法）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "commands: { find: this.#commands.find, list: this.#commands.list },"
+new = "commands: this.#commands,"
+
+[[proof]]
+id = "p-lt-methods"
+test = "ts:src/leaf-tree.test.ts > 葉子的宿主服務 > 只列讀得到的方法：拿不到逐列登記的那幾個"
+origin = "harness/apps/harness/src/leaf-tree.ts:461"
+behavior = "宿主服務只列讀得到的方法"
+mutation = "lt-commands-whole"
+why = "keys 不只 find、list"
+at = "src/leaf-tree.test.ts:201"
+asserts = 5
+proved = "第 1 個：commands 的鍵"
+
+[[mutation]]
+id = "lt-clash-always-absent"
+how = "把落盤服務永遠當成沒有"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-host.ts"
+old = "const absent = !durable && KERNEL_DURABLE_HOST_SERVICES"
+new = "const absent = KERNEL_DURABLE_HOST_SERVICES"
+
+[[proof]]
+id = "p-lt-clash"
+test = "ts:src/leaf-tree.test.ts > 送不進內核的 v2 列 > 提供 sessionDurability：掛著落盤時跟宿主撞名，沒掛時照送"
+origin = "harness/apps/harness/src/plugin-host.ts:251"
+behavior = "掛著落盤時插件提供 sessionDurability 就撞名被擋"
+mutation = "lt-clash-always-absent"
+why = "掛著落盤時也照送"
+at = "src/leaf-tree.test.ts:215"
+asserts = 2
+proved = "第 1 個：掛著時 dropped"
+
+[[mutation]]
+id = "lt-host-prefix-exact"
+how = "只擋恰好叫 host: 的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-host.ts"
+old = "if (row.id.startsWith(HOST_FIBER_PREFIX)) {"
+new = "if (row.id === HOST_FIBER_PREFIX) {"
+
+[[proof]]
+id = "p-lt-hostprefix"
+test = "ts:src/leaf-tree.test.ts > 送不進內核的 v2 列 > 沒帶 manifest、列 id 以 host: 開頭：掉在 apply，指名原因"
+origin = "harness/apps/harness/src/plugin-host.ts:247"
+behavior = "列 id 以 host: 開頭的掉在 apply"
+mutation = "lt-host-prefix-exact"
+why = "host:tools 被送進去"
+at = "src/leaf-tree.test.ts:226"
+asserts = 4
+proved = "第 3 個：host:tools 掉在 apply"
+
+[[mutation]]
+id = "lt-name-plugin-id"
+how = "提交時用插件 id 當名字"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "kernelRowOf(manifest, row.config, row.id)"
+new = "kernelRowOf(manifest, row.config, manifest.id)"
+
+[[proof]]
+id = "p-lt-rowname"
+test = "ts:src/leaf-tree.test.ts > 同一個插件掛兩列（#3891） > 列 id 不等於插件 id 也送進內核，內核裡的名字是各自的列 id"
+origin = "harness/apps/harness/src/kernel-tree.ts:138"
+behavior = "內核裡的名字是各列的列 id"
+mutation = "lt-name-plugin-id"
+why = "兩列名字都是 echo"
+at = "src/leaf-tree.test.ts:248"
+asserts = 2
+proved = "第 1 個：名字清單"
+
+[[mutation]]
+id = "lt-sameplugin-unchecked"
+how = "比對撞名的擁有者比錯欄位"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-host.ts"
+old = "owner?.plugin === checked.manifest.id"
+new = "owner?.plugin === row.id"
+
+[[proof]]
+id = "p-lt-sameplugin"
+test = "ts:src/leaf-tree.test.ts > 同一個插件掛兩列（#3891） > 兩列提供同一個服務：後面那一列掉在 apply、不送內核，前面那一列照送"
+origin = "harness/apps/harness/src/plugin-host.ts:296"
+behavior = "同一個插件兩列提供同一服務，後一列就地判掉"
+mutation = "lt-sameplugin-unchecked"
+why = "兩列都送進內核"
+at = "src/leaf-tree.test.ts:272"
+asserts = 3
+proved = "第 1 個：只送 greeter"
+
+[[mutation]]
+id = "lt-any-owner"
+how = "不分是不是同一插件都判掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-host.ts"
+old = "owner?.plugin === checked.manifest.id"
+new = "owner !== undefined"
+
+[[proof]]
+id = "p-lt-diffplugin"
+test = "ts:src/leaf-tree.test.ts > 同一個插件掛兩列（#3891） > 不同插件提供同一個服務：兩列都送內核，由內核判"
+origin = "harness/apps/harness/src/plugin-host.ts:296"
+behavior = "不同插件撞名不在葉子判，兩列都送內核"
+mutation = "lt-any-owner"
+why = "rival 被擋下沒送"
+at = "src/leaf-tree.test.ts:296"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "lt-model-whole-export"
+how = "交出整個 apply 回傳值而不是那一格服務"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "services.push({ source: treeId(row.id), name: token, version, value });"
+new = "services.push({ source: treeId(row.id), name: token, version, value: provided as object });"
+
+[[proof]]
+id = "p-lt-model-apply"
+test = "ts:src/leaf-tree.test.ts > 組合模式的模型列 > 就地 apply：active，宿主讀到那一列的 model.provider"
+origin = "harness/apps/harness/src/leaf-tree.ts:583"
+behavior = "模型列就地 apply，交出它的 model.provider"
+mutation = "lt-model-whole-export"
+why = "provider 上沒有 create"
+at = "src/leaf-tree.test.ts:327"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "lt-model-as-kernel"
+how = "v2 分支排在模型列前面，模型列走內核那一支"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "        isModelRow(row)\n          ? this.#modelRowVerdict(row)\n          : row.contract === 'v2'\n            ? this.#kernelVerdict(row)"
+new = "        row.contract === 'v2'\n          ? this.#kernelVerdict(row)\n          : isModelRow(row)\n            ? this.#modelRowVerdict(row)"
+
+[[proof]]
+id = "p-lt-model-nokernel"
+test = "ts:src/leaf-tree.test.ts > 組合模式的模型列 > 不送內核：等內核的列不含模型列"
+origin = "harness/apps/harness/src/leaf-tree.ts:583"
+behavior = "模型列不等內核，照就地 apply 的結果"
+mutation = "lt-model-as-kernel"
+why = "模型列拿不到自己的服務，assignModelServices 判掉，active() 拋"
+at = "src/leaf-tree.test.ts:332"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "lt-model-sent"
+how = "內核列的判定漏了排除模型列"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-host.ts"
+old = "return row.contract === 'v2' && !isModelRow(row);"
+new = "return row.contract === 'v2';"
+
+[[proof]]
+id = "p-lt-model-notsent"
+test = "ts:src/leaf-tree.test.ts > 組合模式的模型列 > 送進內核的那一份沒有模型列：內核看到兩列同名的 model.provider 會拒，整份提交一起退回"
+origin = "harness/apps/harness/src/leaf-tree.ts:585"
+behavior = "送進內核的提交不含模型列"
+mutation = "lt-model-sent"
+why = "提交裡多了 live-model 與 cli-script"
+at = "src/leaf-tree.test.ts:351"
+asserts = 3
+proved = "第 1 個：提交裡沒有模型列"
+
+[[mutation]]
+id = "lt-model-id-unchecked"
+how = "漏了 id 相等的檢查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-host.ts"
+old = "if (row.manifest.id !== row.id) {"
+new = "if (row.manifest.id === undefined) {"
+
+[[proof]]
+id = "p-lt-model-id"
+test = "ts:src/leaf-tree.test.ts > 組合模式的模型列 > 列 id 不等於 manifest id（另插一列腳本）：掉在 apply，指名插件 id；cli-script 照常"
+origin = "harness/apps/harness/src/plugin-host.ts:334"
+behavior = "模型列的列 id 要等於插件 id"
+mutation = "lt-model-id-unchecked"
+why = "test-script 起來了"
+at = "src/leaf-tree.test.ts:359"
+asserts = 4
+proved = "第 2 個：test-script 掉在 apply"
+
+[[mutation]]
+id = "lt-model-off-ignored"
+how = "模型列沒看停用旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "#modelRowVerdict(row: TreeRowInput): RowVerdict {\n    if (row.disabled) return { kind: 'off' };\n"
+new = "#modelRowVerdict(row: TreeRowInput): RowVerdict {\n"
+
+[[proof]]
+id = "p-lt-model-off"
+test = "ts:src/leaf-tree.test.ts > 組合模式的模型列 > 停用的模型列是 off"
+origin = "none"
+origin_note = "沒有註解或文件寫這一點"
+behavior = "停用的模型列是 off"
+mutation = "lt-model-off-ignored"
+why = "停用的列照 apply，是 active"
+at = "src/leaf-tree.test.ts:367"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "lt-model-anon"
+how = "訊息沒帶列 id"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "message: `${row.id} 是模型供應端卻沒有帶 manifest 或 apply`"
+new = "message: `模型供應端沒有帶 manifest 或 apply`"
+
+[[proof]]
+id = "p-lt-model-noapply"
+test = "ts:src/leaf-tree.test.ts > 組合模式的模型列 > 沒帶 manifest 或 apply：掉在 apply，指名那一列"
+origin = "none"
+origin_note = "沒有註解或文件寫這一點"
+behavior = "沒帶 manifest 或 apply 的模型列掉在 apply 並指名"
+mutation = "lt-model-anon"
+why = "訊息裡沒有 no-manifest"
+at = "src/leaf-tree.test.ts:375"
+asserts = 2
+proved = "第 1 個：指名 no-manifest"
+
+[[mutation]]
+id = "lt-model-config-raw"
+how = "設定沒經 schema 驗就交給 apply"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "const config: unknown = manifest.config.parse(row.config ?? {});"
+new = "const config: unknown = row.config ?? {};"
+
+[[proof]]
+id = "p-lt-model-config"
+test = "ts:src/leaf-tree.test.ts > 組合模式的模型列 > 設定驗不過：掉在 apply，訊息是驗證的錯"
+origin = "none"
+origin_note = "沒有註解或文件寫這一點"
+behavior = "模型列的設定要先驗"
+mutation = "lt-model-config-raw"
+why = "空的 turns 被收下"
+at = "src/leaf-tree.test.ts:387"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "lt-model-unreturned-ok"
+how = "漏了回傳值檢查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "        if (typeof value !== 'object' || value === null) {\n          throw new Error(`${row.id} 的 manifest 宣告提供 ${token}，apply 卻沒有回傳它`);\n        }\n"
+new = ""
+
+[[proof]]
+id = "p-lt-model-unreturned"
+test = "ts:src/leaf-tree.test.ts > 組合模式的模型列 > manifest 宣告提供、apply 卻沒回傳：掉在 apply，指名那個服務"
+origin = "none"
+origin_note = "沒有註解或文件寫這一點"
+behavior = "宣告提供卻沒回傳的服務要指名"
+mutation = "lt-model-unreturned-ok"
+why = "改由後面的 assignModelServices 判掉，訊息不是「apply 卻沒有回傳它」"
+at = "src/leaf-tree.test.ts:393"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "lt-unreadable-skip"
+how = "讀不到就略過不判"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-host.ts"
+old = "      const read = source.readRow?.(row.id, token);\n"
+new = "      const read = source.readRow?.(row.id, token);\n      if (read === undefined) continue;\n"
+
+[[proof]]
+id = "p-lt-model-unreadable"
+test = "ts:src/leaf-tree.test.ts > 組合模式的模型列 > 列宣告提供 model.provider、樹上卻取不到：判 dropped，不讓選它的組裝拿不到模型（assignModelServices）"
+origin = "harness/apps/harness/src/plugin-host.ts:744"
+behavior = "宣告了卻取不到服務的列判 dropped"
+mutation = "lt-unreadable-skip"
+why = "列留在 active，droppedMessage 拋"
+at = "src/leaf-tree.test.ts:403"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "lt-range-unchecked"
+how = "模型服務沒比版本"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-host.ts"
+old = "const mismatch = hostRangeProblem(token, range, read.provider, read.version);"
+new = "const mismatch = undefined as string | undefined;"
+
+[[proof]]
+id = "p-lt-model-range"
+test = "ts:src/leaf-tree.test.ts > 組合模式的模型列 > 服務版本不在宿主要的範圍裡：判在 requires（assignModelServices）"
+origin = "harness/apps/harness/src/plugin-host.ts:745"
+behavior = "服務版本不合判在 requires"
+mutation = "lt-range-unchecked"
+why = "2.0.0 被收下，是 active"
+at = "src/leaf-tree.test.ts:416"
+asserts = 2
+proved = "第 1 個：dropped 且 stage requires"
