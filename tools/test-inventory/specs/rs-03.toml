@@ -1470,3 +1470,778 @@ why = "紅在 rejoin 的 leaf.begin()（新葉子等不到 begin），在輔助�
 [[note]]
 run = "rs-03-0077"
 why = "第三版仍紅在 1373：新的提供者一被當成掛好，提交就切換，舊消費者的 dispose 先到。這個斷言是「回報前只該有 apply」，比規格寫的「消費者要等」早一行。三種改壞都沒紅在 1379，留給覆核判斷 1373 算不算，維持未證明"
+
+# ── host.rs（連線身分）──
+
+[[mutation]]
+id = "fd-exhaustion-never-sheds"
+how = "開檔數用完時不接下來關掉，只退避"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+                    if !self.shed() {'''
+new = '''
+                    if true {'''
+
+[[proof]]
+id = "h-1"
+test = "rs:host/tests/host.rs > running_out_of_fds_closes_queued_connections_instead_of_spinning"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:637"
+behavior = "開檔數用完時排著的連線接下來就關，不是留在 backlog"
+why = "排著的連線沒被關掉"
+asserts = 0
+proved = "out_of_fds_at 裡的「排在後面的連線沒被關掉」"
+mutation = "fd-exhaustion-never-sheds"
+at = "host/tests/host.rs:135"
+rows = 2
+at_note = "這一行叫輔助函式 out_of_fds_at，斷言都在裡面"
+
+[[mutation]]
+id = "violation-generation-from-table"
+how = "驗過身分的連線違規時也拿表上現在那一筆的序號"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+            Some(conn) if conn.hello => conn.generation,'''
+new = '''
+            Some(conn) if conn.hello && false => conn.generation,'''
+
+[[proof]]
+id = "h-2"
+test = "rs:host/tests/host.rs > a_violation_carries_the_generation_of_the_grant_it_belongs_to"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:339"
+behavior = "送過 `hello` 的連線違規時，帶回驗它時那一筆的序號"
+why = "回報帶 42 而不是 41"
+asserts = 5
+proved = "第一次違規的序號"
+mutation = "violation-generation-from-table"
+at = "host/tests/host.rs:193"
+
+[[mutation]]
+id = "grant-marks-table-synced"
+how = "收到第一筆 grant 就當身分表到齊"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+                    self.grants.insert(
+                        pid,'''
+new = '''
+                    self.synced = true;
+                    self.grants.insert(
+                        pid,'''
+
+[[proof]]
+id = "h-3"
+test = "rs:host/tests/host.rs > a_hello_is_not_answered_until_the_table_is_synced"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:16"
+behavior = "`synced` 到之前不讀任何連線；只有 grant 不算"
+why = "grant 一到就回了 hello"
+asserts = 4
+proved = "只有 grant 還不回"
+mutation = "grant-marks-table-synced"
+at = "host/tests/host.rs:224"
+
+[[mutation]]
+id = "table-assumed-synced-at-start"
+how = "起來就當表已經到齊"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        synced: false,
+        unsynced_drop_logged: false,'''
+new = '''
+        synced: true,
+        unsynced_drop_logged: false,'''
+
+[[proof]]
+id = "h-4"
+test = "rs:host/tests/host.rs > an_empty_table_is_also_waited_for_and_then_rejects"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:16"
+behavior = "空表也要等 `synced` 到了才驗"
+why = "表還沒到就回了「沒有登記」"
+asserts = 3
+proved = "表還沒到不回"
+mutation = "table-assumed-synced-at-start"
+at = "host/tests/host.rs:241"
+
+[[mutation]]
+id = "unsynced-timeout-rejects"
+how = "等不到身分表而逾時的連線，斷之前照一般的回 rejected 並回報"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+                self.unsynced_drop_logged = true;
+'''
+new = '''
+                self.unsynced_drop_logged = true;
+                for i in 0..self.conns.len() {
+                    self.unregistered(i, "沒有登記");
+                }
+'''
+
+[[proof]]
+id = "h-5"
+test = "rs:host/tests/host.rs > a_connection_waiting_for_a_table_that_never_comes_is_dropped_silently"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:18"
+behavior = "表沒到齊就逾時的連線直接斷，不回 `rejected`、不報 `unregistered`"
+why = "斷之前收到一框 rejected"
+asserts = 3
+proved = "斷之前沒有任何框"
+mutation = "unsynced-timeout-rejects"
+at = "host/tests/host.rs:266"
+literal_note = "「沒有登記」是產品本來就用的拒絕理由"
+
+[[mutation]]
+id = "socket-left-on-exit"
+how = "結束時沒刪 socket 檔"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+    let code = host.serve();
+    let _ = std::fs::remove_file(&socket);
+'''
+new = '''
+    let code = host.serve();
+'''
+
+[[proof]]
+id = "h-6"
+test = "rs:host/tests/host.rs > handshake_then_eof_removes_the_socket_and_exits_0"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:14"
+behavior = "stdin EOF：刪掉 socket、回 0"
+why = "socket 檔還在"
+asserts = 2
+proved = "socket 不在"
+mutation = "socket-left-on-exit"
+at = "host/tests/host.rs:276"
+
+[[mutation]]
+id = "supervisor-version-mismatch-wrong-code"
+how = "監督行程版本不對時用一般錯誤碼結束"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+const EXIT_PROTOCOL: i32 = 3;'''
+new = '''
+const EXIT_PROTOCOL: i32 = 1;'''
+
+[[proof]]
+id = "h-7"
+test = "rs:host/tests/host.rs > a_wrong_supervisor_hello_exits_3_before_binding"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:14"
+behavior = "監督行程的版本不同就回 3"
+why = "結束碼是 1"
+asserts = 3
+proved = "結束碼 3；第一種版本"
+mutation = "supervisor-version-mismatch-wrong-code"
+at = "host/tests/host.rs:292"
+rows = 2
+
+[[mutation]]
+id = "second-hello-ignored"
+how = "重複的 hello 當沒看到"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+            self.violate(i, "重複的 hello");
+            return false;'''
+new = '''
+            return true;'''
+
+[[proof]]
+id = "h-8"
+test = "rs:host/tests/host.rs > a_granted_pid_with_its_token_gets_hello_and_a_second_hello_is_a_violation"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:28"
+behavior = "重複的 `hello` 是違規：回 `rejected`、斷線、回報"
+why = "沒有任何回答"
+asserts = 6
+proved = "第二個 hello 拿到 quarantined"
+mutation = "second-hello-ignored"
+at = "host/tests/host.rs:304"
+
+[[mutation]]
+id = "violation-keeps-verified-conns"
+how = "撤身分時沒斷掉那個 pid 其他驗過身分的連線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+            conn.dead |= conn.hello;
+'''
+new = '''
+'''
+
+[[proof]]
+id = "h-9"
+test = "rs:host/tests/host.rs > a_wrong_token_or_version_quarantines_the_pid_and_drops_its_other_connections"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:28"
+behavior = "違規時那個 pid 其他驗過身分的連線一起斷"
+why = "第一條連線還連著"
+asserts = 10
+proved = "其他連線被斷"
+mutation = "violation-keeps-verified-conns"
+at = "host/tests/host.rs:328"
+
+[[mutation]]
+id = "frame-limit-off-by-one"
+how = "收框的上限少算一個位元組"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+                    let chan = Chan::from_fds(fd, write, host_protocol::MAX_FRAME);'''
+new = '''
+                    let chan = Chan::from_fds(fd, write, host_protocol::MAX_FRAME - 1);'''
+
+[[proof]]
+id = "h-10"
+test = "rs:host/tests/host.rs > every_invalid_vector_is_rejected_and_the_host_keeps_serving"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:28"
+behavior = "只有超過上限的框才是違規；剛好等於上限照收"
+why = "剛好等於上限的 hello 被當框太大"
+asserts = 11
+proved = "剛好上限的框被接受"
+mutation = "frame-limit-off-by-one"
+at = "host/tests/host.rs:405"
+
+[[mutation]]
+id = "revoke-keeps-grant"
+how = "撤銷時只標記連線，沒把表上那一筆拿掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        self.grants.remove(&pid);
+        for conn'''
+new = '''
+        for conn'''
+
+[[proof]]
+id = "h-11"
+test = "rs:host/tests/host.rs > a_hello_after_a_revoke_is_always_rejected"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:23"
+behavior = "撤銷之後才來的連線一律被拒"
+why = "撤銷後的 hello 照樣放行"
+asserts = 4
+proved = "撤銷後回「沒有登記」"
+mutation = "revoke-keeps-grant"
+at = "host/tests/host.rs:421"
+rows = 200
+
+[[mutation]]
+id = "revoke-drops-unhello-conns"
+how = "撤銷時把還沒送 hello 的連線也直接斷掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+            conn.dead |= conn.hello;
+'''
+new = '''
+            conn.dead = true;
+'''
+
+[[proof]]
+id = "h-12"
+test = "rs:host/tests/host.rs > a_revoke_leaves_connections_that_have_not_said_hello_to_be_rejected"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:23"
+behavior = "撤銷只斷驗過身分的；還沒送 `hello` 的送來時回 `rejected`"
+why = "沒回任何框就斷了"
+asserts = 4
+proved = "pending 拿到 rejected"
+mutation = "revoke-drops-unhello-conns"
+at = "host/tests/host.rs:449"
+rows = 50
+
+[[mutation]]
+id = "revoked-flag-ignored-on-hello"
+how = "驗 hello 時沒看這條連線撤過了沒"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+            .filter(|_| !conn.revoked)
+'''
+new = '''
+'''
+
+[[proof]]
+id = "h-13"
+test = "rs:host/tests/host.rs > a_connection_from_before_a_revoke_is_not_verified_against_a_later_grant"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:23"
+behavior = "撤過的連線不照同一個號碼後來的登記驗"
+why = "舊連線被新的那一筆放行"
+asserts = 4
+proved = "回「沒有登記」"
+mutation = "revoked-flag-ignored-on-hello"
+at = "host/tests/host.rs:474"
+rows = 50
+
+[[mutation]]
+id = "revoked-conn-bad-frame-is-violation"
+how = "撤過的連線送壞框照違規處理"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        if self.conns.get(i).is_some_and(|conn| conn.revoked) {
+            self.unregistered'''
+new = '''
+        if self.conns.get(i).is_some_and(|conn| conn.revoked) && false {
+            self.unregistered'''
+
+[[proof]]
+id = "h-14"
+test = "rs:host/tests/host.rs > a_bad_frame_on_a_revoked_connection_leaves_a_later_grant_alone"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:33"
+behavior = "撤過的連線送什麼都只回 `rejected`、報 `unregistered`，不撤後來的登記"
+why = "回 quarantined 並撤掉新的那一筆"
+asserts = 6
+proved = "code 是 RetryLater"
+mutation = "revoked-conn-bad-frame-is-violation"
+at = "host/tests/host.rs:500"
+rows = 50
+
+[[mutation]]
+id = "revoke-skips-backlog"
+how = "收到 revoke 時沒先把 backlog 收進來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+                    self.accept(usize::MAX);
+                    self.revoke(pid);
+                    self.quarantined.remove(&pid);'''
+new = '''
+                    self.revoke(pid);
+                    self.quarantined.remove(&pid);'''
+
+[[proof]]
+id = "h-15"
+test = "rs:host/tests/host.rs > a_connection_still_in_the_backlog_at_a_revoke_is_not_verified_against_a_later_grant"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:23"
+behavior = "撤銷時還排在 backlog 的連線也算舊行程的"
+why = "排在 backlog 的那條被新的那一筆放行"
+asserts = 4
+proved = "回「沒有登記」；revoke 那一輪"
+mutation = "revoke-skips-backlog"
+at = "host/tests/host.rs:539"
+rows = 2
+
+[[mutation]]
+id = "soft-limit-not-raised"
+how = "拉上限時把軟上限設回原值"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        current: limit.maximum,
+'''
+new = '''
+        current: limit.current,
+'''
+
+[[proof]]
+id = "h-16"
+test = "rs:host/tests/host.rs > the_host_raises_its_open_file_soft_limit_to_the_hard_limit"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:25"
+behavior = "起來時把開檔數的軟上限拉到硬上限"
+why = "軟上限還是 64"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "soft-limit-not-raised"
+at = "host/tests/host.rs:583"
+
+[[mutation]]
+id = "conn-number-from-live-count"
+how = "連線編號用現有的連線數算，關掉一條就重複"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+                    let id = self.last_conn;'''
+new = '''
+                    let id = (self.conns.len() + 1) as _;'''
+
+[[proof]]
+id = "h-17"
+test = "rs:host/tests/host.rs > unregistered_reports_number_each_connection"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:346"
+behavior = "`unregistered` 帶每條連線依 accept 順序遞增的編號"
+why = "三條都是 1"
+asserts = 4
+proved = "編號是 1、2、3"
+mutation = "conn-number-from-live-count"
+at = "host/tests/host.rs:615"
+rows = 3
+
+[[mutation]]
+id = "unknown-pid-reported-as-1"
+how = "讀不到 pid 時回報的 pid 填 1"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        let pid = conn.pid.unwrap_or(0);
+        say!("拒絕'''
+new = '''
+        let pid = conn.pid.unwrap_or(1);
+        say!("拒絕'''
+
+[[proof]]
+id = "h-18"
+test = "rs:host/tests/host.rs > peer_pid_unreadable::a_hello_with_the_right_token_is_not_registered_and_reports_pid_0"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:338"
+behavior = "讀不到 pid 時回報的 pid 是 0"
+why = "回報帶 pid 1"
+asserts = 3
+proved = "unregistered 帶 pid 0"
+mutation = "unknown-pid-reported-as-1"
+at = "host/tests/host.rs:650"
+
+[[mutation]]
+id = "version-judged-before-grant"
+how = "先比版本，再看這條連線查不查得到身分"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        let Some(grant) = conn
+'''
+new = '''
+        if version != HOST_PROTOCOL_VERSION {
+            self.violate(i, "版本不對");
+            return false;
+        }
+        let Some(conn) = self.conns.get(i) else {
+            return false;
+        };
+        let Some(grant) = conn
+'''
+
+[[proof]]
+id = "h-19"
+test = "rs:host/tests/host.rs > peer_pid_unreadable::a_hello_with_a_wrong_token_or_version_is_also_not_registered"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:33"
+behavior = "查不到身分的連線只回「沒有登記」，不看版本與 token"
+why = "版本錯的那一筆回「版本不對」"
+asserts = 2
+proved = "回「沒有登記」；版本錯那一筆"
+mutation = "version-judged-before-grant"
+at = "host/tests/host.rs:658"
+rows = 2
+
+[[proof]]
+id = "h-20"
+test = "rs:host/tests/host.rs > peer_pid_unreadable::a_bad_frame_is_a_violation_of_pid_0_with_nothing_to_revoke"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:338"
+behavior = "讀不到 pid 的壞框報 pid 0 的違規"
+why = "違規帶 pid 1"
+asserts = 2
+proved = "輔助函式裡的 violation(0, 0)"
+mutation = "unknown-pid-reported-as-1"
+at = "host/tests/host.rs:666"
+at_note = "紅在下一行叫的輔助函式裡，這一行是它前面的準備；預期工具認不出"
+
+[[mutation]]
+id = "eof-before-hello-reports"
+how = "還沒 hello 的連線自己斷了也回報 unregistered"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+            for i in 0..self.conns.len() {
+                if !keep(&self.conns[i]) {'''
+new = '''
+            for i in 0..self.conns.len() {
+                if !keep(&self.conns[i]) {
+                    if !self.conns[i].hello && self.conns[i].chan.read_closed() {
+                        self.unregistered(i, "斷線");
+                    }'''
+
+[[proof]]
+id = "h-21"
+test = "rs:host/tests/host.rs > peer_pid_unreadable::a_connection_that_closes_reports_nothing"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:33"
+behavior = "連線自己斷什麼都不報"
+why = "多一筆回報排在下一筆前面"
+asserts = 2
+proved = "輔助函式裡「下一筆就是 violation」"
+mutation = "eof-before-hello-reports"
+at = "host/tests/host.rs:687"
+at_note = "這一行叫輔助函式，斷言在裡面"
+
+[[mutation]]
+id = "regrant-keeps-first-token"
+how = "同一個 pid 再登記時保留第一筆"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+                    self.grants.insert(
+                        pid,
+                        Grant {
+                            generation,
+                            token,
+                            role,
+                            thread,
+                        },
+                    );'''
+new = '''
+                    self.grants.entry(pid).or_insert(Grant {
+                        generation,
+                        token,
+                        role,
+                        thread,
+                    });'''
+
+[[proof]]
+id = "h-22"
+test = "rs:host/tests/host.rs > a_regrant_replaces_the_token_and_keeps_verified_connections"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:305"
+behavior = "同一個 pid 再送一次 grant 整筆換掉"
+why = "新 token 被當成不對"
+asserts = 9
+proved = "連上之後才到的登記算數"
+mutation = "regrant-keeps-first-token"
+at = "host/tests/host.rs:710"
+
+[[mutation]]
+id = "revoke-marks-only-known-pids"
+how = "表上沒有那個 pid 時，撤銷不標記它的連線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        self.grants.remove(&pid);
+        for conn'''
+new = '''
+        if self.grants.remove(&pid).is_none() {
+            return;
+        }
+        for conn'''
+
+[[proof]]
+id = "h-23"
+test = "rs:host/tests/host.rs > a_connection_from_a_pid_not_on_the_table_is_also_marked_by_a_revoke"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:23"
+behavior = "撤銷時那個 pid 上已經連上的連線都記成撤過，不論在不在表上"
+why = "舊連線被後來的登記放行"
+asserts = 5
+proved = "回「沒有登記」"
+mutation = "revoke-marks-only-known-pids"
+at = "host/tests/host.rs:745"
+
+[[mutation]]
+id = "off-table-bad-frame-is-unregistered"
+how = "不在表上的 pid 送壞框只當沒登記"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        let code = if on_table || self.is_quarantined(i) {
+            RejectCode::Quarantined
+        } else {
+            RejectCode::RetryLater
+        };
+        let pid = self.refuse(i, code, reason);'''
+new = '''
+        if !on_table && !self.is_quarantined(i) {
+            self.unregistered(i, reason);
+            return;
+        }
+        let code = RejectCode::Quarantined;
+        let pid = self.refuse(i, code, reason);'''
+
+[[proof]]
+id = "h-24"
+test = "rs:host/tests/host.rs > a_bad_frame_from_a_pid_that_is_not_on_the_table_is_a_violation"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:28"
+behavior = "壞框是違規，跟在不在表上無關（只有 `hello` 才問表）"
+why = "回報是 unregistered"
+asserts = 7
+proved = "回報是 violation"
+mutation = "off-table-bad-frame-is-unregistered"
+at = "host/tests/host.rs:766"
+
+[[mutation]]
+id = "verified-bad-frame-just-disconnects"
+how = "驗過身分後的壞框只斷線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+            Err(err) => {
+                self.violate(i, err.0);
+                return false;
+            }
+        };
+        match message {'''
+new = '''
+            Err(err) => {
+                if !self.conns.get(i).is_some_and(|conn| conn.hello) {
+                    self.violate(i, err.0);
+                }
+                return false;
+            }
+        };
+        match message {'''
+
+[[proof]]
+id = "h-25"
+test = "rs:host/tests/host.rs > a_bad_frame_after_hello_quarantines_the_pid"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:28"
+behavior = "解不開的框是違規：回 `rejected`、撤 pid"
+why = "沒回任何框就斷"
+asserts = 7
+proved = "拿到 rejected"
+mutation = "verified-bad-frame-just-disconnects"
+at = "host/tests/host.rs:788"
+at_note = "這一行的 panic 就是「一定要回 rejected」的斷言"
+
+[[mutation]]
+id = "revoke-keeps-quarantine"
+how = "收屍前的 revoke 沒忘掉隔離"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+                    self.quarantined.remove(&pid);
+'''
+new = '''
+'''
+
+[[proof]]
+id = "h-26"
+test = "rs:host/tests/host.rs > a_quarantined_pid_is_told_so_until_it_is_revoked"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:31"
+behavior = "隔離記到那個 pid 的 `revoke` 為止"
+why = "撤銷之後還回 quarantined"
+asserts = 12
+proved = "撤銷後回 retry_later"
+mutation = "revoke-keeps-quarantine"
+at = "host/tests/host.rs:825"
+
+[[mutation]]
+id = "any-quarantine-applies-to-all"
+how = "只要有任何 pid 被隔離，所有連線都當隔離的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+            .is_some_and(|pid| self.quarantined.contains(&pid))'''
+new = '''
+            .is_some_and(|_| !self.quarantined.is_empty())'''
+
+[[proof]]
+id = "h-27"
+test = "rs:host/tests/host.rs > a_pid_waiting_for_its_identity_is_not_judged_by_another_process"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:31"
+behavior = "隔離只算到那個 pid 頭上"
+why = "別人被隔離後這個行程也拿到 quarantined"
+asserts = 7
+proved = "這個行程仍回 retry_later；隔離後那一輪"
+mutation = "any-quarantine-applies-to-all"
+at = "host/tests/host.rs:890"
+rows = 2
+
+[[mutation]]
+id = "revoke-marks-every-conn"
+how = "撤一個 pid 時把所有連線都記成撤過"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+.filter(|conn| conn.pid == Some(pid))'''
+new = '''
+.filter(|conn| conn.pid.is_some())'''
+
+[[proof]]
+id = "h-28"
+test = "rs:host/tests/host.rs > withdrawing_one_pid_leaves_the_other_ones_grant_and_connections"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:23"
+behavior = "撤銷、隔離只動那個 pid 的登記與連線"
+why = "別的行程的連線也被記成撤過"
+asserts = 5
+proved = "pending 照樣被接受"
+mutation = "revoke-marks-every-conn"
+at = "host/tests/host.rs:931"
+rows = 2
+
+[[mutation]]
+id = "revoke-clears-all-quarantines"
+how = "任何一個 revoke 都清掉全部隔離"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+                    self.quarantined.remove(&pid);
+'''
+new = '''
+                    self.quarantined.clear();
+'''
+
+[[proof]]
+id = "h-29"
+test = "rs:host/tests/host.rs > a_quarantine_outlives_the_grants_and_revokes_of_other_pids"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:31"
+behavior = "隔離到自己的 `revoke` 為止，別人的不影響"
+why = "別人收屍後忘了這個隔離"
+asserts = 6
+proved = "仍回 quarantined"
+mutation = "revoke-clears-all-quarantines"
+at = "host/tests/host.rs:957"
+rows = 2
+
+[[proof]]
+id = "h-30"
+test = "rs:host/tests/host.rs > a_connection_that_closes_reports_nothing_and_leaves_the_grant"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:33"
+behavior = "連線自己斷什麼都不報"
+why = "多出一筆理由是「斷線」的回報"
+asserts = 8
+proved = "第一筆回報是「沒有登記」"
+mutation = "eof-before-hello-reports"
+at = "host/tests/host.rs:985"
+
+[[proof]]
+id = "h-31"
+test = "rs:host/tests/host.rs > a_hello_is_judged_by_the_connection_state_before_its_version_or_token"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:33"
+behavior = "先看連線狀態，再比版本與 token"
+why = "pid 不在表上卻回「版本不對」"
+asserts = 9
+proved = "回「沒有登記」"
+mutation = "version-judged-before-grant"
+at = "host/tests/host.rs:1024"
+
+[[mutation]]
+id = "token-alone-identifies"
+how = "表上查不到 pid 時改用 token 認人"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+            .and_then(|pid| self.grants.get(&pid))
+        else {
+            self.unregistered(i, "沒有登記");'''
+new = '''
+            .and_then(|pid| {
+                self.grants
+                    .get(&pid)
+                    .or_else(|| self.grants.values().find(|g| g.token == token))
+            })
+        else {
+            self.unregistered(i, "沒有登記");'''
+
+[[proof]]
+id = "h-32"
+test = "rs:host/tests/host.rs > an_unsandboxed_mcp_server_with_a_stolen_token_is_rejected"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:20"
+behavior = "身分看 `SO_PEERCRED` 的 pid，拿別人的 token 沒用"
+why = "偷到 token 的行程被放行"
+asserts = 4
+proved = "宿主回它「沒有登記」"
+mutation = "token-alone-identifies"
+at = "host/tests/host.rs:1085"
+
+[[mutation]]
+id = "no-hello-timeout"
+how = "沒送 hello 的連線不限時"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+                    && (conn.hello || now < conn.opened + HELLO_TIMEOUT)
+'''
+new = '''
+'''
+
+[[proof]]
+id = "h-33"
+test = "rs:host/tests/host.rs > a_client_that_never_says_hello_is_dropped"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:38"
+behavior = "連上之後 5 秒內沒送 `hello` 的斷掉"
+why = "15 秒後還沒斷，讀逾時"
+asserts = 1
+proved = "讀到 EOF"
+mutation = "no-hello-timeout"
+at = "host/tests/host.rs:1112"
