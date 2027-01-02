@@ -1047,15 +1047,17 @@ old = "    if (task.callerSignal?.aborted !== true) task.stepSignal?.throwIfAbor
 new = "    if (task.callerSignal?.aborted !== true && task.stepSignal !== undefined) throw new Error('中止');"
 
 [[mutation]]
-id = "dur-langgraph-adapter-drops-input"
-how = "LangGraph 的轉接層沒把這一輪的輸入交給圖"
+id = "dur-langgraph-no-fs-middleware"
+how = "交給 LangGraph 的 middleware 清單漏了帶檔案工具的那一顆"
 [[mutation.edits]]
-path = "harness/packages/nexus-core/src/langgraph-agent.ts"
-old = """    return (await this.graph.streamEvents(
-      input as never,
+path = "harness/packages/nexus-core/src/agent-assembly.ts"
+old = """    tools: tools as never,
+    middleware,
+    checkpointer,
 """
-new = """    return (await this.graph.streamEvents(
-      { messages: [] } as never,
+new = """    tools: tools as never,
+    middleware: middleware.filter((one) => one.name !== 'FilesystemMiddleware'),
+    checkpointer,
 """
 [[mutation.edits]]
 path = "harness/packages/nexus-core/src/tool-call-step.ts"
@@ -1067,8 +1069,8 @@ id = "dur-5"
 test = "ts:src/kernel-leaf.integration.tool-call-durable.test.ts > tool/call 落盤之前工具不動手（#4314） > 對照：langgraph 沒凍住時同一輪寫得出檔案"
 origin = "none"
 behavior = "沒凍住時同一輪寫得出檔案"
-mutation = "dur-langgraph-adapter-drops-input"
-why = "人話沒進到圖裡，LangGraph 那一輪寫不出檔；native 不經這個轉接層"
+mutation = "dur-langgraph-no-fs-middleware"
+why = "LangGraph 的圖沒有 write_file，檔案沒寫出來；native 另拿自己的 middleware 清單"
 at = "src/kernel-leaf.integration.tool-call-durable.test.ts:285"
 asserts = 2
 proved = "第 1 個：寫得出檔案"
@@ -1135,3 +1137,7 @@ why = "langgraph 工具包裝的改壞讓 native 的對照也紅（兩邊都經�
 [[note]]
 run = "ts-06-0053"
 why = "遞迴上限 native 也吃，兩個對照一起紅。改在只有 LangGraph 走的轉接層下手"
+
+[[note]]
+run = "ts-06-0054"
+why = "轉接層的改壞 native 的對照也紅（native 的 serve 也經過它）。改在只有 LangGraph 用到回傳值的 createAgent 引數"
