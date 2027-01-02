@@ -1511,12 +1511,12 @@ test = "rs:tests/spawner.rs > full_access_skips_landlock_but_keeps_seccomp"
 origin = "harness/native/sandbox-spawner/src/spawner.rs:534"
 behavior = "全權模式不上 Landlock、seccomp 照擋"
 mutation = "full-access-still-landlocked"
-why = "工作區外寫不進去"
+why = "全權要求不帶任何讀根寫根，上了 Landlock 就連探針都 exec 不了（EACCES），拿不到 Started"
 at = "tests/spawner.rs:945"
 asserts = 0
-proved = "輔助函式裡：寫工作區外得到 ok"
+proved = "輔助函式裡第一個：全權模式的要求回 Started"
 at_note = "斷言在輔助函式裡（top）；at 是這條測試呼叫它的那一行"
-top = "tests/spawner.rs:904"
+top = "tests/spawner.rs:913"
 
 [[proof]]
 id = "sp-guarddies"
@@ -1645,11 +1645,11 @@ id = "sp-protocol"
 test = "rs:tests/spawner.rs > protocol_errors_get_a_failed_event"
 origin = "harness/native/sandbox-spawner/src/spawner.rs:30"
 behavior = "壞要求（含 id 重複）回 Failed(Protocol)"
-mutation = "duplicate-id-only-pending"
-why = "同一個 id 起了第二支"
-at = "tests/spawner.rs:754"
+mutation = "empty-argv0-accepted"
+why = "argv[0] 是空字串也拿去 exec，回的是 Exec 不是 Protocol"
+at = "tests/spawner.rs:739"
 asserts = 5
-proved = "最後一個：重複 id"
+proved = "第 3 個：argv[0] 是空的"
 rows = 4
 
 [[proof]]
@@ -1753,3 +1753,19 @@ at = "tests/spawner.rs:489"
 asserts = 1
 proved = "迴圈第 1 筆：x32"
 rows = 2
+
+[[mutation]]
+id = "empty-argv0-accepted"
+how = "只擋沒有 argv 的，漏了 argv[0] 是空字串"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "if r.argv.first().is_none_or(Vec::is_empty) {"
+new = "if r.argv.first().is_none() {"
+
+[[note]]
+run = "rs-09-0066"
+why = "紅在輔助函式裡寫檔結果那一行之前的 assert!（started 是 Started，913 行）：全權要求的讀根寫根是空的，套上 Landlock 後連探針都 exec 不了，回 Failed(Exec, EACCES)。預期以為走得到寫檔那一步。913 這個斷言本來就在驗全權模式不受 Landlock 限制起得來，所以把 top 改成 913"
+
+[[note]]
+run = "rs-09-0081"
+why = "綠：拿掉 children 那半的重複檢查後，第二筆進了 pending，但它的 stdout 連線在 on_conn 因為 id 已在 children 而被關掉，5 秒後仍以 Protocol（等不到 stdio 連線）失敗，斷言看不出差別。重複 id 那一段有兩層在擋；改成另一個特徵：argv[0] 是空字串"
