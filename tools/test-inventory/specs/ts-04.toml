@@ -1644,3 +1644,150 @@ why = "收掉那一列之後來源還掛著"
 at = "src/kernel-conformance.integration.batch4a.test.ts:364"
 asserts = 10
 proved = "第六個：來源歸零"
+
+# ── kernel-conformance.integration.batch4b.test.ts ──
+
+[[mutation]]
+id = "sandbox-source-not-registered"
+how = "sandbox-policy 的 `apply` 沒登記逐條 thread 的來源"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts"
+old = "    registry.threadSource((thread) => mountSandboxPolicy(thread, controllers), {"
+new = "    [].push((thread) => mountSandboxPolicy(thread, controllers), {"
+
+[[mutation]]
+id = "escalation-not-granted"
+how = "升級核准之後忘了發那一次性的授權"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "      controller.grant({ mode: requested, target, denied: controller.lastDenial });\n"
+new = ""
+
+[[mutation]]
+id = "fs-has-workspace-false"
+how = "折進 fs 服務的「有沒有工作區」寫死成沒有"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/fold.ts"
+old = "hasWorkspace: registry.capabilities.has(WORKSPACE_CAPABILITY),"
+new = "hasWorkspace: false,"
+
+[[proof]]
+id = "b4b-1"
+test = "ts:src/kernel-conformance.integration.batch4b.test.ts > 批 4b 的新一致性套件：真的內核加真的葉子（#3528） > sandbox-policy（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "sandbox-policy 過全部格子；其中掛上後要有活資源"
+mutation = "sandbox-source-not-registered"
+why = "沒有登記任何來源，格不過"
+at = "src/kernel-conformance.integration.batch4b.test.ts:100"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b4b-2"
+test = "ts:src/kernel-conformance.integration.batch4b.test.ts > 批 4b 的新一致性套件：真的內核加真的葉子（#3528） > 突變：卸載後不撤逐條 thread 的來源 → unload 紅，指名活資源沒回到掛載前"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "卸載後活資源沒回到掛載前，`unload` 紅"
+mutation = "conf-residue-only-shrink"
+why = "沒撤的來源沒人報，`failures` 是空的"
+at = "src/kernel-conformance.integration.batch4b.test.ts:107"
+asserts = 3
+proved = "第二個：只有 unload 紅"
+
+[[proof]]
+id = "b4b-3"
+test = "ts:src/kernel-conformance.integration.batch4b.test.ts > 批 4b 在組合模式的 serve：掛上、呼叫升級工具（真的組合行程加真的對話行程） > read-only 下寫入被擋 → 升級掛核准卡 → 核准 → 重寫成功"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts:74"
+behavior = "升級核准之後，原樣重試的那一次寫得進去"
+mutation = "escalation-not-granted"
+why = "核准了但沒發授權，第三次寫入照樣失敗"
+at = "src/kernel-conformance.integration.batch4b.test.ts:200"
+asserts = 4
+proved = "第二個：三次工具呼叫的狀態"
+
+[[proof]]
+id = "b4b-4"
+test = "ts:src/kernel-conformance.integration.batch4b.test.ts > 批 4b：組合模式下同一條 thread 的 fs.hasWorkspace()（真的樹、真的葉子薄層、真的內核） > 掛著為真；卸載後組的新 thread 為假"
+origin = "harness/packages/nexus-fs/src/index.ts:121"
+behavior = "sandbox-policy 掛著時這條 thread 的 `fs.hasWorkspace()` 為真"
+mutation = "fs-has-workspace-false"
+why = "掛著也回 false"
+at = "src/kernel-conformance.integration.batch4b.test.ts:300"
+asserts = 10
+proved = "第三個：掛著為真"
+
+# ── kernel-conformance.integration.batch5a.test.ts ──
+
+[[mutation]]
+id = "goal-tools-and-command-not-registered"
+how = "goal 的 `apply` 工具與命令都沒登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-goal/src/index.ts"
+old = "registerTool: (goalTool, options) => void registry.register(goalTool, options),"
+new = "registerTool: (goalTool, options) => void [goalTool, options],"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-goal/src/index.ts"
+old = "registerCommand: (definition) => void slash.register(definition),"
+new = "registerCommand: (definition) => void definition,"
+
+[[mutation]]
+id = "goal-ref-id-not-checked"
+how = "比 ref 時只比修訂號，沒比目標 id"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-goal/src/service.ts"
+old = "if (ref.id !== current.id || ref.revision !== current.revision) {"
+new = "if (ref.revision !== current.revision) {"
+
+[[proof]]
+id = "b5a-1"
+test = "ts:src/kernel-conformance.integration.batch5a.test.ts > 批 5a 的新一致性套件：真的內核加真的葉子（#3413） > goal（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "goal 過全部格子；其中掛上後要有活資源"
+mutation = "goal-tools-and-command-not-registered"
+why = "什麼都沒登記出去，格不過"
+at = "src/kernel-conformance.integration.batch5a.test.ts:77"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b5a-2"
+test = "ts:src/kernel-conformance.integration.batch5a.test.ts > 批 5a 的新一致性套件：真的內核加真的葉子（#3413） > 突變：把 commands 從 manifest 拿掉、apply 仍用 → 掛不上來，unload 紅"
+origin = "harness/apps/harness/src/kernel-conformance.ts:11"
+behavior = "插件只拿得到 manifest 宣告過的 handle，沒宣告卻用就掛不上來"
+mutation = "leaf-gives-every-handle"
+why = "沒宣告 commands 也拿得到，掛得上來，`unload` 格不紅"
+at = "src/kernel-conformance.integration.batch5a.test.ts:90"
+asserts = 3
+proved = "第二個：unload 紅"
+
+[[proof]]
+id = "b5a-3"
+test = "ts:src/kernel-conformance.integration.batch5a.test.ts > 批 5a 的新一致性套件：真的內核加真的葉子（#3413） > 突變：dispose 漏收一個 effect（`/goal` 登記了卻沒交 disposer）→ unload 紅"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "卸載後活資源沒回到掛載前，`unload` 紅"
+mutation = "conf-residue-only-shrink"
+why = "沒收回的那一份沒人報，`failures` 是空的"
+at = "src/kernel-conformance.integration.batch5a.test.ts:100"
+asserts = 3
+proved = "第二個：只有 unload 紅"
+
+[[proof]]
+id = "b5a-4"
+test = "ts:src/kernel-conformance.integration.batch5a.test.ts > 批 5a 在組合模式的 serve：三顆工具與 /goal（真的組合行程加真的對話行程） > 清單列掛上、建目標、讀、改（過期 ref 被域拒絕）、/goal 查與清"
+origin = "harness/packages/nexus-plugin-goal/src/service.ts:279"
+behavior = "ref 對不上目前的目標時域要拒絕"
+mutation = "goal-ref-id-not-checked"
+why = "id 不存在但修訂號是 1，照樣暫停成功"
+at = "src/kernel-conformance.integration.batch5a.test.ts:182"
+asserts = 10
+proved = "第六個：過期 ref 是 failed"
+
+[[proof]]
+id = "b5a-5"
+test = "ts:src/kernel-conformance.integration.batch5a.test.ts > 批 5a 在組合模式的樹：宿主取得到 goals、卸載後三樣都撤掉（真的樹、真的葉子薄層、真的內核） > 掛上後工具（rootOnly）、/goal 與 goals 都在；列拿掉之後都不在"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "列拿掉之後工具、命令、服務都撤掉"
+mutation = "leaf-release-keeps-registrations"
+why = "收掉之後工具還在"
+at = "src/kernel-conformance.integration.batch5a.test.ts:280"
+asserts = 10
+proved = "第六個：工具歸零"
