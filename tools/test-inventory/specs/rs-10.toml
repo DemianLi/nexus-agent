@@ -1,0 +1,287 @@
+# rs-10（#4855）：tests/supervisor.rs 的 114 條。格式見 ../README.md。
+
+[[mutation]]
+id = "run-dir-mode-750"
+how = "run 目錄建成與核對都用 0750，同群組讀得到"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "mode(0o700).create(dir)"
+new = "mode(0o750).create(dir)"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "meta.mode() & 0o777 != 0o700"
+new = "meta.mode() & 0o777 != 0o750"
+
+[[mutation]]
+id = "audit-turns-capped"
+how = "稽核的 turns 只記有沒有跑過（最多 1），不是輪數"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            turns: conversation.turns,\n"
+new = "            turns: conversation.turns.min(1),\n"
+
+[[mutation]]
+id = "clean-exit-not-crash"
+how = "沒人叫它停、以 0 結束的行程當成被收的（記 evicted），不算 crash"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "memory::classify(conversation.cause, exit.signal"
+new = "memory::classify(conversation.cause.or((exit.code == Some(0)).then_some(DeathCause::Evicted)), exit.signal"
+
+[[mutation]]
+id = "any-sigkill-is-oom"
+how = "被 SIGKILL 的一律算 host-oom，沒看 oom_kill 有沒有增加"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/memory.rs"
+old = "Some(libc::SIGKILL) if oom_killed =>"
+new = "Some(libc::SIGKILL) =>"
+
+[[mutation]]
+id = "starting-death-is-protocol"
+how = "ready 之前自己死的記成 protocol（當成交握沒完成），不算 crash"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "memory::classify(conversation.cause, exit.signal"
+new = "memory::classify(conversation.cause.or((conversation.phase == Phase::Starting).then_some(DeathCause::Protocol)), exit.signal"
+
+[[mutation]]
+id = "spawn-error-not-audited"
+how = "對話行程起不來時稽核漏記 error"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    max_silence_ms: 0,\n                    error: Some(&error),"
+new = "                    max_silence_ms: 0,\n                    error: None,"
+
+[[mutation]]
+id = "bad-frame-graceful"
+how = "解不開的框只走拆除梯度（關 stdin），沒有當場 SIGKILL"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "\"對話行程 {} 送來解不開的框（{}），殺掉\",\n                    conversation.proc.pid,\n                    err.0\n                );\n                conversation.cause.get_or_insert(DeathCause::Crash);\n                conversation.proc.kill_now();"
+new = "\"對話行程 {} 送來解不開的框（{}），殺掉\",\n                    conversation.proc.pid,\n                    err.0\n                );\n                conversation.cause.get_or_insert(DeathCause::Crash);\n                conversation.proc.begin_stop(Instant::now(), Duration::ZERO);"
+
+[[mutation]]
+id = "bound-thread-unchecked"
+how = "bound 不核 thread id，只要回了非空的就當綁好"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if Some(&thread_id) != conversation.thread.as_ref() {"
+new = "if thread_id.is_empty() {"
+
+[[mutation]]
+id = "no-group-kill-on-exit"
+how = "leader 收屍前漏了對它的群組送 SIGKILL"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                if leaders.contains(&pid) {\n                    process::signal_group(pid, libc::SIGKILL);"
+new = "                if leaders.contains(&pid) {\n                    process::signal_group(pid, 0);"
+
+[[mutation]]
+id = "ladder-skips-sigterm"
+how = "拆除梯度的 EOF 期限到了沒有真的送 SIGTERM"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                process::signal_group(self.pid, libc::SIGTERM);\n                self.stop"
+new = "                process::signal_group(self.pid, 0);\n                self.stop"
+
+[[mutation]]
+id = "starting-gets-eof-first"
+how = "停機時還沒 ready 的也走整條梯度（先關 stdin 等 eof-grace）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if self.phase == Phase::Starting {\n            self.release(now);\n            self.proc.stop_from_sigterm"
+new = "        if false {\n            self.release(now);\n            self.proc.stop_from_sigterm"
+
+[[mutation]]
+id = "third-signal-kills"
+how = "要第三輪停止訊號才當場 SIGKILL（輪數比較錯一）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "self.stop_rounds >= 2"
+new = "self.stop_rounds >= 3"
+
+[[mutation]]
+id = "internal-first-signal-kills"
+how = "內部停機之後第一輪外部訊號就當場 SIGKILL（訊息沒變）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        } else {\n            say!(\"停機已經開始"
+new = "        } else {\n            self.kill_children();\n            say!(\"停機已經開始"
+
+[[mutation]]
+id = "internal-first-signal-kills-loud"
+how = "內部停機之後第一輪外部訊號也走「又收到停止訊號」的強制路徑（然後照印原來那行）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        } else {\n            say!(\"停機已經開始"
+new = "        } else {\n            say!(\"停機中又收到停止訊號，所有對話行程與宿主當場 SIGKILL\");\n            self.kill_children();\n            say!(\"停機已經開始"
+
+[[proof]]
+id = "rs10-001"
+test = "rs:tests/supervisor.rs > ensure_binds_and_reports_the_socket_in_a_private_run_dir"
+origin = "harness/native/sandbox-spawner/README.md:59"
+behavior = "run 目錄建成 0700，socket 在它裡面"
+mutation = "run-dir-mode-750"
+why = "目錄變 0750，權限斷言拿到 0o750"
+at = "tests/supervisor.rs:547"
+asserts = 7
+proved = "run 目錄權限是 0700"
+
+[[proof]]
+id = "rs10-002"
+test = "rs:tests/supervisor.rs > nonzero_exit_is_crash_and_audited_with_turns"
+origin = "harness/native/sandbox-spawner/README.md:103"
+behavior = "非零結束記 crash，稽核帶這條跑過幾輪"
+mutation = "audit-turns-capped"
+why = "跑了兩輪只記 1，稽核行沒有 \"turns\":2"
+at = "tests/supervisor.rs:578"
+asserts = 5
+proved = "稽核的 turns 是 2"
+
+[[proof]]
+id = "rs10-003"
+test = "rs:tests/supervisor.rs > unasked_clean_exit_is_crash"
+origin = "harness/native/sandbox-spawner/README.md:87"
+behavior = "沒人叫它停卻自己結束（結束碼 0）也算 crash"
+mutation = "clean-exit-not-crash"
+why = "以 0 結束的被記成 evicted，down 的死因不是 Crash"
+at = "tests/supervisor.rs:585"
+asserts = 2
+proved = "down 的死因是 Crash"
+
+[[proof]]
+id = "rs10-004"
+test = "rs:tests/supervisor.rs > killed_by_signal_is_crash"
+origin = "harness/native/sandbox-spawner/README.md:87"
+behavior = "被別人用訊號殺掉算 crash（沒有 oom_kill 時）"
+mutation = "any-sigkill-is-oom"
+why = "signal 9 被記成 host-oom"
+at = "tests/supervisor.rs:592"
+asserts = 2
+proved = "down 的死因是 Crash"
+
+[[proof]]
+id = "rs10-005"
+test = "rs:tests/supervisor.rs > dying_before_ready_is_crash_without_up"
+origin = "harness/native/sandbox-spawner/README.md:87"
+behavior = "ready 之前死掉回 down(crash)，沒有 up"
+mutation = "starting-death-is-protocol"
+why = "第一則事件變成 down(protocol)，跟 down(crash) 不同"
+at = "tests/supervisor.rs:605"
+asserts = 2
+proved = "第一則事件就是 down(crash)"
+
+[[proof]]
+id = "rs10-006"
+test = "rs:tests/supervisor.rs > failing_to_spawn_is_crash_with_the_error_audited"
+origin = "harness/native/sandbox-spawner/README.md:103"
+behavior = "沒起成的也寫稽核，pid 0 並帶 error"
+mutation = "spawn-error-not-audited"
+why = "稽核那一行沒有 error 欄位"
+at = "tests/supervisor.rs:618"
+asserts = 2
+proved = "稽核行有 pid 0 與 error"
+
+[[proof]]
+id = "rs10-007"
+test = "rs:tests/supervisor.rs > undecodable_frame_gets_killed_as_crash"
+origin = "harness/native/sandbox-spawner/README.md:80"
+behavior = "送了解不開的框的行程當場被 SIGKILL，死因 crash"
+mutation = "bad-frame-graceful"
+why = "假行程讀到 EOF 自己結束，稽核沒有 \"signal\":9"
+at = "tests/supervisor.rs:629"
+asserts = 2
+proved = "稽核記 signal 9"
+
+[[proof]]
+id = "rs10-008"
+test = "rs:tests/supervisor.rs > binding_the_wrong_thread_gets_killed_as_crash"
+origin = "harness/native/sandbox-spawner/README.md:80"
+behavior = "bound 的 thread id 不是 bind 的那一個就殺掉，死因 crash"
+mutation = "bound-thread-unchecked"
+why = "綁錯的照樣當綁好，先收到 up 而不是 down(crash)"
+at = "tests/supervisor.rs:636"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "rs10-009"
+test = "rs:tests/supervisor.rs > leader_exit_takes_its_process_group_with_it"
+origin = "harness/native/sandbox-spawner/README.md:68"
+behavior = "leader 結束時對它的群組送一次 SIGKILL，群組裡剩下的一起帶走"
+mutation = "no-group-kill-on-exit"
+why = "孫行程沒人殺，最後一個等它消失的斷言紅"
+at = "tests/supervisor.rs:651"
+asserts = 5
+proved = "leader 死後孫行程不在"
+
+[[proof]]
+id = "rs10-010"
+test = "rs:tests/supervisor.rs > shutdown_walks_the_teardown_ladder"
+origin = "harness/native/sandbox-spawner/README.md:68"
+behavior = "停機照梯度：關 stdin、等、SIGTERM、等、SIGKILL"
+mutation = "ladder-skips-sigterm"
+why = "不理 EOF 的那一個紀錄裡沒有 sigterm"
+at = "tests/supervisor.rs:686"
+asserts = 13
+proved = "不理 EOF 的先收 eof 再收 sigterm"
+rows = 3
+
+[[proof]]
+id = "rs10-011"
+test = "rs:tests/supervisor.rs > shutdown_does_not_wait_for_a_conversation_still_starting"
+origin = "harness/native/sandbox-spawner/README.md:71"
+behavior = "停機時還沒 ready 的關 stdin 同時送 SIGTERM，不等 eof-grace（這裡是 60 秒）"
+mutation = "starting-gets-eof-first"
+why = "它要等 60 秒才收到 SIGTERM，監督行程在 20 秒內沒結束"
+at = "tests/supervisor.rs:728"
+asserts = 4
+proved = "監督行程在期限內結束（不等 60 秒的 eof-grace）"
+top = "tests/supervisor.rs:532"
+
+[[proof]]
+id = "rs10-012"
+test = "rs:tests/supervisor.rs > second_stop_signal_kills_at_once"
+origin = "harness/native/sandbox-spawner/README.md:71"
+behavior = "停機中第二次停止訊號，對話行程當場 SIGKILL"
+mutation = "third-signal-kills"
+why = "第二次訊號只記一行，梯度要等 600 秒，down 一直不來。「當場」只能由「期限內收到 down」看出來"
+at = "tests/supervisor.rs:746"
+asserts = 4
+proved = "第二次訊號之後收到 down(shutdown)"
+top = "tests/supervisor.rs:417"
+
+[[proof]]
+id = "rs10-013"
+test = "rs:tests/supervisor.rs > the_first_stop_signal_after_an_internal_shutdown_runs_the_ladder"
+origin = "harness/native/sandbox-spawner/README.md:71"
+behavior = "停機是內部開始的，第一輪外部訊號只記一行、照梯度走"
+mutation = "internal-first-signal-kills"
+why = "對話行程被 SIGKILL，稽核記 signal 9 而不是 exit_code 0"
+at = "tests/supervisor.rs:797"
+asserts = 6
+proved = "稽核記它自己以 0 結束"
+
+[[proof]]
+id = "rs10-014"
+test = "rs:tests/supervisor.rs > the_second_stop_signal_after_an_internal_shutdown_kills_everything"
+origin = "harness/native/sandbox-spawner/README.md:71"
+behavior = "內部停機之後第二輪外部訊號才當場 SIGKILL"
+mutation = "third-signal-kills"
+why = "第二輪訊號不殺，不理 EOF 與 SIGTERM 的行程要等 600 秒，down 一直不來"
+at = "tests/supervisor.rs:815"
+asserts = 6
+proved = "第二輪訊號之後收到 down(shutdown)"
+top = "tests/supervisor.rs:417"
+
+[[proof]]
+id = "rs10-015"
+test = "rs:tests/supervisor.rs > the_first_stop_signal_after_a_host_version_mismatch_does_not_kill"
+origin = "harness/native/sandbox-spawner/README.md:71"
+behavior = "宿主版本對不上引發的停機之後，第一次停止訊號不當場 SIGKILL"
+mutation = "internal-first-signal-kills-loud"
+why = "stderr 出現「當場 SIGKILL」"
+at = "tests/supervisor.rs:846"
+asserts = 5
+proved = "stderr 沒有「當場 SIGKILL」"
+
