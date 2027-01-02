@@ -1344,3 +1344,216 @@ why = "跑的那份規格漏寫 verdict = \"uncertain\"（排版腳本沒帶出�
 [[note]]
 run = "rs-07-0066"
 why = "跑的那份規格漏寫 verdict = \"uncertain\"（排版腳本沒帶出這一欄），結論本來就是不確定；補上後重跑，改壞不變"
+
+# ── src/supervisor/gate.rs ──
+
+[[mutation]]
+id = "gate-limit-m"
+how = "有沒有空名額的判斷多放一個"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "        if self.held.len() < self.limit as usize {\n            self.held.push(ticket);"
+new = "        if self.held.len() <= self.limit as usize {\n            self.held.push(ticket);"
+
+[[proof]]
+id = "gate-limit"
+test = "rs:src/lib.rs > supervisor::gate::tests::the_sum_over_processes_stays_within_the_limit_and_the_third_waits"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:1"
+behavior = "全機加總不超過上限，多的排隊"
+mutation = "gate-limit-m"
+why = "上限 2 時第三個也當場拿到"
+at = "src/supervisor/gate.rs:291"
+asserts = 9
+proved = "第 3 個：第三個排隊"
+
+[[mutation]]
+id = "gate-unknown-m"
+how = "還名額時只照 pid 找，沒比對請求號"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "self.held.iter().position(|&t| t == ticket)"
+new = "self.held.iter().position(|&t| t.pid == ticket.pid)"
+
+[[proof]]
+id = "gate-unknown"
+test = "rs:src/lib.rs > supervisor::gate::tests::crossing_frames_never_free_or_lose_a_slot"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:6"
+behavior = "不認得的號不理，不多放出名額"
+mutation = "gate-unknown-m"
+why = "不認得的 (1,9) 把 (1,1) 的名額還掉"
+at = "src/supervisor/gate.rs:328"
+asserts = 7
+proved = "第 2 個：名額還佔著"
+
+[[mutation]]
+id = "gate-waiting-m"
+how = "排隊數沒把逾時的這一個算進去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "            let waiting = self.queue.len() as u32;\n"
+new = "            let waiting = self.queue.len() as u32 - 1;\n"
+
+[[proof]]
+id = "gate-waiting"
+test = "rs:src/lib.rs > supervisor::gate::tests::waiting_past_the_limit_times_out_without_a_slot"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:120"
+behavior = "逾時回的排隊數把自己算進去"
+mutation = "gate-waiting-m"
+why = "waiting 是 1 不是 2"
+at = "src/supervisor/gate.rs:354"
+asserts = 6
+proved = "第 3 個：逾時回答的內容"
+
+# ── src/supervisor/memory.rs ──
+
+[[mutation]]
+id = "mem-capacity-m"
+how = "公式漏了保留一半"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/memory.rs"
+old = "let usable = (mib - mib / 2).saturating_sub"
+new = "let usable = mib.saturating_sub"
+
+[[proof]]
+id = "mem-capacity"
+test = "rs:src/lib.rs > supervisor::memory::tests::capacity_matches_the_design_table"
+origin = "harness/native/sandbox-spawner/src/supervisor/memory.rs:90"
+behavior = "容量公式先保留一半記憶體"
+mutation = "mem-capacity-m"
+why = "64 GiB 算出的條數約兩倍"
+at = "src/supervisor/memory.rs:184"
+asserts = 5
+proved = "第 1 個：64 GiB"
+
+[[mutation]]
+id = "mem-levels-m"
+how = "只讀自己這一層，沒往上走"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/memory.rs"
+old = "            if dir == cgroup_root || !dir.pop() || !dir.starts_with(cgroup_root) {\n                break;\n            }\n"
+new = "            break;\n"
+
+[[proof]]
+id = "mem-levels"
+test = "rs:src/lib.rs > supervisor::memory::tests::memory_limit_is_the_smallest_of_each_cgroup_level_and_mem_total"
+origin = "harness/native/sandbox-spawner/src/supervisor/memory.rs:116"
+behavior = "每一層上層的 memory.max 都要看"
+mutation = "mem-levels-m"
+why = "上層 slice 的 4 GiB 沒讀到，回 MemTotal"
+at = "src/supervisor/memory.rs:199"
+asserts = 5
+proved = "第 1 個：取上層的限制"
+
+[[mutation]]
+id = "mem-rss-none-m"
+how = "找不到 VmRSS 當成 0"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/memory.rs"
+old = "let line = status.lines().find(|line| line.starts_with(\"VmRSS:\"))?;"
+new = "let line = status\n        .lines()\n        .find(|line| line.starts_with(\"VmRSS:\"))\n        .unwrap_or(\"VmRSS: 0 kB\");"
+
+[[proof]]
+id = "mem-rss-none"
+test = "rs:src/lib.rs > supervisor::memory::tests::vm_rss_is_read_in_kb"
+origin = "harness/native/sandbox-spawner/src/supervisor/memory.rs:14"
+behavior = "沒有 VmRSS 欄（zombie）回 None"
+mutation = "mem-rss-none-m"
+why = "zombie 回 Some(0)"
+at = "src/supervisor/memory.rs:219"
+asserts = 2
+proved = "第 2 個：沒有欄位回 None"
+
+[[mutation]]
+id = "mem-oom-field-m"
+how = "讀成 oom 那一欄"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/memory.rs"
+old = ".find_map(|line| line.strip_prefix(\"oom_kill \"))"
+new = ".find_map(|line| line.strip_prefix(\"oom \"))"
+
+[[proof]]
+id = "mem-oom-field"
+test = "rs:src/lib.rs > supervisor::memory::tests::oom_kill_is_read_from_memory_events"
+origin = "harness/native/sandbox-spawner/src/supervisor/memory.rs:29"
+behavior = "讀的是 memory.events 的 oom_kill 那一欄"
+mutation = "mem-oom-field-m"
+why = "回 3（oom）不是 2"
+at = "src/supervisor/memory.rs:225"
+asserts = 2
+proved = "第 1 個"
+
+[[mutation]]
+id = "mem-v2-line-m"
+how = "只看第一行是不是 `0::`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/memory.rs"
+old = "    let relative = proc_self_cgroup\n        .lines()\n        .find_map(|line| line.strip_prefix(\"0::\"))?;\n"
+new = "    let relative = proc_self_cgroup\n        .lines()\n        .next()\n        .and_then(|line| line.strip_prefix(\"0::\"))?;\n"
+
+[[proof]]
+id = "mem-v2-line"
+test = "rs:src/lib.rs > supervisor::memory::tests::memory_events_path_follows_the_v2_line"
+origin = "harness/native/sandbox-spawner/src/supervisor/memory.rs:37"
+behavior = "只認 `0::` 那一行，不論它排第幾"
+mutation = "mem-v2-line-m"
+why = "hybrid 的第二行沒認到"
+at = "src/supervisor/memory.rs:246"
+asserts = 4
+proved = "第 4 個：hybrid"
+
+[[mutation]]
+id = "mem-claim-m"
+how = "領走時直接追到目前的計數"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/memory.rs"
+old = "            self.claimed += 1;\n"
+new = "            self.claimed = now;\n"
+
+[[proof]]
+id = "mem-claim"
+test = "rs:src/lib.rs > supervisor::memory::tests::each_oom_kill_is_claimed_once"
+origin = "harness/native/sandbox-spawner/src/supervisor/memory.rs:70"
+behavior = "一次 OOM 只算給一個行程，兩次算兩個"
+mutation = "mem-claim-m"
+why = "計數一次漲 2 時只領得到一次"
+at = "src/supervisor/memory.rs:260"
+asserts = 5
+proved = "第 3 個：第二次也領得到"
+
+[[mutation]]
+id = "mem-heap-marker-m"
+how = "SIGABRT 一律當 heap"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/memory.rs"
+old = "Some(libc::SIGABRT) if heap_message => DeathCause::Heap,"
+new = "Some(libc::SIGABRT) => DeathCause::Heap,"
+
+[[proof]]
+id = "mem-heap-marker"
+test = "rs:src/lib.rs > supervisor::memory::tests::classify_by_cause_signal_marker_and_oom"
+origin = "harness/native/sandbox-spawner/src/supervisor/memory.rs:157"
+behavior = "SIGABRT 要 stderr 有 V8 heap 訊息才算 heap"
+mutation = "mem-heap-marker-m"
+why = "沒有 heap 訊息的 abort 被歸成 heap"
+at = "src/supervisor/memory.rs:287"
+asserts = 10
+proved = "第 4 個：沒訊息是 crash"
+
+[[mutation]]
+id = "mem-consume-m"
+how = "有決定好的死因就先回，沒去算 oom"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/memory.rs"
+old = "    let oom_killed = signal == Some(libc::SIGKILL) && oom();\n    if let Some(cause) = decided {\n        return cause;\n    }\n"
+new = "    if let Some(cause) = decided {\n        return cause;\n    }\n    let oom_killed = signal == Some(libc::SIGKILL) && oom();\n"
+
+[[proof]]
+id = "mem-consume"
+test = "rs:src/lib.rs > supervisor::memory::tests::oom_kill_during_a_decided_kill_is_consumed_there"
+origin = "harness/native/sandbox-spawner/src/supervisor/memory.rs:154"
+behavior = "監督行程自己決定收的 SIGKILL 也要先把 oom_kill 算掉"
+mutation = "mem-consume-m"
+why = "那一次 OOM 留著，被之後無關的行程領走，歸成 host-oom"
+at = "src/supervisor/memory.rs:335"
+asserts = 2
+proved = "第 2 個：後面那條是 crash"
