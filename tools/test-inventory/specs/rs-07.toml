@@ -1480,6 +1480,7 @@ mutation = "mem-oom-field-m"
 why = "回 3（oom）不是 2"
 at = "src/supervisor/memory.rs:225"
 asserts = 2
+literal_note = "`oom ` 是 memory.events 裡另一個真的欄位名；改壞是讀錯欄位，任何同時有 oom 與 oom_kill 的輸入都讀錯，不是只認這個案例"
 proved = "第 1 個"
 
 [[mutation]]
@@ -1557,3 +1558,7 @@ why = "那一次 OOM 留著，被之後無關的行程領走，歸成 host-oom"
 at = "src/supervisor/memory.rs:335"
 asserts = 2
 proved = "第 2 個：後面那條是 crash"
+
+[[note]]
+run = "rs-07-0082"
+why = "紅在預期的行，但改壞多了測試資料裡也有的字面值 `oom `，規格沒寫 literal_note；補上理由後重跑，改壞不變"
