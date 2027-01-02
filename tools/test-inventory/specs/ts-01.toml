@@ -97,6 +97,7 @@ behavior = "`bound` 要等 `open` 把 thread 建起來才回"
 mutation = "cc1"
 why = "open 還沒放行就已經有 bound，回報多一則"
 at = "src/conversation-control.test.ts:133"
+literal_note = "'bound' 是協定的回報種類，改壞是把送它的時機提前，對每一條 thread 都一樣，不是認這個案例"
 asserts = 4
 proved = "第 3 個：放行之前只有 ready"
 
@@ -287,6 +288,7 @@ behavior = "收到 `bind` 才開始送心跳"
 mutation = "cc11"
 why = "沒綁就每秒一則心跳"
 at = "src/conversation-control.test.ts:281"
+literal_note = "'heartbeat' 是協定的回報種類，改壞是在 ready 就起同一個心跳計時器，不看任何測試資料"
 asserts = 1
 proved = "唯一的斷言"
 
