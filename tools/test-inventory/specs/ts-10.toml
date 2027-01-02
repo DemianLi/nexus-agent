@@ -1117,3 +1117,7 @@ why = "只看歷史的 thread 沒綁上時，紅在 349 行呼叫的 snapshotAft
 [[note]]
 run = "ts-10-0077"
 why = "同 ts-10-0073：紅在 snapshotAfter 裡，at 對不上"
+
+[[note]]
+run = "ts-10-0078"
+why = "第三種改壞同樣紅在 snapshotAfter 裡的 vi.waitFor（見 ts-10-0073、0077）。這一條唯一的可見效果就是「綁了沒」，沒綁一定先卡在那個 waitFor；三種都對不上，留著未證明，交覆核"
