@@ -1451,3 +1451,196 @@ why = "把權限組合那一列從必掛名單拿掉、組裝點也略過，照�
 [[note]]
 run = "ts-04-0082"
 why = "紅在 299 不是預期的 300：三道都拿掉之後 thread 仍被拒（`presets: {}` 讓很多列一起掉，還有別的擋法），但稽核不拋就沒有人把掉了哪一列寫進日誌，紅的是「訊息指名它」。這條名稱的兩點裡，「建不起來」三種改法都沒弄破（0073、0081、0082），改成只對「指名」這一點，用單一處改壞重跑"
+
+# ── kernel-conformance.integration.batch3b.test.ts ──
+
+[[mutation]]
+id = "skills-not-registered"
+how = "skills 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-skills/src/index.ts"
+old = "for (const source of config.sources) handles.skillSources.addSource(source);"
+new = "for (const source of config.sources) void source;"
+
+[[mutation]]
+id = "skill-invocation-not-registered"
+how = "skill-invocation 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-skills/src/invocation.ts"
+old = "handles.agentLoop.preStep("
+new = "[].push("
+
+[[mutation]]
+id = "token-meter-not-registered"
+how = "token-meter 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-token-meter/src/index.ts"
+old = "handles.projections.register(tokenMeterUnit);"
+new = "void tokenMeterUnit;"
+
+[[mutation]]
+id = "trajectory-not-registered"
+how = "trajectory 的 `apply` 兩個投影都沒登記"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-trajectory/src/index.ts"
+old = "    handles.projections.register(trajectoryUnit);\n    handles.projections.register(requestSnapshotsUnit);\n"
+new = "    void [trajectoryUnit, requestSnapshotsUnit];\n"
+
+[[proof]]
+id = "b3b-1"
+test = "ts:src/kernel-conformance.integration.batch3b.test.ts > 批 3b 的新一致性套件：真的內核加真的葉子（#3517） > skills（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "skills 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "skills 這一顆插件"
+mutation = "skills-not-registered"
+why = "skills 什麼都沒登記出去，格不過，`failures` 不是空的；同一個宣告別的插件不受影響"
+at = "src/kernel-conformance.integration.batch3b.test.ts:119"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b3b-2"
+test = "ts:src/kernel-conformance.integration.batch3b.test.ts > 批 3b 的新一致性套件：真的內核加真的葉子（#3517） > skill-invocation（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "skill-invocation 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "skill-invocation 這一顆插件"
+mutation = "skill-invocation-not-registered"
+why = "skill-invocation 宣告了 `agentLoop/preStep` 卻沒接，格不過；別的插件不受影響"
+at = "src/kernel-conformance.integration.batch3b.test.ts:119"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b3b-3"
+test = "ts:src/kernel-conformance.integration.batch3b.test.ts > 批 3b 的新一致性套件：真的內核加真的葉子（#3517） > token-meter（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "token-meter 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "token-meter 這一顆插件"
+mutation = "token-meter-not-registered"
+why = "token-meter 什麼都沒登記出去，格不過，`failures` 不是空的；同一個宣告別的插件不受影響"
+at = "src/kernel-conformance.integration.batch3b.test.ts:119"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b3b-4"
+test = "ts:src/kernel-conformance.integration.batch3b.test.ts > 批 3b 的新一致性套件：真的內核加真的葉子（#3517） > trajectory（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "trajectory 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "trajectory 這一顆插件"
+mutation = "trajectory-not-registered"
+why = "trajectory 什麼都沒登記出去，格不過，`failures` 不是空的；同一個宣告別的插件不受影響"
+at = "src/kernel-conformance.integration.batch3b.test.ts:119"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b3b-5"
+test = "ts:src/kernel-conformance.integration.batch3b.test.ts > 批 3b 的新一致性套件：真的內核加真的葉子（#3517） > 突變：兩個會紅（卡的〈判斷表〉） > 把 projections 從 token-meter 的 manifest 拿掉、apply 仍用 → 掛不上來，unload 紅"
+origin = "harness/apps/harness/src/kernel-conformance.ts:11"
+behavior = "插件只拿得到 manifest 宣告過的 handle，沒宣告卻用就掛不上來"
+mutation = "leaf-gives-every-handle"
+why = "沒宣告 projections 也拿得到，掛得上來，`unload` 格不紅"
+at = "src/kernel-conformance.integration.batch3b.test.ts:134"
+asserts = 3
+proved = "第二個：unload 紅"
+
+[[proof]]
+id = "b3b-6"
+test = "ts:src/kernel-conformance.integration.batch3b.test.ts > 批 3b 的新一致性套件：真的內核加真的葉子（#3517） > 突變：兩個會紅（卡的〈判斷表〉） > 卸載時不撤投影（登記了卻沒交 disposer）→ unload 紅，指名活資源沒回到掛載前"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "卸載後活資源沒回到掛載前，`unload` 紅"
+mutation = "conf-residue-only-shrink"
+why = "沒收回的兩份沒人報，`failures` 是空的"
+at = "src/kernel-conformance.integration.batch3b.test.ts:159"
+asserts = 3
+proved = "第二個：只有 unload 紅"
+
+# ── kernel-conformance.integration.batch4a.test.ts ──
+
+[[mutation]]
+id = "plan-mode-no-prestep"
+how = "plan-mode 掛到 thread 上時漏了聽 `agent/pre-step`"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-plan-mode/src/index.ts"
+old = "on.call(thread, 'agent/pre-step',"
+new = "[].push(thread, 'agent/pre-step',"
+
+[[mutation]]
+id = "plan-approve-not-queued"
+how = "同意計劃之後沒把「離開模式」排進待關"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-plan-mode/src/index.ts"
+old = "      queueExit(found.session);\n"
+new = "      void queueExit;\n"
+
+[[mutation]]
+id = "plan-dismiss-no-conclude"
+how = "關掉審核那一題時忘了請這一輪收掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-plan-mode/src/index.ts"
+old = "        exec.concludeTurn();\n"
+new = ""
+
+[[mutation]]
+id = "leaf-release-keeps-registrations"
+how = "葉子薄層收掉一列時沒有執行它交的 disposer"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = "for (const dispose of scope.disposers.splice(0).reverse()) {"
+new = "for (const dispose of scope.disposers.splice(0).slice(0, 0)) {"
+
+[[proof]]
+id = "b4a-1"
+test = "ts:src/kernel-conformance.integration.batch4a.test.ts > 批 4a 的新一致性套件：真的內核加真的葉子（#3412） > plan-mode（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/packages/nexus-plugin-plan-mode/src/index.ts:30"
+behavior = "plan-mode 過全部格子；其中宣告的 hook 都要接上"
+mutation = "plan-mode-no-prestep"
+why = "宣告了 `thread:agent/pre-step` 卻沒接，`hooks-schema` 紅"
+at = "src/kernel-conformance.integration.batch4a.test.ts:96"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b4a-2"
+test = "ts:src/kernel-conformance.integration.batch4a.test.ts > 批 4a 的新一致性套件：真的內核加真的葉子（#3412） > 突變：把 commands 從 manifest 拿掉、apply 仍用 → 掛不上來，unload 紅"
+origin = "harness/apps/harness/src/kernel-conformance.ts:11"
+behavior = "插件只拿得到 manifest 宣告過的 handle，沒宣告卻用就掛不上來"
+mutation = "leaf-gives-every-handle"
+why = "沒宣告 commands 也拿得到，掛得上來，`unload` 格不紅"
+at = "src/kernel-conformance.integration.batch4a.test.ts:112"
+asserts = 3
+proved = "第二個：unload 紅"
+
+[[proof]]
+id = "b4a-3"
+test = "ts:src/kernel-conformance.integration.batch4a.test.ts > 批 4a 在組合模式的 serve：/plan 與 exit_plan_mode（真的組合行程加真的對話行程） > 清單列掛上、/plan 進出、同意後下一步之前寫下離開模式"
+origin = "harness/packages/nexus-plugin-plan-mode/src/index.ts:30"
+behavior = "同意計劃後，下一步之前寫下離開模式"
+mutation = "plan-approve-not-queued"
+why = "日誌最後少了一顆 `plan/mode { active: false }`"
+at = "src/kernel-conformance.integration.batch4a.test.ts:246"
+asserts = 8
+proved = "第六個：plan/mode 的順序"
+
+[[proof]]
+id = "b4a-4"
+test = "ts:src/kernel-conformance.integration.batch4a.test.ts > 批 4a 在組合模式的 serve：/plan 與 exit_plan_mode（真的組合行程加真的對話行程） > 關掉審核那一題：這一輪在工具之後收掉，不再叫模型"
+origin = "harness/packages/nexus-plugin-plan-mode/src/index.ts:49"
+behavior = "關掉審核那一題，這一輪在工具之後收掉"
+mutation = "plan-dismiss-no-conclude"
+why = "沒收掉就又叫一次模型，畫面出現「不該被叫到」"
+at = "src/kernel-conformance.integration.batch4a.test.ts:271"
+asserts = 3
+proved = "第三個：不再叫模型"
+
+[[proof]]
+id = "b4a-5"
+test = "ts:src/kernel-conformance.integration.batch4a.test.ts > 批 4a 在組合模式的樹：指引段與卸載（真的樹、真的葉子薄層、真的內核、真的組裝） > 新 thread 拿到指引與工具；列拿掉之後來源撤掉，新 thread 兩樣都沒有"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "列拿掉之後它登記的逐條 thread 來源要撤掉"
+mutation = "leaf-release-keeps-registrations"
+why = "收掉那一列之後來源還掛著"
+at = "src/kernel-conformance.integration.batch4a.test.ts:364"
+asserts = 10
+proved = "第六個：來源歸零"
