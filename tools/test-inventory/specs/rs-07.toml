@@ -967,6 +967,7 @@ mutation = "cpu-wait-dropped-m"
 why = "名稱講兩件事：等待時間算進去、合計夠就停。這一份改壞前者：測試直接把合計值餵給 Guard，不經過 demand_ns，看不見。後者看得見（cpu-wait-threshold）。名稱講的只證明得到一半，所以不確定"
 at = "src/supervisor/cpu.rs:224"
 asserts = 1
+verdict = "uncertain"
 proved = "無：這個改壞後仍綠"
 
 [[mutation]]
@@ -986,6 +987,7 @@ mutation = "cpu-wait-threshold-m"
 why = "0.95 不到門檻，沒停。這是名稱裡看得見的那一半；等待時間有沒有被算進去看不見（cpu-wait-dropped），所以不確定"
 at = "src/supervisor/cpu.rs:224"
 asserts = 1
+verdict = "uncertain"
 proved = "唯一的斷言"
 
 [[mutation]]
@@ -1256,6 +1258,7 @@ mutation = "cpu-restart-paused-m"
 why = "名稱講三件事：丟取樣、丟停住時間、照舊壓著。這一份改壞第二件：兩個斷言裡 heard_at 就是 r，沉默最多 25ms，扣得多只會飽和在 0，看不見。其他兩件看得見（cpu-restart-samples）。只證明得到一部分，所以不確定"
 at = "src/supervisor/cpu.rs:402"
 asserts = 4
+verdict = "uncertain"
 proved = "無：這個改壞後仍綠"
 
 [[mutation]]
@@ -1275,6 +1278,7 @@ mutation = "cpu-restart-samples-m"
 why = "first 還留著。停住時間歸零那一件看不見（cpu-restart-paused），所以不確定"
 at = "src/supervisor/cpu.rs:402"
 asserts = 4
+verdict = "uncertain"
 proved = "第 2 個：first 清掉"
 
 [[mutation]]
@@ -1294,6 +1298,7 @@ mutation = "cpu-sum-dropped-m"
 why = "名稱講的是相加，兩個斷言只看讀不讀得到（None／is_some），不看數值，看不見。所以不確定"
 at = "src/supervisor/cpu.rs:412"
 asserts = 2
+verdict = "uncertain"
 proved = "無：這個改壞後仍綠"
 
 [[mutation]]
@@ -1313,4 +1318,29 @@ mutation = "cpu-sum-path-m"
 why = "自己的行程也回 None。這只證明「讀得到」；相加那件沒有斷言（cpu-sum-dropped），所以不確定"
 at = "src/supervisor/cpu.rs:412"
 asserts = 2
+verdict = "uncertain"
 proved = "第 2 個：讀得到"
+
+[[note]]
+run = "rs-07-0055"
+why = "跑的那份規格漏寫 verdict = \"uncertain\"（排版腳本沒帶出這一欄），結論本來就是不確定；補上後重跑，改壞不變"
+
+[[note]]
+run = "rs-07-0056"
+why = "跑的那份規格漏寫 verdict = \"uncertain\"（排版腳本沒帶出這一欄），結論本來就是不確定；補上後重跑，改壞不變"
+
+[[note]]
+run = "rs-07-0058"
+why = "跑的那份規格漏寫 verdict = \"uncertain\"（排版腳本沒帶出這一欄），結論本來就是不確定；補上後重跑，改壞不變"
+
+[[note]]
+run = "rs-07-0059"
+why = "跑的那份規格漏寫 verdict = \"uncertain\"（排版腳本沒帶出這一欄），結論本來就是不確定；補上後重跑，改壞不變"
+
+[[note]]
+run = "rs-07-0065"
+why = "跑的那份規格漏寫 verdict = \"uncertain\"（排版腳本沒帶出這一欄），結論本來就是不確定；補上後重跑，改壞不變"
+
+[[note]]
+run = "rs-07-0066"
+why = "跑的那份規格漏寫 verdict = \"uncertain\"（排版腳本沒帶出這一欄），結論本來就是不確定；補上後重跑，改壞不變"
