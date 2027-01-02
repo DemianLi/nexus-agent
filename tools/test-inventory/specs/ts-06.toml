@@ -674,6 +674,7 @@ at = "src/kernel-leaf.integration.system-prompt-row.test.ts:112"
 asserts = 3
 proved = "第 1 個：第一列照常"
 at_note = "這一行是 expect，personaOf 在那一行裡拋出：第一列不是 active"
+top = "src/kernel-leaf.integration.system-prompt-row.test.ts:78"
 
 # ── kernel-leaf.integration.system-prompt.test.ts ──
 
@@ -824,10 +825,10 @@ feature = "blocks：領域包與組織設定兩塊"
 [[proof]]
 id = "sp-7"
 test = "ts:src/kernel-leaf.integration.system-prompt.test.ts > 送給模型的系統提示詞跟基準逐位元組相同：組合模式（真的內核、真的對話行程） > 模板寫壞：serve 起得來，thread 建不起來，不會組出一條沒有 persona 的 thread"
-origin = "harness/apps/harness/src/startup-audit.ts:39"
+origin = "harness/apps/harness/src/startup-audit.ts:40"
 behavior = "模板寫壞時 serve 起得來，但 thread 建不起來"
-mutation = "sp-system-prompt-not-mandatory"
-why = "那一列照樣在掛載時掉，但不再是必掛列，thread 照建、沒有 persona，不回拒絕"
+mutation = "sp-unknown-variable-kept"
+why = "掛載與組裝都不再拋，thread 建得起來，字面的 {{modle}} 送給模型"
 at = "src/kernel-leaf.integration.system-prompt.test.ts:76"
 asserts = 2
 proved = "第 1 個：被拒"
@@ -910,8 +911,9 @@ id = "it-4"
 test = "ts:src/kernel-leaf.integration.test.ts > 核心掛列：真的組合行程加真的葉子薄層（#3444） > 過時回報：舊世代送來的 failed 被內核丟掉，新世代的那一列照樣起來"
 origin = "docs/internals/kernel-semantics.md:206"
 behavior = "舊世代送來的回報丟棄，新世代那一列照樣起來"
-mutation = "it-stale-not-dropped"
-why = "舊 failed 被收下，內核記 echo 失敗"
+mutation = "it-seq-reset-no-era"
+verdict = "uncertain"
+why = "試了三種改壞（過時檢查只擋 disposed、判出過時後漏 return、換世代時序號歸零且只比序號），舊 failed 被收下後那一列停在 Failed、不會再起來，三次都紅在 239 行的 until，走不到 244 的斷言。239 是等待不是斷言"
 at = "src/kernel-leaf.integration.test.ts:244"
 asserts = 4
 proved = "第 2 個：沒有 Failed"
@@ -1078,19 +1080,6 @@ proved = "第 1 個：寫得出檔案"
 feature = "native 迴圈"
 origin_note = "這是對照組，守的是前四條的情境本身寫得出檔，只寫在測試名稱"
 
-[[mutation]]
-id = "sp-system-prompt-not-mandatory"
-how = "system-prompt 那一列漏了必掛的標記"
-[[mutation.edits]]
-path = "harness/apps/harness/src/plugin-row-rules.ts"
-old = """    pluginName: 'system-prompt',
-    reload: 'next-thread',
-    startupFailure: 'always',
-"""
-new = """    pluginName: 'system-prompt',
-    reload: 'next-thread',
-"""
-
 [[note]]
 run = "ts-06-0037"
 why = "綠：只拿掉掛載時的模板檢查，組 thread 時渲染仍然拋，thread 一樣建不起來。改成拿掉必掛標記（那一列掉了但 thread 照建），出處改指 startup-audit.ts:39"
@@ -1098,3 +1087,31 @@ why = "綠：只拿掉掛載時的模板檢查，組 thread 時渲染仍然拋�
 [[note]]
 run = "ts-06-0041"
 why = "紅在 239 行的 until：只收下舊 failed 時那一列停在 Failed，永遠起不來，紅的是等待不是斷言。改成過時回報全部照收（漏 return），讓那一列起得來、紅在沒有 Failed 的斷言"
+
+[[mutation]]
+id = "sp-unknown-variable-kept"
+how = "模板裡不認得的變數原樣留著，不拋"
+[[mutation.edits]]
+path = "harness/packages/nexus-system-prompt/src/index.ts"
+old = "    if (!Object.hasOwn(variables, name)) {\n"
+new = "    if (!Object.hasOwn(variables, name)) {\n      result += text.slice(last, open + group[0].length);\n      last = open + group[0].length;\n      continue;\n    }\n    if (!Object.hasOwn(variables, name)) {\n"
+
+[[mutation]]
+id = "it-seq-reset-no-era"
+how = "換世代時序號歸零，而過時判斷只比序號不比世代"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "            x.era += 1;\n"
+new = "            x.era += 1;\n            x.next_seq = 1;\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "        if strict && (report.era != x.era || !expected) {"
+new = "        if strict && !expected {"
+
+[[note]]
+run = "ts-06-0047"
+why = "綠：system-prompt 那一列掛失敗時整份提交被內核退回，拿掉必掛標記 thread 一樣建不起來。改成讓模板檢查本身放過不認得的變數"
+
+[[note]]
+run = "ts-06-0048"
+why = "漏 return 仍紅在 239 的 until：舊 failed 讓那一列停在 Failed 起不來。第三種改壞試過後標不確定"
