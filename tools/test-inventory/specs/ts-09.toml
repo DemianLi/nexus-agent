@@ -170,6 +170,7 @@ origin = "harness/apps/harness/src/plugin-config.ts:851"
 behavior = "v2 插件用 manifest id 佔用 `session-persistence` 時不掛"
 feature = "v2 插件（manifest id）"
 mutation = "rc-v2-name-from-export-only"
+literal_note = "`name` 是讀模組具名匯出的屬性名，跟測試案例名稱裡的字重疊只是巧合；改壞是「只看具名匯出」，不認任何一個案例的值"
 why = "它沒有具名匯出的 name，檢查看不到 manifest id，被掛上、日誌寫了出來"
 at = "src/per-thread.integration.mcp-runtime-config.test.ts:417"
 asserts = 4
@@ -299,3 +300,7 @@ why = "同 ts-09-0007：行號寫錯，同一個斷言"
 [[note]]
 run = "ts-09-0012"
 why = "同 ts-09-0007：行號寫錯，同一個斷言"
+
+[[note]]
+run = "ts-09-0018"
+why = "紅在預期的行，只是規格少了 literal_note，補上後重跑"
