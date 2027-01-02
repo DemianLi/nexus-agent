@@ -269,6 +269,7 @@ behavior = "沒寫鍵的 `:` 後面同一行接區塊集合，Rust 回 `EMPTY_KE
 mutation = "cred-no-empty-key-for-bare-colon"
 why = "第一筆照樣拒絕，但錯誤碼變成 EXPLICIT_KEY_NOT_ALLOWED"
 at = "host/tests/credentials.rs:373"
+literal_note = "EXPLICIT_KEY_NOT_ALLOWED 是產品另一條分支本來就回的錯誤碼；改壞對所有沒寫鍵的 `:` 都生效，不看測試的輸入"
 asserts = 3
 proved = "錯誤碼與位置那一個；第一筆"
 rows = 7
@@ -352,3 +353,7 @@ why = "第一版改壞是超過上限的層照樣留子節點：整支測試執�
 [[note]]
 run = "rs-03-0014"
 why = "第一版改壞是沒寫鍵的 `:` 不算空鍵：那一筆整份被收下，紅在第 372 行的 expect_err，不是名稱講的錯誤碼。換成錯誤碼歸錯的改壞，紅在 373"
+
+[[note]]
+run = "rs-03-0019"
+why = "紅在 373，但改壞用了測試裡也有的錯誤碼字串，規格沒寫 literal_note；補寫後規格變了，重跑"
