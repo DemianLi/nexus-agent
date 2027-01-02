@@ -1376,8 +1376,8 @@ id = "si-5"
 test = "ts:src/sandbox-spawner.integration.test.ts > 真的 spawner 跑 rg > 全權模式：讀得到外面"
 origin = "harness/apps/harness/src/sandbox-protocol.ts:16"
 behavior = "全權模式不上 Landlock"
-mutation = "full-access-sent-as-workspace-write"
-why = "空的讀根下被 Landlock 擋住，結束碼不是 0"
+mutation = "full-access-sent-as-narrow-read-only"
+why = "工具起得來但讀不到根外的檔，結束碼是 2"
 at = "src/sandbox-spawner.integration.test.ts:165"
 asserts = 1
 proved = "唯一的斷言"
@@ -1419,10 +1419,38 @@ proved = "唯一的斷言"
 [[proof]]
 id = "si-9"
 test = "ts:src/sandbox-spawner.integration.test.ts > 真的 spawner 跑 rg > spawner 被殺：跑到一半的搜尋結束、不會掛住，退避之後下一次搜尋成功"
-origin = "harness/apps/harness/src/sandbox-spawner-client.ts:8"
-behavior = "退避過後下一次搜尋起得了新的一代"
-mutation = "retry-never-clears"
-why = "退避旗標一直在，之後每次都回 sandbox-unavailable"
-at = "src/sandbox-spawner.integration.test.ts:255"
+origin = "harness/apps/harness/src/sandbox-spawner-client.ts:5"
+behavior = "spawner 結束時，跑到一半的工具以 sandbox-unavailable 收場"
+mutation = "close-settles-wrong-reason"
+why = "跑到一半的那支回的是 launch-failed"
+at = "src/sandbox-spawner.integration.test.ts:252"
 asserts = 4
-proved = "第 3 個：退避之後搜尋成功"
+proved = "第 2 個：被殺那一代上的工具以 sandbox-unavailable 結束"
+
+[[mutation]]
+id = "full-access-sent-as-narrow-read-only"
+how = "全權模式被當成只給執行檔與起點目錄可讀的唯讀"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-spawner-client.ts"
+old = "'danger-full-access': 'full-access',"
+new = "'danger-full-access': 'read-only',"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-spawner-client.ts"
+old = "          readable: request.readable,\n"
+new = "          readable:\n            request.mode === 'danger-full-access' ? [request.executable, request.cwd] : request.readable,\n"
+
+[[mutation]]
+id = "close-settles-wrong-reason"
+how = "spawner 關掉時把還在跑的工具當成一般啟動失敗收掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-spawner-client.ts"
+old = "        entry.settle({ kind: 'failed', reason: 'sandbox-unavailable' });"
+new = "        entry.settle({ kind: 'failed', reason: 'launch-failed' });"
+
+[[note]]
+run = "ts-12-0080"
+why = "改壞讓 rg 根本起不來，紅在前面的 throw（162），不是讀根外那一點；換成起得來但讀不到"
+
+[[note]]
+run = "ts-12-0081"
+why = "改壞讓之後每次都失敗，poll 的 5 秒等於整條逾時，只紅在逾時不是斷言；換成弄壞跑到一半那一支的結局"
