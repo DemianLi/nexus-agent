@@ -363,20 +363,24 @@ proved = "第 1 個（迴圈）：第 2 筆，解碼後的帳號"
 # ── leaf_bridge.rs（1 條）──
 
 [[mutation]]
-id = "lb-stale-ignores-expectation"
-how = "判過時只看世代號，不看序號與種類跟期望合不合"
+id = "lb-stale-falls-through"
+how = "判成過時只計數，漏了 return，照樣改狀態"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
-old = "        if strict && (report.era != x.era || !expected) {"
-new = "        let _ = expected;\n        if strict && report.era != x.era {"
+old = "            x.stale_dropped += 1;\n            return Verdict::Stale;"
+new = "            x.stale_dropped += 1;"
 
 [[proof]]
 id = "lb-invariants"
 test = "rs:host/tests/leaf_bridge.rs > the_bridge_carries_the_protocol_and_the_invariants_hold"
 origin = "docs/internals/kernel-semantics.md:224"
 behavior = "經真的橋跑故障注入，五條不變量都守得住、靜止後收斂"
-mutation = "lb-stale-ignores-expectation"
+mutation = "lb-stale-falls-through"
 why = "重送或重排的舊回報照收，葉子端與內核的狀態對不上，出現違反"
 at = "host/tests/leaf_bridge.rs:30"
 asserts = 5
 proved = "第 1 個：沒有任何違反"
+
+[[note]]
+run = "rs-06-0016"
+why = "原本的改壞只不看序號與種類，仍綠：序號不重用、橋上送達有序，同世代內對不上期望的舊回報在這批亂數種子裡沒造成違反。改成過時回報照樣套用"
