@@ -696,18 +696,19 @@ test = "rs:host/tests/kernel_commit.rs > a_candidate_may_provide_the_same_name_w
 origin = "docs/internals/kernel-semantics.md:106"
 behavior = "候選的服務先暫存，名字表仍指著舊提供者"
 mutation = "staged-published-early"
-why = "候選一 apply 就搶了名字表，讀到 2"
-at = "host/tests/kernel_commit.rs:371"
+why = "候選一 apply 就搶了名字表，名字表指著還沒 ACTIVE 的候選，切換之前讀服務拿到 Inactive，斷言裡的 unwrap 拋"
+at = "host/tests/kernel_commit.rs:372"
 asserts = 5
 proved = "第 3 個：切換之前讀到舊的 1"
+at_note = "紅在 assert_eq 引數裡的 unwrap：同一個斷言敘述，讀不到舊的 1 就是它要驗的"
 
 [[proof]]
 id = "kc-8"
 test = "rs:host/tests/kernel_commit.rs > rows_added_together_see_each_others_services_before_the_switch"
 origin = "docs/internals/kernel-semantics.md:106"
 behavior = "同一次提交裡新加的提供者與消費者在切換前看得到彼此"
-mutation = "candidates-cannot-see-staged"
-why = "消費者看不到暫存的提供者，停在等待，提交失敗"
+mutation = "candidates-see-only-replacements"
+why = "試了三種都是綠的（見 note）：看不到暫存的服務時，消費者停在等待、缺的清單是空的，照「只是缺服務」放行切換，切換後照樣綁上變 Active；這條只在切換完才看狀態，看不出切換前看不看得到。留給覆核，不算已證明"
 at = "host/tests/kernel_commit.rs:394"
 asserts = 2
 proved = "第 1 個：Committed"
@@ -782,3 +783,27 @@ proved = "simulate 裡的「失敗時舊樹被動了」；測試本身沒有斷�
 rows = 300
 at_note = "測試本身只有迴圈呼叫 simulate，斷言都在 simulate 裡"
 top = "host/tests/kernel_commit.rs:634"
+
+[[note]]
+run = "rs-04-0031"
+why = "紅在 372 不是 371：同一個 assert_eq 敘述，值在下一行取，名字表指著候選時 service() 回 Inactive，unwrap 在比較前就拋"
+
+[[note]]
+run = "rs-04-0033"
+why = "改壞有效、紅在該紅的地方（提交輔助函式的 expect，回溯裡由測試第 496 行走進去），但工具對不回行號：回溯印的是 tests/kernel_commit.rs，名單上是 host/tests/kernel_commit.rs，own_line 比不到，at 是空的。工具問題，沒有自己改，留給覆核"
+
+[[note]]
+run = "rs-04-0043"
+why = "同 rs-04-0033：紅在 simulate 的「失敗時舊樹被動了」（634），回溯裡由測試第 663 行走進去，工具對不回行號。這條自己沒有斷言，任何改壞都只會紅在輔助函式，這個工具記不下來"
+
+[[mutation]]
+id = "candidates-see-only-replacements"
+how = "解析時只把「頂替舊列」的候選暫存的服務算給別的候選看"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                    if *n == name\n"
+new = "                    if *n == name\n                        && commit.successors.values().any(|c| self.store.get(*uid).is_some_and(|i| i.owner == *c))\n"
+
+[[note]]
+run = "rs-04-0042"
+why = "綠：候選看不到彼此暫存的服務時提交照樣切換（缺的清單是空的，當成只缺服務），切換後消費者綁上變 Active"
