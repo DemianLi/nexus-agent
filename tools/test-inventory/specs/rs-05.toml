@@ -2230,3 +2230,15 @@ top = "host/tests/kernel_event.rs:953"
 at_note = "順序比對寫在輔助函式 check_dispatch 第 953 行，由這一行呼叫"
 rows = 300
 
+
+[[note]]
+run = "rs-05-0113"
+why = "紅在輔助函式 check_dispatch 的順序比對（模擬抓到順序錯了），工具認不出測試本體的行。三種改壞都紅在那裡"
+
+[[note]]
+run = "rs-05-0114"
+why = "紅在輔助函式 check_dispatch 的順序比對（模擬抓到順序錯了），工具認不出測試本體的行。三種改壞都紅在那裡"
+
+[[note]]
+run = "rs-05-0115"
+why = "紅在輔助函式 check_dispatch 的順序比對（模擬抓到順序錯了），工具認不出測試本體的行。三種改壞都紅在那裡"
