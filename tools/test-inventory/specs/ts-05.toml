@@ -1801,3 +1801,532 @@ why = "「失敗記成中止」只改日誌，畫面狀態來自收尾 frame，�
 [[note]]
 run = "ts-05-0099"
 why = "整段文字清空會讓那一輪直接出錯（紅在 errorCode），不是名稱講的「回的是覆寫的腳本」。改成只切掉最後一個字"
+
+# ── kernel-leaf.integration.plugins.test.ts（掛上、呼叫） ──
+
+[[mutation]]
+id = "echo-separator-halfwidth"
+how = "回聲的分隔符號寫成半形冒號"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-echo/src/index.ts"
+old = "content: `${prefix}：${message}`"
+new = "content: `${prefix}:${message}`"
+
+[[proof]]
+id = "pm-1"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > echo：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/packages/nexus-plugin-echo/src/index.ts:4"
+behavior = "echo 工具把輸入原樣回聲"
+feature = "echo"
+mutation = "echo-separator-halfwidth"
+why = "只有 echo 的回覆文字變了"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:197"
+asserts = 1
+proved = "名冊 echo 的回覆文字"
+
+[[mutation]]
+id = "submit-reply-lists-keys"
+how = "回覆列的是欄位名，不是寫進去的值"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-submit-record/src/index.ts"
+old = "formatCsvRow(Object.values(args.record))}`"
+new = "formatCsvRow(Object.keys(args.record))}`"
+
+[[proof]]
+id = "pm-2"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > submit-record：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/packages/nexus-plugin-submit-record/src/index.ts:2"
+behavior = "核准後把記錄寫出去，回覆寫了什麼值"
+feature = "submit-record"
+mutation = "submit-reply-lists-keys"
+why = "回覆變成欄位名；只有它走這支"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:219"
+asserts = 1
+proved = "名冊 submit-record 的回覆文字"
+
+[[mutation]]
+id = "mcp-host-absent-reason-lost"
+how = "缺宿主的錯誤漏了講是哪個參數"
+[[mutation.edits]]
+path = "harness/apps/harness/src/composition-mcp-bridge.ts"
+old = "它沒帶 --host-socket，組合模式的 MCP 只經宿主連"
+new = "組合模式的 MCP 只經宿主連"
+
+[[proof]]
+id = "pm-3"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > mcp：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/apps/harness/src/kernel-leaf.integration.plugins.test.ts:231"
+behavior = "沒有宿主時 mcp 的工具呼叫失敗，錯誤講明是沒帶宿主"
+feature = "mcp"
+mutation = "mcp-host-absent-reason-lost"
+why = "錯誤不再講 --host-socket；只有 mcp 走這支"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:239"
+asserts = 1
+proved = "名冊 mcp：日誌講明沒帶 --host-socket"
+origin_note = "出處是測試檔的註解"
+
+[[mutation]]
+id = "ask-user-custom-dropped"
+how = "回給模型的答案漏了自填欄位"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-ask-user/src/index.ts"
+old = "            ...(item.custom !== undefined && { custom: item.custom }),\n"
+new = ""
+
+[[proof]]
+id = "pm-4"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > ask-user：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/packages/nexus-plugin-ask-user/src/index.ts:10"
+behavior = "回答原樣回給模型，含自填的 custom"
+feature = "ask-user"
+mutation = "ask-user-custom-dropped"
+why = "custom 不見了；只有 ask-user 走這支"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:288"
+asserts = 1
+proved = "名冊 ask-user 的答案內容"
+
+[[mutation]]
+id = "agent-instructions-truncated"
+how = "讀進來的指令檔切掉最後一個字"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-agent-instructions/src/index.ts"
+old = "files.push({ displayPath: candidate, readPath: path, content });"
+new = "files.push({ displayPath: candidate, readPath: path, content: content.slice(0, -1) });"
+
+[[proof]]
+id = "pm-5"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > agent-instructions：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/packages/nexus-plugin-agent-instructions/src/index.ts:2"
+behavior = "工作區的 AGENTS.md 整份注入成一則使用者訊息"
+feature = "agent-instructions"
+mutation = "agent-instructions-truncated"
+why = "日誌裡的內容少一個字，比不中整段"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:298"
+asserts = 1
+proved = "名冊 agent-instructions：日誌含整段指令"
+
+[[mutation]]
+id = "time-context-marker-not-attached"
+how = "注入的訊息記號寫到別的鍵上"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-time-context/src/index.ts"
+old = "additionalKwargs: { [TIME_CONTEXT_MARKER]: { sampledAt: at } }"
+new = "additionalKwargs: { timeContext: { sampledAt: at } }"
+
+[[proof]]
+id = "pm-6"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > time-context：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/packages/nexus-plugin-time-context/src/index.ts:2"
+behavior = "注入的時間訊息帶 time-context 的記號"
+feature = "time-context"
+mutation = "time-context-marker-not-attached"
+why = "日誌裡沒有 nexus.timeContext"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:307"
+asserts = 1
+proved = "名冊 time-context：日誌有記號"
+literal_note = "`timeContext` 是寫錯的鍵名，不是認這個案例的值"
+
+[[mutation]]
+id = "todo-counts-swapped"
+how = "回覆的 pending 件數拿 in_progress 的去填"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-todo/src/index.ts"
+old = "`Updated todo list: ${count('pending')} pending, ` +"
+new = "`Updated todo list: ${count('in_progress')} pending, ` +"
+
+[[proof]]
+id = "pm-7"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > todo：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/packages/nexus-plugin-todo/src/index.ts:51"
+behavior = "todo 的回覆照抄三種狀態各幾件"
+feature = "todo"
+mutation = "todo-counts-swapped"
+why = "變成 0 pending；只有 todo 走這支"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:329"
+asserts = 1
+proved = "名冊 todo 的回覆文字"
+literal_note = "`in_progress` 是產品自己的狀態名"
+
+[[mutation]]
+id = "present-path-prefixed"
+how = "回覆的路徑多了前導斜線"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-present/src/index.ts"
+old = "`Presented ${file.path}`"
+new = "`Presented /${file.path}`"
+
+[[proof]]
+id = "pm-8"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > present：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/packages/nexus-plugin-present/src/index.ts:5"
+behavior = "present 的結果是 `Presented <path>`"
+feature = "present"
+mutation = "present-path-prefixed"
+why = "回覆多一個斜線；只有 present 走這支"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:356"
+asserts = 1
+proved = "名冊 present 的回覆文字"
+
+[[mutation]]
+id = "memory-first-source-skipped"
+how = "登記來源時漏掉第一個"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-memory/src/index.ts"
+old = "for (const source of config.sources) handles.memory.addSource(source);"
+new = "for (const source of config.sources.slice(1)) handles.memory.addSource(source);"
+
+[[proof]]
+id = "pm-9"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > memory：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/packages/nexus-plugin-memory/src/index.ts:2"
+behavior = "memory 列掛上後設定的來源進得了模型看到的內容"
+feature = "memory"
+mutation = "memory-first-source-skipped"
+why = "唯一的來源沒登記，日誌裡沒有記憶內容"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:371"
+asserts = 1
+proved = "名冊 memory：日誌含記憶內容"
+
+[[mutation]]
+id = "skills-first-source-skipped"
+how = "登記技能來源時漏掉第一個"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-skills/src/index.ts"
+old = "for (const source of config.sources) handles.skillSources.addSource(source);"
+new = "for (const source of config.sources.slice(1)) handles.skillSources.addSource(source);"
+
+[[proof]]
+id = "pm-10"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > skills：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/packages/nexus-plugin-skills/src/index.ts:2"
+behavior = "skills 列掛上後來源裡的技能列得出來"
+feature = "skills"
+mutation = "skills-first-source-skipped"
+why = "唯一的來源沒登記，清單裡沒有 deploy"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:382"
+asserts = 1
+proved = "名冊 skills：清單列得出 deploy"
+
+[[mutation]]
+id = "skill-invocation-body-truncated"
+how = "注入的技能內容只取前一半"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-skills/src/invocation.ts"
+old = "content: deferred ? deferredInvocation(skill, bytes, budget) : rendered,"
+new = "content: deferred ? deferredInvocation(skill, bytes, budget) : rendered.slice(0, Math.floor(rendered.length / 2)),"
+
+[[proof]]
+id = "pm-11"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > skill-invocation：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/packages/nexus-plugin-skills/src/invocation.ts:6"
+behavior = "打 /<技能名> 時把那份技能內容注入"
+feature = "skill-invocation"
+mutation = "skill-invocation-body-truncated"
+why = "技能內文被切掉，日誌裡沒有整段"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:393"
+asserts = 1
+proved = "名冊 skill-invocation：日誌含技能內文"
+
+[[mutation]]
+id = "token-meter-unit-not-registered"
+how = "忘了註冊投影單元"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-token-meter/src/index.ts"
+old = "    handles.projections.register(tokenMeterUnit);\n"
+new = ""
+
+[[proof]]
+id = "pm-12"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > token-meter：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/packages/nexus-plugin-token-meter/src/index.ts:2"
+behavior = "token-meter 的投影送得到下行"
+feature = "token-meter"
+mutation = "token-meter-unit-not-registered"
+why = "歷史裡沒有它的投影鍵"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:402"
+asserts = 1
+proved = "名冊 token-meter 的投影鍵"
+
+[[mutation]]
+id = "request-snapshots-not-registered"
+how = "漏註冊第二個投影單元"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-trajectory/src/index.ts"
+old = "    handles.projections.register(requestSnapshotsUnit);\n"
+new = ""
+
+[[proof]]
+id = "pm-13"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > trajectory：一輪腳本對話呼叫到它，內核判 Active"
+origin = "harness/packages/nexus-plugin-trajectory/src/index.ts:4"
+behavior = "trajectory 註冊兩個投影單元"
+feature = "trajectory"
+mutation = "request-snapshots-not-registered"
+why = "少一個投影鍵"
+at = "src/kernel-leaf.integration.plugins.test.ts:478"
+at_note = "這一行呼叫的是名冊裡這個插件自己的斷言；`top` 是那一行"
+top = "src/kernel-leaf.integration.plugins.test.ts:411"
+asserts = 1
+proved = "名冊 trajectory 的兩個投影鍵"
+
+# ── kernel-leaf.integration.plugins.test.ts（卸載） ──
+
+[[mutation]]
+id = "tool-release-noop"
+how = "卸載時工具的登記沒有真的收回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "stageAdoption(scope, () => tree.adoptKernelTool(scope.plugin, tool, options));"
+new = "stageAdoption(scope, () => {\n            tree.adoptKernelTool(scope.plugin, tool, options);\n            return () => {};\n          });"
+
+[[mutation]]
+id = "gate-release-noop"
+how = "卸載時函式閘門的登記沒有真的收回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "          const gate = tree.authorizeKernelGate(scope.plugin, { listener });\n          return stageAdoption(scope, () => tree.adoptKernelGate(scope.plugin, gate));"
+new = "          const gate = tree.authorizeKernelGate(scope.plugin, { listener });\n          return stageAdoption(scope, () => {\n            tree.adoptKernelGate(scope.plugin, gate);\n            return () => {};\n          });"
+
+[[mutation]]
+id = "result-release-noop"
+how = "卸載時結果觀察者沒有真的收回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "stageAdoption(scope, () => tree.adoptKernelResult(scope.plugin, listener));"
+new = "stageAdoption(scope, () => {\n            tree.adoptKernelResult(scope.plugin, listener);\n            return () => {};\n          });"
+
+[[mutation]]
+id = "prestep-release-noop"
+how = "卸載時 pre-step 監聽沒有真的收回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "stageAdoption(scope, () => tree.adoptKernelPreStep(scope.plugin, name, listener));"
+new = "stageAdoption(scope, () => {\n            tree.adoptKernelPreStep(scope.plugin, name, listener);\n            return () => {};\n          });"
+
+[[mutation]]
+id = "memory-release-noop"
+how = "卸載時記憶來源沒有真的收回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "stageAdoption(scope, () => tree.adoptKernelMemorySource(scope.plugin, path)),"
+new = "stageAdoption(scope, () => {\n            tree.adoptKernelMemorySource(scope.plugin, path);\n            return () => {};\n          }),"
+
+[[mutation]]
+id = "skill-source-release-noop"
+how = "卸載時技能來源沒有真的收回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "stageAdoption(scope, () => tree.adoptKernelSkillSource(scope.plugin, path)),"
+new = "stageAdoption(scope, () => {\n            tree.adoptKernelSkillSource(scope.plugin, path);\n            return () => {};\n          }),"
+
+[[mutation]]
+id = "projection-release-noop"
+how = "卸載時投影單元沒有真的收回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "stageAdoption(scope, () => tree.adoptKernelProjection(scope.plugin, unit)),"
+new = "stageAdoption(scope, () => {\n            tree.adoptKernelProjection(scope.plugin, unit);\n            return () => {};\n          }),"
+
+[[mutation]]
+id = "mcp-registers-nothing"
+how = "mcp 插件沒有掛上它的工具來源"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-mcp/src/index.ts"
+old = "    registry.threadSource((thread) => mountServer(thread, config, hosts), {\n      services: HOST_SERVICES,\n    });\n"
+new = "    void mountServer;\n"
+
+[[proof]]
+id = "pu-1"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > echo：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "echo"
+mutation = "tool-release-noop"
+why = "echo 的工具還在樹上"
+at = "src/kernel-leaf.integration.plugins.test.ts:811"
+asserts = 16
+proved = "工具消失"
+also_red = ["ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > submit-record：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > ask-user：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > todo：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > present：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"]
+also_red_why = "這一類登記走同一段收回，一起紅的都是登記了同一類的插件；這一條登記的正是這一類，紅在自己那一類的收回斷言"
+
+[[proof]]
+id = "pu-2"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > submit-record：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "submit-record"
+mutation = "gate-release-noop"
+why = "閘門還掛著；只有它登記函式閘門"
+at = "src/kernel-leaf.integration.plugins.test.ts:814"
+asserts = 16
+proved = "閘門收回"
+
+[[proof]]
+id = "pu-3"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > mcp：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "mcp"
+mutation = "mcp-registers-nothing"
+why = "收回 0 筆登記"
+at = "src/kernel-leaf.integration.plugins.test.ts:810"
+asserts = 16
+proved = "收回至少一筆登記"
+
+[[proof]]
+id = "pu-4"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > ask-user：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "ask-user"
+mutation = "tool-release-noop"
+why = "ask-user 的工具還在樹上"
+at = "src/kernel-leaf.integration.plugins.test.ts:811"
+asserts = 16
+proved = "工具消失"
+also_red = ["ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > echo：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > submit-record：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > todo：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > present：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"]
+also_red_why = "這一類登記走同一段收回，一起紅的都是登記了同一類的插件；這一條登記的正是這一類，紅在自己那一類的收回斷言"
+
+[[proof]]
+id = "pu-5"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > agent-instructions：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "agent-instructions"
+mutation = "prestep-release-noop"
+why = "pre-step 監聽還掛著"
+at = "src/kernel-leaf.integration.plugins.test.ts:812"
+asserts = 16
+proved = "pre-step 收回"
+also_red = ["ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > time-context：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > skill-invocation：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"]
+also_red_why = "這一類登記走同一段收回，一起紅的都是登記了同一類的插件；這一條登記的正是這一類，紅在自己那一類的收回斷言"
+
+[[proof]]
+id = "pu-6"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > time-context：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "time-context"
+mutation = "prestep-release-noop"
+why = "pre-step 監聽還掛著"
+at = "src/kernel-leaf.integration.plugins.test.ts:812"
+asserts = 16
+proved = "pre-step 收回"
+also_red = ["ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > agent-instructions：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > skill-invocation：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"]
+also_red_why = "這一類登記走同一段收回，一起紅的都是登記了同一類的插件；這一條登記的正是這一類，紅在自己那一類的收回斷言"
+
+[[proof]]
+id = "pu-7"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > todo：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "todo"
+mutation = "tool-release-noop"
+why = "todo 的工具還在樹上"
+at = "src/kernel-leaf.integration.plugins.test.ts:811"
+asserts = 16
+proved = "工具消失"
+also_red = ["ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > echo：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > submit-record：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > ask-user：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > present：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"]
+also_red_why = "這一類登記走同一段收回，一起紅的都是登記了同一類的插件；這一條登記的正是這一類，紅在自己那一類的收回斷言"
+
+[[proof]]
+id = "pu-8"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > present：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "present"
+mutation = "result-release-noop"
+why = "結果觀察者還掛著；只有它登記"
+at = "src/kernel-leaf.integration.plugins.test.ts:813"
+asserts = 16
+proved = "結果觀察者收回"
+
+[[proof]]
+id = "pu-9"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > memory：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "memory"
+mutation = "memory-release-noop"
+why = "記憶來源還在；只有它登記"
+at = "src/kernel-leaf.integration.plugins.test.ts:815"
+asserts = 16
+proved = "記憶來源收回"
+
+[[proof]]
+id = "pu-10"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > skills：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "skills"
+mutation = "skill-source-release-noop"
+why = "技能來源還在；只有它登記"
+at = "src/kernel-leaf.integration.plugins.test.ts:816"
+asserts = 16
+proved = "技能來源收回"
+
+[[proof]]
+id = "pu-11"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > skill-invocation：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "skill-invocation"
+mutation = "prestep-release-noop"
+why = "pre-step 監聽還掛著"
+at = "src/kernel-leaf.integration.plugins.test.ts:812"
+asserts = 16
+proved = "pre-step 收回"
+also_red = ["ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > agent-instructions：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > time-context：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"]
+also_red_why = "這一類登記走同一段收回，一起紅的都是登記了同一類的插件；這一條登記的正是這一類，紅在自己那一類的收回斷言"
+
+[[proof]]
+id = "pu-12"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > token-meter：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "token-meter"
+mutation = "projection-release-noop"
+why = "投影單元還在"
+at = "src/kernel-leaf.integration.plugins.test.ts:816"
+asserts = 16
+proved = "投影收回"
+also_red = ["ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > trajectory：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"]
+also_red_why = "這一類登記走同一段收回，一起紅的都是登記了同一類的插件；這一條登記的正是這一類，紅在自己那一類的收回斷言"
+
+[[proof]]
+id = "pu-13"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > trajectory：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "trajectory"
+mutation = "projection-release-noop"
+why = "投影單元還在"
+at = "src/kernel-leaf.integration.plugins.test.ts:816"
+asserts = 16
+proved = "投影收回"
+also_red = ["ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > token-meter：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"]
+also_red_why = "這一類登記走同一段收回，一起紅的都是登記了同一類的插件；這一條登記的正是這一類，紅在自己那一類的收回斷言"
