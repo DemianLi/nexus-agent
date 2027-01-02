@@ -1902,11 +1902,11 @@ proved = "第 4 個：by 是 server"
 
 [[mutation]]
 id = "fdj1"
-how = "正在扣著的線不理客戶端的中止"
+how = "中止之後晚一秒才收線"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-downlinks.ts"
-old = "    const drop = (): void => {\n      finish();"
-new = "    const drop = (): void => {\n      if (stopWaiting !== undefined) return;\n      finish();"
+old = "    else signal.addEventListener('abort', drop, { once: true });"
+new = "    else signal.addEventListener('abort', () => setTimeout(drop, 1_000), { once: true });"
 
 [[proof]]
 id = "fd-j1"
@@ -1915,18 +1915,18 @@ origin = "harness/apps/harness/src/front-downlinks.ts:79"
 behavior = "扣著的時候客戶端斷線要馬上收掉"
 feature = "客戶端斷線"
 mutation = "fdj1"
-why = "線沒放掉"
-at = "src/front-downlinks.test.ts:399"
+why = "這條量「馬上」只靠整條逾時。試過兩種：「正在扣著時不理中止」（ts-01-0135）只紅在整條逾時、沒有落在斷言；「中止之後晚一秒才收線」仍綠。測試沒有限時的斷言，收得慢看不出來，收不掉只看得到逾時"
+verdict = "uncertain"
 asserts = 3
-proved = "第 1 個"
+proved = "無：沒有一種改壞紅在斷言"
 
 [[mutation]]
 id = "fdj2"
-how = "停機時沒放掉扣著的線"
+how = "停機之後晚一秒才放掉扣著的線"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-downlinks.ts"
 old = "      for (const entry of set) entry.release();"
-new = "      for (const entry of set) void entry;"
+new = "      for (const entry of set) setTimeout(() => entry.release(), 1_000);"
 
 [[proof]]
 id = "fd-j2"
@@ -1935,18 +1935,18 @@ origin = "harness/apps/harness/src/front-downlinks.ts:6"
 behavior = "扣著的時候前台停機要馬上放掉"
 feature = "前台停機"
 mutation = "fdj2"
-why = "線沒放掉"
-at = "src/front-downlinks.test.ts:399"
+why = "這條量「馬上」只靠整條逾時。試過兩種：「停機時不放掉扣著的線」（ts-01-0136）只紅在整條逾時、沒有落在斷言；「停機之後晚一秒才放掉扣著的線」仍綠。測試沒有限時的斷言，收得慢看不出來，收不掉只看得到逾時"
+verdict = "uncertain"
 asserts = 3
-proved = "第 1 個"
+proved = "無：沒有一種改壞紅在斷言"
 
 [[mutation]]
 id = "fdk"
-how = "取消出錯的上游時漏接拒絕"
+how = "收線時順手掛上游的結束回呼，漏接拒絕"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-downlinks.ts"
 old = "      reader.cancel().catch(() => undefined);\n      // 要用 `close`：包在"
-new = "      void reader.cancel();\n      // 要用 `close`：包在"
+new = "      void reader.closed.finally(() => undefined);\n      reader.cancel().catch(() => undefined);\n      // 要用 `close`：包在"
 
 [[proof]]
 id = "fd-k"
@@ -1954,18 +1954,18 @@ test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 扣著
 origin = "harness/apps/harness/src/front-downlinks.ts:102"
 behavior = "取消一條出錯的上游不能留下沒人接的拒絕"
 mutation = "fdk"
-why = "取消出錯串流的拒絕沒人接"
-at = "src/front-downlinks.test.ts:415"
+why = "名稱講的是沒有沒人接的例外，測試沒有對它的斷言，只靠 vitest 抓整輪的未接拒絕。試過兩種：取消上游不接拒絕（ts-01-0137）仍綠；收線時多掛一個沒接拒絕的 closed 回呼，也跑過。兩條斷言（扣著、登記歸零）量的是別的東西"
+verdict = "uncertain"
 asserts = 2
-proved = "無：要看跑出來的結果"
+proved = "無：改壞後仍綠"
 
 [[mutation]]
 id = "fdl"
-how = "漏聽中止訊號"
+how = "中止之後晚一秒才收線"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-downlinks.ts"
-old = "    else signal.addEventListener('abort', drop, { once: true });\n"
-new = ""
+old = "    else signal.addEventListener('abort', drop, { once: true });"
+new = "    else signal.addEventListener('abort', () => setTimeout(drop, 1_000), { once: true });"
 
 [[proof]]
 id = "fd-l"
@@ -1973,18 +1973,22 @@ test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 客戶
 origin = "harness/apps/harness/src/front-downlinks.ts:79"
 behavior = "客戶端斷線時開著的線要馬上收掉"
 mutation = "fdl"
-why = "線沒收"
-at = "src/front-downlinks.test.ts:427"
+why = "這條量「馬上」只靠整條逾時。試過兩種：「漏聽中止訊號」（ts-01-0133）只紅在整條逾時、沒有落在斷言；「中止之後晚一秒才收線」仍綠。測試沒有限時的斷言，收得慢看不出來，收不掉只看得到逾時"
+verdict = "uncertain"
 asserts = 1
-proved = "無"
+proved = "無：沒有一種改壞紅在斷言"
 
 [[mutation]]
 id = "fdm"
-how = "停機之後的結束照樣扣著"
+how = "停機之後還多扣一秒才收"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-downlinks.ts"
 old = "if (this.#closed || this.#socketOf(threadId) !== socket) {"
 new = "if (this.#socketOf(threadId) !== socket) {"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "const timer = setTimeout(done, this.#waitMs);"
+new = "const timer = setTimeout(done, this.#closed ? 1_000 : this.#waitMs);"
 
 [[proof]]
 id = "fd-m"
@@ -1992,10 +1996,10 @@ test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 前台
 origin = "harness/apps/harness/src/front-downlinks.ts:6"
 behavior = "前台停機之後上游結束不扣"
 mutation = "fdm"
-why = "線被扣著"
-at = "src/front-downlinks.test.ts:438"
+why = "這條量「馬上」只靠整條逾時。試過兩種：「停機之後照樣扣著」（ts-01-0129）只紅在整條逾時、沒有落在斷言；「停機之後還多扣一秒才收」仍綠。測試沒有限時的斷言，收得慢看不出來，收不掉只看得到逾時"
+verdict = "uncertain"
 asserts = 1
-proved = "無"
+proved = "無：沒有一種改壞紅在斷言"
 
 [[mutation]]
 id = "fdn"
@@ -2631,11 +2635,11 @@ proved = "唯一的斷言"
 
 [[mutation]]
 id = "fdw6"
-how = "down 之後用 error 收線"
+how = "扣著等到 down 時只結束等待，框沒塞"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-downlinks.ts"
-old = "        controller.close();\n        reader.cancel().catch(() => undefined);\n      },"
-new = "        controller.error(new Error('行程沒了'));\n        reader.cancel().catch(() => undefined);\n      },"
+old = "        finish();\n        // 要用 `close`：`error` 會把佇列裡還沒送出的框一起丟掉。\n        controller.enqueue(new TextEncoder().encode(encodeSseFrame(event)));"
+new = "        const held = stopWaiting !== undefined;\n        finish();\n        if (!held) controller.enqueue(new TextEncoder().encode(encodeSseFrame(event)));"
 
 [[proof]]
 id = "fd-w6"
@@ -2643,18 +2647,22 @@ test = "ts:src/front-downlinks.test.ts > 下行登記本身 > 上游出錯後扣
 origin = "harness/apps/harness/src/front-downlinks.ts:118"
 behavior = "`down` 的框不能被收線丟掉"
 mutation = "fdw6"
-why = "讀到的是錯誤，框不見了"
+why = "框沒塞，讀到的是結束、沒有值"
 at = "src/front-downlinks.test.ts:684"
 asserts = 2
 proved = "第 1 個：讀得到框"
 
 [[mutation]]
 id = "fdw7"
-how = "讀回來之後漏看線是不是已經收了"
+how = "收到 down 之後的處理延到下一個微任務"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-downlinks.ts"
-old = "          if (finished) return;\n          if (chunk !== undefined) {"
-new = "          if (chunk !== undefined) {"
+old = "      down: (cause) => {\n        if (cause === undefined) {"
+new = "      down: (cause) => queueMicrotask(() => {\n        if (cause === undefined) {"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "        reader.cancel().catch(() => undefined);\n      },\n      release"
+new = "        reader.cancel().catch(() => undefined);\n      }),\n      release"
 
 [[proof]]
 id = "fd-w7"
@@ -2663,7 +2671,7 @@ origin = "none"
 behavior = "線收了之後才兌現的那塊丟掉，框照樣交到"
 origin_note = "只有測試註解寫這件事"
 mutation = "fdw7"
-why = "往收掉的串流塞資料，串流出錯，框讀不到"
+why = "已經兌現的那一塊搶在 down 之前被交出去，讀到的第一塊不是 process/down"
 at = "src/front-downlinks.test.ts:697"
 asserts = 2
 proved = "第 1 個：讀得到框"
@@ -3311,3 +3319,31 @@ also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收�
 also_red_why = "扣著時停機有兩道收法（放掉等待、中止上游），兩道都拿掉才看得到；另一種扣著的狀態走同一段，開著的那案靠中止上游，也一起紅"
 asserts = 8
 proved = "第 7 個：登記是 0"
+
+[[note]]
+run = "ts-01-0088"
+why = "紅在產品往已關的串流塞資料時拋的錯，沒有落在測試的哪一行斷言。換成把 down 的處理延到下一個微任務"
+
+[[note]]
+run = "ts-01-0089"
+why = "用 error 收線時，錯誤物件的堆疊落在呼叫 down 的第 682 行，不是斷言。換成扣著時不塞框"
+
+[[note]]
+run = "ts-01-0135"
+why = "紅在整條逾時，不是斷言。換成晚一秒才放，看限時的部分有沒有斷言"
+
+[[note]]
+run = "ts-01-0136"
+why = "紅在整條逾時，不是斷言。換成晚一秒才放，看限時的部分有沒有斷言"
+
+[[note]]
+run = "ts-01-0133"
+why = "紅在整條逾時，不是斷言。換成晚一秒才放，看限時的部分有沒有斷言"
+
+[[note]]
+run = "ts-01-0129"
+why = "紅在整條逾時，不是斷言。換成晚一秒才放，看限時的部分有沒有斷言"
+
+[[note]]
+run = "ts-01-0137"
+why = "取消上游不接拒絕仍綠：這一條上游的取消沒有回拒絕。換成收線時多掛一個沒接拒絕的回呼"
