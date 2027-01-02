@@ -1141,3 +1141,7 @@ why = "遞迴上限 native 也吃，兩個對照一起紅。改在只有 LangGra
 [[note]]
 run = "ts-06-0054"
 why = "轉接層的改壞 native 的對照也紅（native 的 serve 也經過它）。改在只有 LangGraph 用到回傳值的 createAgent 引數"
+
+[[note]]
+run = "ts-06-0055"
+why = "試了四種只想弄壞 LangGraph 那一邊的改壞（工具包裝、遞迴上限、轉接層的輸入、createAgent 的 middleware），每次 native 的對照也紅（四次的第 2 條都在同一個斷言），單獨跑 native 對照也紅，代表 native 也走到這些地方。dur-5 先留著未證明，交覆核"
