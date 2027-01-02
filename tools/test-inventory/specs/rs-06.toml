@@ -1065,3 +1065,941 @@ why = "改壞確實紅了（200 條裡 193 條拿到 EPIPE、讀不到 rejected�
 [[note]]
 run = "rs-06-0049"
 why = "改壞確實紅了（200 條裡 166 條拿到 EPIPE、讀不到 rejected），紅在輔助函式 assert_every_connection_read_the_rejection；這條自己沒有斷言，而 prove.py 從回溯拿到的路徑少了 host/ 前綴、認不出呼叫行，at 是空的。是工具的問題，本批不改工具，換改壞也一樣。算未證明，交覆核"
+
+# ── pair.rs（51 條）──
+
+[[mutation]]
+id = "pr-connected-inverted"
+how = "connected() 的判斷寫反"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "self.conn.is_some()\n    }"
+new = "self.conn.is_none()\n    }"
+
+[[mutation]]
+id = "pr-newer-version-accepted"
+how = "版本只擋比這一版舊的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "(Some(version), _) if version != PAIR_PROTOCOL_VERSION => {"
+new = "(Some(version), _) if version < PAIR_PROTOCOL_VERSION => {"
+
+[[mutation]]
+id = "pr-pid-not-checked"
+how = "兩處身分檢查都沒拿 pid 來比"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "self.leaf.is_some_and(|leaf| leaf != pid)"
+new = "self.leaf.is_some_and(|leaf| leaf == 0)"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "self.leaf.is_some_and(|leaf| leaf != pending.pid)"
+new = "self.leaf.is_some_and(|leaf| leaf == 0)"
+
+[[mutation]]
+id = "pr-leaf-pid-never-updated"
+how = "手上已經有葉子 pid 時不換成新的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "        self.leaf = Some(pid);\n    }"
+new = "        self.leaf.get_or_insert(pid);\n    }"
+
+[[mutation]]
+id = "pr-no-pid-refused-at-once"
+how = "葉子的 pid 還沒到就當場拒絕，沒看時限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "            (Some(_), None) if expired => {"
+new = "            (Some(_), None) => {"
+
+[[mutation]]
+id = "pr-judge-pid-not-checked"
+how = "判等著的連線時沒拿 pid 來比"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "self.leaf.is_some_and(|leaf| leaf != pending.pid)"
+new = "self.leaf.is_some_and(|leaf| leaf == 0)"
+
+[[mutation]]
+id = "pr-deadline-wrong-constant"
+how = "等著驗身分的時限拿成停滯時限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = ".map(|pending| pending.opened + PID_WAIT)"
+new = ".map(|pending| pending.opened + STALL_TIMEOUT)"
+
+[[mutation]]
+id = "pr-silent-never-expires"
+how = "沒送 hello 的不因逾時拒絕"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "            (None, _) if expired => Verdict::Refuse(RejectCode::Protocol, \"沒有在時限內送 hello\"),\n"
+new = ""
+
+[[mutation]]
+id = "pr-second-replaces-first"
+how = "已經有連線時，第二條直接頂掉第一條"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "            (Some(_), Some(_)) if self.conn.is_some() => {\n                Verdict::Refuse(RejectCode::Protocol, \"已經有連線\")\n            }\n"
+new = ""
+
+[[mutation]]
+id = "pr-pending-cap-off-by-one"
+how = "等著驗身分的上限差一"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "} else if self.pending.len() >= MAX_PENDING {"
+new = "} else if self.pending.len() > MAX_PENDING {"
+
+[[mutation]]
+id = "pr-before-hello-ignored"
+how = "hello 之前的別種框略過不管"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "Ok(_) => return Verdict::Refuse(RejectCode::Protocol, \"還沒 hello\"),"
+new = "Ok(_) => {}"
+
+[[mutation]]
+id = "pr-register-truncated"
+how = "登記只交出第一個工具名"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "self.events.push(PairEvent::Registered { tools, hooks });"
+new = "self.events.push(PairEvent::Registered {\n                    tools: tools.into_iter().take(1).collect(),\n                    hooks,\n                });"
+
+[[mutation]]
+id = "pr-attach-wrong-key"
+how = "attach 的 payload 鍵名寫錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "serde_json::json!({ \"threadId\": thread_id }),"
+new = "serde_json::json!({ \"thread_id\": thread_id }),"
+
+[[mutation]]
+id = "pr-parent-dropped"
+how = "葉子呼叫的 parent 沒帶給擁有者"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "parent: local.flatten(),"
+new = "parent: None,"
+
+[[mutation]]
+id = "pr-bad-parent-accepted"
+how = "沒檢查葉子給的 parent 在不在跑"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "} else if local == Some(None) {\n                    Some((ErrorCode::BadPayload, \"parent 不在跑\".to_string()))\n                } else if"
+new = "} else if"
+
+[[mutation]]
+id = "pr-method-echo-unclipped"
+how = "unknown_method 帶回整個 method 名稱"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "Some((ErrorCode::UnknownMethod, clip_method(&method).to_string()))"
+new = "Some((ErrorCode::UnknownMethod, method.clone()))"
+
+[[mutation]]
+id = "pr-chunk-seq-stuck"
+how = "送塊的序號沒遞增"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "        their.next += 1;\n"
+new = ""
+
+[[mutation]]
+id = "pr-chunk-limit-off-by-one"
+how = "剛好到上限的一塊也擋"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "if payload.len() > MAX_CHUNK_BYTES {"
+new = "if payload.len() >= MAX_CHUNK_BYTES {"
+
+[[mutation]]
+id = "pr-oversized-call-sent"
+how = "自己發的 call 超過一框沒擋"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "        if bytes.len() > MAX_FRAME {\n            return Err(SendError::TooLarge);\n        }\n"
+new = ""
+
+[[mutation]]
+id = "pr-cancel-unanswered"
+how = "葉子取消後沒回 cancelled 的 result"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "                    self.reply(call.id, failure(ErrorCode::Cancelled, \"\"));\n"
+new = ""
+
+[[mutation]]
+id = "pr-busy-off-by-one"
+how = "同時呼叫上限差一"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "let refusal = if conn.theirs.len() >= MAX_CALLS {"
+new = "let refusal = if conn.theirs.len() > MAX_CALLS {"
+
+[[mutation]]
+id = "pr-second-hello-ignored"
+how = "第二次 hello 略過不算違反"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "PairMessage::Hello { .. } => Err(\"又送了一次 hello\"),"
+new = "PairMessage::Hello { .. } => Ok(()),"
+
+[[mutation]]
+id = "pr-undecodable-ignored"
+how = "解不開的框略過"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "let message = decode(frame).map_err(|err| err.0)?;"
+new = "let Ok(message) = decode(frame) else {\n            return Ok(());\n        };"
+
+[[mutation]]
+id = "pr-frame-limit-off-by-one"
+how = "收框上限少一個位元組"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "Chan::from_fds(stream.into(), write.into(), MAX_FRAME)"
+new = "Chan::from_fds(stream.into(), write.into(), MAX_FRAME - 1)"
+
+[[mutation]]
+id = "pr-pid-not-voided"
+how = "斷線後葉子的 pid 沒作廢"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "        self.leaf = None;\n"
+new = ""
+
+[[mutation]]
+id = "pr-new-pid-keeps-old"
+how = "換成別的 pid 時沒斷掉舊連線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "        if self.conn.is_some() {\n            drop(self.disconnect(Disconnect::Replaced));"
+new = "        if self.conn.is_some() && self.leaf == Some(pid) {\n            drop(self.disconnect(Disconnect::Replaced));"
+
+[[mutation]]
+id = "pr-same-pid-keeps-old"
+how = "同一個 pid 再給一次時沒斷線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "        if self.conn.is_some() {\n            drop(self.disconnect(Disconnect::Replaced));"
+new = "        if self.conn.is_some() && self.leaf != Some(pid) {\n            drop(self.disconnect(Disconnect::Replaced));"
+
+[[mutation]]
+id = "pr-call-ignores-pause"
+how = "call() 沒看暫停線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "        conn.admit()?;\n        if conn.mine.len() >= MAX_CALLS {"
+new = "        if conn.mine.len() >= MAX_CALLS {"
+
+[[mutation]]
+id = "pr-resumed-without-refusal"
+how = "不管有沒有擋過，沒暫停就報 Resumed"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "if conn.refused && !conn.paused() {"
+new = "if !conn.paused() {"
+
+[[mutation]]
+id = "pr-no-outbox-limit"
+how = "排超過上限不斷線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "if conn.chan.queued() + payload.len() + 4 > OUTBOX_LIMIT {"
+new = "if conn.chan.queued() + payload.len() + 4 > usize::MAX {"
+
+[[mutation]]
+id = "pr-paused-stops-reading"
+how = "自己暫停時就不讀對方的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "        let frames = match conn.chan.receive() {\n            Ok(frames) => frames,\n            Err(err) => {"
+new = "        if conn.paused() {\n            return;\n        }\n        let frames = match conn.chan.receive() {\n            Ok(frames) => frames,\n            Err(err) => {"
+
+[[mutation]]
+id = "pr-progress-keeps-old-clock"
+how = "有寫出位元組不重置停滯計時"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "} else if conn.wrote || conn.stalled_since.is_none() {"
+new = "} else if conn.stalled_since.is_none() {"
+
+[[mutation]]
+id = "pr-deadline-ignores-decided"
+how = "deadline 沒把「等著的已經判得出來」算成現在"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "let ready = decided || resumed ||"
+new = "let _ = decided;\n        let ready = resumed ||"
+
+[[mutation]]
+id = "pr-handle-is-wire-id"
+how = "本地代號直接用線上的 id"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "let handle = self.next_handle;\n                        self.next_handle += 1;"
+new = "let handle = id;"
+
+[[mutation]]
+id = "pr-rejected-not-kept"
+how = "拒絕後不留著連線，直接丟掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "        self.closing.push(closing);\n"
+new = "        drop(closing);\n"
+
+[[mutation]]
+id = "pr-close-timeout-exclusive"
+how = "到關閉時限那一刻還不關"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "if now >= closing.until {"
+new = "if now > closing.until {"
+
+[[mutation]]
+id = "pr-never-let-go"
+how = "葉子關了也不放手"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "!self.gone || !self.chan.write_closed()"
+new = "true"
+
+[[mutation]]
+id = "pr-close-timeout-is-idle"
+how = "每次讀完都把關閉時限往後推"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "            closing.discard();\n"
+new = "            closing.discard();\n            closing.until = closing.until.max(now + CLOSE_TIMEOUT);\n"
+
+[[mutation]]
+id = "pr-discard-unbounded"
+how = "一步把對方送來的全部讀完"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "let mut budget = READ_BUDGET;"
+new = "let mut budget = usize::MAX;"
+
+[[mutation]]
+id = "pr-close-on-data"
+how = "拒絕後一收到資料就當對方沒了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "Ok(n) if n > 0 => budget -= n,"
+new = "Ok(n) if n > 0 => {\n                    self.gone = true;\n                    return;\n                }"
+
+[[mutation]]
+id = "pr-gone-follows-chan-read"
+how = "通道讀端關了就當對方沒東西可讀"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "gone: nothing_left(&drain),"
+new = "gone: chan.read_closed(),"
+
+[[mutation]]
+id = "pr-drop-on-eof-before-flush"
+how = "對方關了寫的方向就丟掉，不管還沒寫完"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "!self.gone || !self.chan.write_closed()"
+new = "!self.gone"
+
+[[mutation]]
+id = "pr-keep-finished-closing"
+how = "已經沒事可做的拒絕連線也佔名額"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "        closing.flush();\n        if !closing.open() {\n            return;\n        }\n"
+new = "        closing.flush();\n"
+
+[[mutation]]
+id = "pr-cap-drops-checked"
+how = "超過上限時連驗過的那條也丟掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "            self.closing.remove(0);\n"
+new = "            self.conn = None;\n            self.closing.remove(0);\n"
+
+[[mutation]]
+id = "pr-cap-drops-newest"
+how = "超過上限時丟掉最新的而不是最舊的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "            self.closing.remove(0);\n"
+new = "            self.closing.pop();\n"
+
+[[proof]]
+id = "pr-the-leaf-pid-with-the-right-version-is-accepted"
+test = "rs:host/tests/pair.rs > the_leaf_pid_with_the_right_version_is_accepted"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:8"
+behavior = "pid 與版本都對就收下，組合行程看到它是連著的"
+mutation = "pr-connected-inverted"
+why = "驗過了卻回報沒連線"
+at = "host/tests/pair.rs:229"
+asserts = 4
+proved = "第 1 個：connected()"
+
+[[proof]]
+id = "pr-another-version-is-rejected-then-closed"
+test = "rs:host/tests/pair.rs > another_version_is_rejected_then_closed"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:38"
+behavior = "版本不一樣回 rejected 再關"
+mutation = "pr-newer-version-accepted"
+why = "比較新的版本被收下，事件是 Connected"
+at = "host/tests/pair.rs:241"
+asserts = 2
+proved = "第 1 個：Refused「版本不對」"
+
+[[proof]]
+id = "pr-a-pid-other-than-the-leaf-is-rejected-then-closed"
+test = "rs:host/tests/pair.rs > a_pid_other_than_the_leaf_is_rejected_then_closed"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:34"
+behavior = "pid 不是葉子的回 rejected 再關"
+mutation = "pr-pid-not-checked"
+why = "別人的 pid 被收下"
+at = "host/tests/pair.rs:252"
+asserts = 2
+proved = "第 1 個：Refused「pid 不對」"
+
+[[proof]]
+id = "pr-a-leaf-ahead-of-its-own-pid-is-told-to-retry-and-gets-in-once-the-pid-is-updated"
+test = "rs:host/tests/pair.rs > a_leaf_ahead_of_its_own_pid_is_told_to_retry_and_gets_in_once_the_pid_is_updated"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:36"
+behavior = "pid 更新之後同一個葉子進得來"
+mutation = "pr-leaf-pid-never-updated"
+why = "pid 沒換，葉子一直被拒"
+at = "host/tests/pair.rs:270"
+asserts = 3
+proved = "第 2 個：更新後 Connected"
+
+[[proof]]
+id = "pr-a-connection-ahead-of-the-leaf-pid-waits-for-it"
+test = "rs:host/tests/pair.rs > a_connection_ahead_of_the_leaf_pid_waits_for_it"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:7"
+behavior = "比葉子 pid 早到的連線留著等"
+mutation = "pr-no-pid-refused-at-once"
+why = "時限前一毫秒就被拒了"
+at = "host/tests/pair.rs:280"
+asserts = 4
+proved = "第 1 個：時限前沒有事"
+
+[[proof]]
+id = "pr-a-connection-ahead-of-the-leaf-pid-is-rejected-once-the-pid-is-someone-else"
+test = "rs:host/tests/pair.rs > a_connection_ahead_of_the_leaf_pid_is_rejected_once_the_pid_is_someone_else"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:34"
+behavior = "等著的連線在 pid 到了而且不是它時拒絕"
+mutation = "pr-judge-pid-not-checked"
+why = "pid 是別人的，等著的卻被收下"
+at = "host/tests/pair.rs:294"
+asserts = 2
+proved = "第 2 個：Refused「pid 不對」"
+
+[[proof]]
+id = "pr-a-hello-is-rejected-at-the-deadline-when-no-leaf-pid-came"
+test = "rs:host/tests/pair.rs > a_hello_is_rejected_at_the_deadline_when_no_leaf_pid_came"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:9"
+behavior = "送了 hello 但 pid 沒到：deadline 是收下起 PID_WAIT"
+mutation = "pr-deadline-wrong-constant"
+why = "deadline 回的是 30 秒"
+at = "host/tests/pair.rs:303"
+asserts = 4
+proved = "第 1 個：deadline"
+
+[[proof]]
+id = "pr-a-connection-that-never-says-hello-is-rejected-at-the-deadline"
+test = "rs:host/tests/pair.rs > a_connection_that_never_says_hello_is_rejected_at_the_deadline"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:9"
+behavior = "收下後 PID_WAIT 內沒送 hello 就拒絕"
+mutation = "pr-silent-never-expires"
+why = "到時限沒有任何事"
+at = "host/tests/pair.rs:325"
+asserts = 3
+proved = "第 3 個：時限到的 Refused"
+
+[[proof]]
+id = "pr-a-second-connection-is-rejected-and-the-first-keeps-working"
+test = "rs:host/tests/pair.rs > a_second_connection_is_rejected_and_the_first_keeps_working"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:39"
+behavior = "同時只有一條驗過的連線，第二條拒絕"
+mutation = "pr-second-replaces-first"
+why = "第二條被收下"
+at = "host/tests/pair.rs:334"
+asserts = 2
+proved = "第 1 個：Refused「已經有連線」"
+
+[[proof]]
+id = "pr-connections-waiting-to-be-checked-are-capped"
+test = "rs:host/tests/pair.rs > connections_waiting_to_be_checked_are_capped"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:133"
+behavior = "還沒驗過身分的連線最多 MAX_PENDING 條"
+mutation = "pr-pending-cap-off-by-one"
+why = "第 5 條也被留下等著"
+at = "host/tests/pair.rs:357"
+asserts = 7
+proved = "第 2 個：超過上限的被拒"
+
+[[proof]]
+id = "pr-anything-before-hello-or-right-after-it-is-rejected"
+test = "rs:host/tests/pair.rs > anything_before_hello_or_right_after_it_is_rejected"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:68"
+behavior = "hello 之前送別的就拒絕"
+mutation = "pr-before-hello-ignored"
+why = "register 被略過，沒有 Refused"
+at = "host/tests/pair.rs:384"
+asserts = 2
+proved = "第 1 個：還沒 hello"
+
+[[proof]]
+id = "pr-register-replaces-the-whole-list"
+test = "rs:host/tests/pair.rs > register_replaces_the_whole_list"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:49"
+behavior = "register 把整份清單交給擁有者"
+mutation = "pr-register-truncated"
+why = "兩個工具名只剩一個"
+at = "host/tests/pair.rs:410"
+asserts = 1
+proved = "迴圈裡的斷言：第 1 筆"
+rows = 2
+
+[[proof]]
+id = "pr-attach-goes-to-the-leaf-and-its-answer-comes-back"
+test = "rs:host/tests/pair.rs > attach_goes_to_the_leaf_and_its_answer_comes_back"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:60"
+behavior = "attach 送 {\"threadId\": …} 給葉子"
+mutation = "pr-attach-wrong-key"
+why = "葉子收到的鍵名不對"
+at = "host/tests/pair.rs:418"
+asserts = 2
+proved = "第 1 個：葉子收到的框"
+
+[[proof]]
+id = "pr-calls-nest-across-both-directions-and-a-waterfall-shares-its-parent"
+test = "rs:host/tests/pair.rs > calls_nest_across_both_directions_and_a_waterfall_shares_its_parent"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:52"
+behavior = "巢狀呼叫的 parent 以本地代號交給擁有者"
+mutation = "pr-parent-dropped"
+why = "葉子裡層那次呼叫的 parent 不見了"
+at = "host/tests/pair.rs:469"
+asserts = 7
+proved = "第 4 個：事件序列"
+
+[[proof]]
+id = "pr-a-parent-that-is-not-running-fails-only-that-call"
+test = "rs:host/tests/pair.rs > a_parent_that_is_not_running_fails_only_that_call"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:73"
+behavior = "parent 不在跑只讓那一次呼叫回 bad_payload"
+mutation = "pr-bad-parent-accepted"
+why = "呼叫被照收，葉子沒拿到錯"
+at = "host/tests/pair.rs:514"
+asserts = 4
+proved = "迴圈裡第 1 個：回 bad_payload"
+rows = 2
+
+[[proof]]
+id = "pr-an-unknown-method-fails-only-that-call"
+test = "rs:host/tests/pair.rs > an_unknown_method_fails_only_that_call"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:79"
+behavior = "unknown_method 只帶回名稱前 64 位元組"
+mutation = "pr-method-echo-unclipped"
+why = "回的是整個長名稱"
+at = "host/tests/pair.rs:545"
+asserts = 4
+proved = "第 2 個：長名稱截短"
+
+[[proof]]
+id = "pr-chunks-stream-both-ways-in-order"
+test = "rs:host/tests/pair.rs > chunks_stream_both_ways_in_order"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:53"
+behavior = "串流的塊 seq 從 0 起每次加一"
+mutation = "pr-chunk-seq-stuck"
+why = "兩塊的 seq 都是 0"
+at = "host/tests/pair.rs:561"
+asserts = 6
+proved = "第 5 個：葉子收到的塊"
+
+[[proof]]
+id = "pr-a-chunk-over-the-limit-ends-that-call-as-too-large"
+test = "rs:host/tests/pair.rs > a_chunk_over_the_limit_ends_that_call_as_too_large"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:72"
+behavior = "超過上限的塊才讓那一次以 too_large 收尾，剛好上限照送"
+mutation = "pr-chunk-limit-off-by-one"
+why = "剛好上限的塊被拒"
+at = "host/tests/pair.rs:603"
+asserts = 6
+proved = "第 1 個：上限剛好照送"
+
+[[proof]]
+id = "pr-a-result-or-call-over-a-frame-never-reaches-the-wire"
+test = "rs:host/tests/pair.rs > a_result_or_call_over_a_frame_never_reaches_the_wire"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:73"
+behavior = "超過一框的 call 不送，本地回 too_large"
+mutation = "pr-oversized-call-sent"
+why = "超大的 call 回了 Ok"
+at = "host/tests/pair.rs:631"
+asserts = 6
+proved = "第 4 個：call 回 TooLarge"
+
+[[proof]]
+id = "pr-cancel-works-in-both-directions-and-every-call-still-gets-one-result"
+test = "rs:host/tests/pair.rs > cancel_works_in_both_directions_and_every_call_still_gets_one_result"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:54"
+behavior = "取消的呼叫也有剛好一框 result"
+mutation = "pr-cancel-unanswered"
+why = "葉子沒收到那一框"
+at = "host/tests/pair.rs:650"
+asserts = 7
+proved = "第 2 個：葉子收到 cancelled"
+
+[[proof]]
+id = "pr-calls-past-the-limit-are-busy-in-each-direction"
+test = "rs:host/tests/pair.rs > calls_past_the_limit_are_busy_in_each_direction"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:65"
+behavior = "每個方向同時最多 64 個，再來的回 busy"
+mutation = "pr-busy-off-by-one"
+why = "第 65 個被照收"
+at = "host/tests/pair.rs:704"
+asserts = 7
+proved = "第 4 個：回 busy"
+
+[[proof]]
+id = "pr-every-protocol-violation-is-rejected-then-closed"
+test = "rs:host/tests/pair.rs > every_protocol_violation_is_rejected_then_closed"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:67"
+behavior = "違反協定就斷線並回 rejected"
+mutation = "pr-second-hello-ignored"
+why = "第二次 hello 沒斷線"
+at = "host/tests/pair.rs:751"
+asserts = 3
+proved = "迴圈裡第 2 個：第 1 筆"
+rows = 10
+
+[[proof]]
+id = "pr-every-invalid-vector-is-rejected-then-closed"
+test = "rs:host/tests/pair.rs > every_invalid_vector_is_rejected_then_closed"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:67"
+behavior = "向量檔裡的壞框都算違反協定"
+mutation = "pr-undecodable-ignored"
+why = "壞訊息沒斷線"
+at = "host/tests/pair.rs:790"
+asserts = 2
+proved = "迴圈裡第 1 個：第 1 筆向量"
+rows = 41
+
+[[proof]]
+id = "pr-a-frame-exactly-at-the-limit-is-taken"
+test = "rs:host/tests/pair.rs > a_frame_exactly_at_the_limit_is_taken"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:64"
+behavior = "剛好到上限的一框照收"
+mutation = "pr-frame-limit-off-by-one"
+why = "剛好上限的框被當成太大"
+at = "host/tests/pair.rs:803"
+asserts = 2
+proved = "第 2 個：事件是那一次呼叫"
+
+[[proof]]
+id = "pr-when-the-leaf-hangs-up-unanswered-calls-end-as-peer-gone-and-the-pid-is-void"
+test = "rs:host/tests/pair.rs > when_the_leaf_hangs_up_unanswered_calls_end_as_peer_gone_and_the_pid_is_void"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:9"
+behavior = "斷線後 pid 作廢，要監督行程再給才收"
+mutation = "pr-pid-not-voided"
+why = "同一個 pid 再連當場被收下"
+at = "host/tests/pair.rs:848"
+asserts = 7
+proved = "第 4 個：沒有事"
+
+[[proof]]
+id = "pr-a-new-leaf-pid-drops-the-connection-it-replaces"
+test = "rs:host/tests/pair.rs > a_new_leaf_pid_drops_the_connection_it_replaces"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:70"
+behavior = "新的葉子 pid 把舊連線斷掉"
+mutation = "pr-new-pid-keeps-old"
+why = "沒有 Disconnected"
+at = "host/tests/pair.rs:860"
+asserts = 2
+proved = "第 1 個：Replaced"
+
+[[proof]]
+id = "pr-the-same-leaf-pid-given-again-also-drops-the-connection"
+test = "rs:host/tests/pair.rs > the_same_leaf_pid_given_again_also_drops_the_connection"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:70"
+behavior = "同一個號碼再給一次也斷掉現有連線"
+mutation = "pr-same-pid-keeps-old"
+why = "沒有任何事"
+at = "host/tests/pair.rs:1532"
+asserts = 2
+proved = "第 1 個：Replaced"
+
+[[proof]]
+id = "pr-at-the-pause-line-it-refuses-its-own-new-work-and-keeps-reading"
+test = "rs:host/tests/pair.rs > at_the_pause_line_it_refuses_its_own_new_work_and_keeps_reading"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:77"
+behavior = "排到暫停線時不發自己的新 call"
+mutation = "pr-call-ignores-pause"
+why = "暫停中的 call 照樣送出"
+at = "host/tests/pair.rs:889"
+asserts = 16
+proved = "第 2 個：call 回 Paused"
+
+[[proof]]
+id = "pr-resumed-is-not-reported-when-nothing-was-refused"
+test = "rs:host/tests/pair.rs > resumed_is_not_reported_when_nothing_was_refused"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:115"
+behavior = "沒擋過任何發送就不報 Resumed"
+mutation = "pr-resumed-without-refusal"
+why = "事件裡一堆 Resumed"
+at = "host/tests/pair.rs:947"
+asserts = 3
+proved = "第 3 個：沒有事"
+
+[[proof]]
+id = "pr-past-the-outbox-limit-the-connection-is-dropped"
+test = "rs:host/tests/pair.rs > past_the_outbox_limit_the_connection_is_dropped"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:84"
+behavior = "排著的超過上限就斷線"
+mutation = "pr-no-outbox-limit"
+why = "排著的超過 2 MiB 還連著"
+at = "host/tests/pair.rs:962"
+asserts = 5
+proved = "第 2 個：queued 不超過上限"
+
+[[proof]]
+id = "pr-when-both-ends-are-past-the-pause-line-it-still-reads-and-drops-a-silent-leaf-at-the-stall-timeout"
+test = "rs:host/tests/pair.rs > when_both_ends_are_past_the_pause_line_it_still_reads_and_drops_a_silent_leaf_at_the_stall_timeout"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:79"
+behavior = "暫停著也照讀對方送來的"
+mutation = "pr-paused-stops-reading"
+why = "葉子送的大框沒被讀，沒有 Finished"
+at = "host/tests/pair.rs:984"
+asserts = 8
+proved = "第 2 個：收到 Finished"
+
+[[proof]]
+id = "pr-any-byte-written-restarts-the-stall-clock"
+test = "rs:host/tests/pair.rs > any_byte_written_restarts_the_stall_clock"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:84"
+behavior = "寫出任何位元組就重算停滯時限"
+mutation = "pr-progress-keeps-old-clock"
+why = "deadline 還是舊的起點"
+at = "host/tests/pair.rs:1030"
+asserts = 4
+proved = "第 2 個：deadline"
+
+[[proof]]
+id = "pr-the-deadline-is-now-while-something-waits-for-the-next-step"
+test = "rs:host/tests/pair.rs > the_deadline_is_now_while_something_waits_for_the_next_step"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:402"
+behavior = "有等下一步處理的事時 deadline 是現在"
+mutation = "pr-deadline-ignores-decided"
+why = "回的是 PID_WAIT 那個時刻"
+at = "host/tests/pair.rs:1056"
+asserts = 8
+proved = "第 2 個：pid 到了就是現在"
+
+[[proof]]
+id = "pr-late-work-for-an-old-call-never-lands-on-a-new-one"
+test = "rs:host/tests/pair.rs > late_work_for_an_old_call_never_lands_on_a_new_one"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:13"
+behavior = "本地代號單調遞增不重用，舊工作落不到新呼叫"
+mutation = "pr-handle-is-wire-id"
+why = "代號跟著線上 id 重複"
+at = "host/tests/pair.rs:1099"
+asserts = 12
+proved = "第 1 個：事件裡的代號"
+
+[[proof]]
+id = "pr-a-rejected-behind-queued-frames-arrives-once-the-leaf-reads"
+test = "rs:host/tests/pair.rs > a_rejected_behind_queued_frames_arrives_once_the_leaf_reads"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:17"
+behavior = "rejected 排在別的框後面時，連線留到寫完"
+mutation = "pr-rejected-not-kept"
+why = "連線當場丟掉，沒有關閉時限"
+at = "host/tests/pair.rs:1165"
+asserts = 7
+proved = "第 3 個：deadline 是 CLOSE_TIMEOUT"
+
+[[proof]]
+id = "pr-a-rejected-behind-queued-frames-still-arrives-after-the-leaf-sent-an-oversized-frame"
+test = "rs:host/tests/pair.rs > a_rejected_behind_queued_frames_still_arrives_after_the_leaf_sent_an_oversized_frame"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:17"
+behavior = "葉子送過大框後，排著的 rejected 仍留著寫"
+mutation = "pr-rejected-not-kept"
+why = "連線當場丟掉"
+at = "host/tests/pair.rs:1216"
+asserts = 6
+proved = "第 2 個：deadline 是 CLOSE_TIMEOUT"
+
+[[proof]]
+id = "pr-a-rejected-the-leaf-never-reads-is-dropped-at-the-close-timeout"
+test = "rs:host/tests/pair.rs > a_rejected_the_leaf_never_reads_is_dropped_at_the_close_timeout"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:18"
+behavior = "對方不讀，到 CLOSE_TIMEOUT 就丟掉"
+mutation = "pr-close-timeout-exclusive"
+why = "時限到了還留著"
+at = "host/tests/pair.rs:1195"
+asserts = 3
+proved = "第 2 個：deadline 清掉"
+
+[[proof]]
+id = "pr-a-refused-connection-that-stays-open-is-closed-at-the-close-timeout"
+test = "rs:host/tests/pair.rs > a_refused_connection_that_stays_open_is_closed_at_the_close_timeout"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:18"
+behavior = "拒絕的連線一直開著，到 CLOSE_TIMEOUT 關"
+mutation = "pr-close-timeout-exclusive"
+why = "時限到了還留著"
+at = "host/tests/pair.rs:1294"
+asserts = 3
+proved = "第 2 個：deadline 清掉"
+
+[[proof]]
+id = "pr-a-refused-leaf-can-still-write-before-it-reads-the-rejection"
+test = "rs:host/tests/pair.rs > a_refused_leaf_can_still_write_before_it_reads_the_rejection"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:17"
+behavior = "被拒的葉子讀到 rejected 之前還寫得進來"
+mutation = "pr-rejected-not-kept"
+why = "連線已丟掉，第二次寫失敗"
+at = "host/tests/pair.rs:1257"
+asserts = 0
+proved = "unwrap：第二次寫得進去"
+at_note = "這一行是 `write_all(..).unwrap()`，它就是驗「還寫得進去」"
+
+[[proof]]
+id = "pr-a-refused-connection-is-let-go-as-soon-as-the-leaf-closes"
+test = "rs:host/tests/pair.rs > a_refused_connection_is_let_go_as_soon_as_the_leaf_closes"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:18"
+behavior = "葉子一關就放掉，不等時限"
+mutation = "pr-never-let-go"
+why = "葉子關了 deadline 還在"
+at = "host/tests/pair.rs:1277"
+asserts = 5
+proved = "第 5 個：deadline 清掉"
+
+[[proof]]
+id = "pr-a-refused-leaf-that-keeps-writing-does-not-push-the-close-timeout-back"
+test = "rs:host/tests/pair.rs > a_refused_leaf_that_keeps_writing_does_not_push_the_close_timeout_back"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:41"
+behavior = "對方一直寫不延後關閉時限"
+mutation = "pr-close-timeout-is-idle"
+why = "時限被推後"
+at = "host/tests/pair.rs:1306"
+asserts = 2
+proved = "第 1 個：deadline 不變"
+
+[[proof]]
+id = "pr-a-refused-connection-is-read-at-most-one-budget-per-step"
+test = "rs:host/tests/pair.rs > a_refused_connection_is_read_at_most_one_budget_per_step"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:196"
+behavior = "一步一條最多讀 READ_BUDGET"
+mutation = "pr-discard-unbounded"
+why = "一步讀走整個 socket"
+at = "host/tests/pair.rs:1340"
+asserts = 2
+proved = "第 2 個：第二次寫入量"
+
+[[proof]]
+id = "pr-a-refused-leaf-that-sends-bytes-no-frame-fits-still-reads-the-rejection"
+test = "rs:host/tests/pair.rs > a_refused_leaf_that_sends_bytes_no_frame_fits_still_reads_the_rejection"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:17"
+behavior = "被拒後送什麼都讀掉丟棄，不提早關"
+mutation = "pr-close-on-data"
+why = "一收到垃圾就整條關了"
+at = "host/tests/pair.rs:1352"
+asserts = 2
+proved = "第 1 個：deadline 還在"
+
+[[proof]]
+id = "pr-a-connection-rejected-for-an-oversized-frame-is-still-read-until-the-leaf-closes"
+test = "rs:host/tests/pair.rs > a_connection_rejected_for_an_oversized_frame_is_still_read_until_the_leaf_closes"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:19"
+behavior = "框太大被拒的驗過連線仍另用一個 fd 讀"
+mutation = "pr-gone-follows-chan-read"
+why = "拒絕後沒在讀它"
+at = "host/tests/pair.rs:1391"
+asserts = 2
+proved = "第 2 個：還在 poll 讀端"
+
+[[proof]]
+id = "pr-a-waiting-connection-rejected-for-an-oversized-frame-is-still-read-until-the-leaf-closes"
+test = "rs:host/tests/pair.rs > a_waiting_connection_rejected_for_an_oversized_frame_is_still_read_until_the_leaf_closes"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:19"
+behavior = "框太大被拒的等著連線仍另用一個 fd 讀"
+mutation = "pr-gone-follows-chan-read"
+why = "拒絕後沒在讀它"
+at = "host/tests/pair.rs:1403"
+asserts = 2
+proved = "第 2 個：還在 poll 讀端"
+
+[[proof]]
+id = "pr-a-half-closed-leaf-still-gets-a-rejected-queued-behind-other-frames"
+test = "rs:host/tests/pair.rs > a_half_closed_leaf_still_gets_a_rejected_queued_behind_other_frames"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:17"
+behavior = "只關寫方向的葉子仍收得到排在後面的 rejected"
+mutation = "pr-drop-on-eof-before-flush"
+why = "排著的沒寫完就丟了"
+at = "host/tests/pair.rs:1416"
+asserts = 2
+proved = "第 2 個：葉子讀到全部框"
+
+[[proof]]
+id = "pr-a-rejected-leaf-that-is-already-gone-does-not-push-out-a-live-one"
+test = "rs:host/tests/pair.rs > a_rejected_leaf_that_is_already_gone_does_not_push_out_a_live_one"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:18"
+behavior = "已經走掉的被拒連線不佔名額、不擠掉還開著的"
+mutation = "pr-keep-finished-closing"
+why = "最舊那條被擠掉，寫不進去"
+at = "host/tests/pair.rs:1446"
+asserts = 0
+proved = "輔助函式：最舊那條還寫得進去"
+top = "host/tests/pair.rs:1435"
+at_note = "斷言寫在 assert_the_oldest_is_still_read 裡，這一行是本條走進它的呼叫"
+
+[[proof]]
+id = "pr-a-leaf-gone-after-an-oversized-frame-does-not-push-out-a-live-one"
+test = "rs:host/tests/pair.rs > a_leaf_gone_after_an_oversized_frame_does_not_push_out_a_live_one"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:18"
+behavior = "送大框後走掉的連線不擠掉還開著的"
+mutation = "pr-keep-finished-closing"
+why = "最舊那條被擠掉，寫不進去"
+at = "host/tests/pair.rs:1457"
+asserts = 0
+proved = "輔助函式：最舊那條還寫得進去"
+top = "host/tests/pair.rs:1435"
+at_note = "斷言寫在 assert_the_oldest_is_still_read 裡，這一行是本條走進它的呼叫"
+
+[[proof]]
+id = "pr-a-rejected-leaf-that-only-closed-its-writing-side-does-not-push-out-a-live-one"
+test = "rs:host/tests/pair.rs > a_rejected_leaf_that_only_closed_its_writing_side_does_not_push_out_a_live_one"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:18"
+behavior = "只關寫方向的被拒連線不擠掉還開著的"
+mutation = "pr-keep-finished-closing"
+why = "最舊那條被擠掉，寫不進去"
+at = "host/tests/pair.rs:1468"
+asserts = 0
+proved = "輔助函式：最舊那條還寫得進去"
+top = "host/tests/pair.rs:1435"
+at_note = "斷言寫在 assert_the_oldest_is_still_read 裡，這一行是本條走進它的呼叫"
+
+[[proof]]
+id = "pr-refused-connections-at-the-cap-leave-the-checked-connection-working"
+test = "rs:host/tests/pair.rs > refused_connections_at_the_cap_leave_the_checked_connection_working"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:20"
+behavior = "拒絕名額滿了不影響驗過的那條"
+mutation = "pr-cap-drops-checked"
+why = "驗過的那條不見了，poll 少一個"
+at = "host/tests/pair.rs:1483"
+asserts = 4
+proved = "第 2 個：poll 的 fd 數"
+
+[[proof]]
+id = "pr-refused-connections-beyond-the-cap-push-out-the-oldest"
+test = "rs:host/tests/pair.rs > refused_connections_beyond_the_cap_push_out_the_oldest"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:20"
+behavior = "超過上限丟最舊的"
+mutation = "pr-cap-drops-newest"
+why = "最舊的還寫得進去"
+at = "host/tests/pair.rs:1516"
+asserts = 5
+proved = "第 3 個：最舊的寫不進去"
