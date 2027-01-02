@@ -82,10 +82,27 @@ def user_sh(argv: list[str], cwd: Path, timeout: float, env: dict) -> tuple[int 
     return sh(argv, cwd, timeout, env)
 
 
+def reset_tree(source: Path, root: Path) -> list[str]:
+    """進版控的檔跟 `source` 不一樣就換回來，回換了哪些。上一次跑到一半被殺掉，副本裡會留著改壞的程式。"""
+    names = subprocess.run(['git', 'ls-files', '-z'], cwd=source, capture_output=True, text=True, check=True).stdout.split('\0')
+    changed = []
+    for name in filter(None, names):
+        mine, theirs = root / name, source / name
+        if theirs.is_symlink() or not theirs.is_file() or mine.is_file() and mine.read_bytes() == theirs.read_bytes():
+            continue
+        new = [d for d in mine.parents if not d.exists()]
+        mine.parent.mkdir(parents=True, exist_ok=True)
+        mine.write_bytes(theirs.read_bytes())
+        mine.chmod(theirs.stat().st_mode)
+        own(new[-1] if new else mine)
+        changed.append(name)
+    return changed
+
+
 def copy_tree(source: Path, root: Path, rust: bool) -> None:
     """複製一份可以改壞的樹；Rust 的編譯產物一起帶，省掉重編相依套件。"""
     if root.exists():
-        shutil.copytree(HERE, root / HERE.relative_to(REPO), dirs_exist_ok=True)  # 工具自己可能改過
+        reset_tree(source, root)
         return
     root.parent.mkdir(parents=True, exist_ok=True)
     if os.geteuid() == 0:
