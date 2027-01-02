@@ -1392,6 +1392,7 @@ at = "host/src/wake.rs:92"
 asserts = 0
 proved = "`assert_flags` 裡的斷言"
 top = "host/src/wake.rs:85"
+at_note = "這一行呼叫 `assert_flags`，要驗的斷言在那個輔助函式裡"
 
 [[proof]]
 id = "wake-1b"
@@ -1404,6 +1405,7 @@ at = "host/src/wake.rs:92"
 asserts = 0
 proved = "`assert_flags` 裡的斷言"
 top = "host/src/wake.rs:84"
+at_note = "這一行呼叫 `assert_flags`，要驗的斷言在那個輔助函式裡"
 
 [[proof]]
 id = "wake-1c"
@@ -1416,6 +1418,7 @@ at = "host/src/wake.rs:91"
 asserts = 0
 proved = "`assert_flags` 裡的斷言"
 top = "host/src/wake.rs:85"
+at_note = "這一行呼叫 `assert_flags`，要驗的斷言在那個輔助函式裡"
 
 [[proof]]
 id = "wake-2"
@@ -2189,7 +2192,7 @@ origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:97"
 behavior = "開的 fd 都是 close-on-exec，管線非阻塞"
 mutation = "c-sigterm-pipe-blocking"
 why = "那條管線的寫端會擋"
-at = "host/tests/composition.rs:597"
+at = "host/tests/composition.rs:594"
 asserts = 5
 proved = "第 2 個斷言（管線非阻塞），寫端那個 fd"
 
@@ -2668,15 +2671,7 @@ how = "來源沒有這一版的檔時，不去找舊版的"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
 old = "std::io::ErrorKind::NotFound => latest_older_log(&self.directory),"
-new = "std::io::ErrorKind::NotFound => Ok(None),"
-[[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
-old = '''
-_ => Ok(None),
-                };'''
-new = '''
-_ => latest_older_log(&self.directory).map(|_| None),
-                };'''
+new = "std::io::ErrorKind::NotFound => latest_older_log(&self.directory).map(|_| None::<(PathBuf, u64)>),"
 
 [[proof]]
 id = "c47"
@@ -2685,10 +2680,10 @@ origin = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs:4
 behavior = "來源只有舊版的檔時讀最新的舊版"
 mutation = "c-older-source-ignored"
 why = "分叉的日誌抄不了來源的核准"
-at = "host/tests/composition.rs:1492"
+at = "host/tests/composition.rs:1491"
 asserts = 2
 proved = "第 1 筆（版本 57 的來源要收得下）"
-at_note = "`fork(1,…).unwrap()` 在上一行，失敗時紅在它"
+at_note = "`unwrap` 就是「舊版的來源抄得了」的檢查"
 
 [[mutation]]
 id = "c-inherited-never-allowed"
@@ -2792,6 +2787,7 @@ why = "答完題之後那一批被收下"
 at = "host/tests/composition.rs:1401"
 asserts = 2
 proved = "`refused_because`：要被拒"
+at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 
 [[proof]]
 id = "c50b"
@@ -2803,6 +2799,7 @@ why = "任何核准都放行"
 at = "host/tests/composition.rs:1401"
 asserts = 2
 proved = "`refused_because`：要被拒"
+at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 
 [[proof]]
 id = "c50c"
@@ -2814,6 +2811,7 @@ why = "完全不核對"
 at = "host/tests/composition.rs:1401"
 asserts = 2
 proved = "`refused_because`：要被拒"
+at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 
 [[proof]]
 id = "c51"
@@ -2825,6 +2823,7 @@ why = "舊葉子的核准留著"
 at = "host/tests/composition.rs:1440"
 asserts = 2
 proved = "`refused_because`：要被拒"
+at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 
 [[proof]]
 id = "c51b"
@@ -2836,6 +2835,7 @@ why = "斷線沒清"
 at = "host/tests/composition.rs:1440"
 asserts = 2
 proved = "`refused_because`：要被拒"
+at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 
 [[proof]]
 id = "c51c"
@@ -2847,6 +2847,7 @@ why = "完全不核對"
 at = "host/tests/composition.rs:1440"
 asserts = 2
 proved = "`refused_because`：要被拒"
+at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 
 [[mutation]]
 id = "c-nolog-approve-silent"
@@ -2916,3 +2917,47 @@ at = "host/tests/composition.rs:1584"
 asserts = 1
 proved = "`approve` 裡的斷言（在輔助函式裡）"
 at_note = "這條唯一要驗的「有回 approved」寫在 `approve` 裡；1584 是呼叫它那一行"
+
+[[note]]
+run = "rs-02-0084"
+why = "改壞編不過（兩支都回 `None`，型別推不出來），換寫法重跑"
+
+[[note]]
+run = "rs-02-0091"
+why = "c51c：紅在輔助函式 `refused_because`（該被拒的那一批收下了），工具把 host 套件回溯裡的路徑記成 `tests/…`／`src/…`、少了 `host/`，對不回測試的行。三種改壞都一樣，留給覆核的人"
+
+[[note]]
+run = "rs-02-0092"
+why = "c51：紅在輔助函式 `refused_because`（該被拒的那一批收下了），工具把 host 套件回溯裡的路徑記成 `tests/…`／`src/…`、少了 `host/`，對不回測試的行。三種改壞都一樣，留給覆核的人"
+
+[[note]]
+run = "rs-02-0093"
+why = "c51b：紅在輔助函式 `refused_because`（該被拒的那一批收下了），工具把 host 套件回溯裡的路徑記成 `tests/…`／`src/…`、少了 `host/`，對不回測試的行。三種改壞都一樣，留給覆核的人"
+
+[[note]]
+run = "rs-02-0106"
+why = "c52b：紅在輔助函式 `approve` 的斷言，工具把 host 套件回溯裡的路徑記成 `tests/…`／`src/…`、少了 `host/`，對不回測試的行"
+
+[[note]]
+run = "rs-02-0108"
+why = "c52：紅在輔助函式 `approve` 的斷言，工具把 host 套件回溯裡的路徑記成 `tests/…`／`src/…`、少了 `host/`，對不回測試的行"
+
+[[note]]
+run = "rs-02-0107"
+why = "c52c：沒回 `approved`，紅在輔助函式 `next` 等到逾時，也不是斷言"
+
+[[note]]
+run = "rs-02-0109"
+why = "c50c：紅在輔助函式 `refused_because`（該被拒的那一批收下了），工具把 host 套件回溯裡的路徑記成 `tests/…`／`src/…`、少了 `host/`，對不回測試的行"
+
+[[note]]
+run = "rs-02-0111"
+why = "c50：紅在輔助函式 `refused_because`（該被拒的那一批收下了），工具把 host 套件回溯裡的路徑記成 `tests/…`／`src/…`、少了 `host/`，對不回測試的行"
+
+[[note]]
+run = "rs-02-0110"
+why = "c50b：這條測試沒有給過任何核准，清單是空的，「任何一張都算」照樣拒收，所以綠"
+
+[[note]]
+run = "rs-02-0118"
+why = "紅在 594 行「管線非阻塞」那個斷言，就是要驗的那一個；規格寫成 597 是我把三個斷言的行號數錯一格"
