@@ -1468,10 +1468,10 @@ test = "rs:host/tests/kernel.rs > a_group_mounts_its_rows_in_order_unless_it_is_
 origin = "docs/internals/kernel-semantics.md:127"
 behavior = "group 裡的列照樹上的順序掛"
 mutation = "rows-mounted-reversed"
-why = "順序反了，second 先 apply"
-at = "host/tests/kernel.rs:827"
+why = "列反著掛，report 裡 fiber 的先後反了；apply 的先後沒變（nested 要先 apply 才掛得出自己的列），所以 827 仍過"
+at = "host/tests/kernel.rs:830"
 asserts = 5
-proved = "第 3 個：apply 順序"
+proved = "第 4 個：report 的列順序"
 
 [[proof]]
 id = "k-24"
@@ -1679,11 +1679,11 @@ id = "k-42"
 test = "rs:host/tests/kernel.rs > a_commit_during_a_pending_apply_replaces_the_old_one_without_waiting_for_it"
 origin = "docs/internals/kernel-semantics.md:107"
 behavior = "舊 fiber 還在 apply 不擋提交"
-mutation = "doomed-loading-fails-commit"
-why = "提交因為舊的還在載入而失敗"
-at = "host/tests/kernel.rs:1376"
+mutation = "cancelled-apply-counted-as-failure"
+why = "頂替舊列時它的 apply 被中斷，卻照逾時或失敗送 ApplyFailed"
+at = "host/tests/kernel.rs:1381"
 asserts = 6
-proved = "第 2 個：Committed"
+proved = "第 5 個：舊的沒有 ApplyFailed"
 
 [[proof]]
 id = "k-43"
@@ -1763,3 +1763,23 @@ at = "host/tests/kernel.rs:1607"
 asserts = 1
 proved = "唯一的斷言（迴圈 3 種收法）"
 rows = 3
+
+[[note]]
+run = "rs-04-0059"
+why = "紅在 830 不是 827：apply 先後受巢狀 group 限制沒有變，反序只反映在掛載出來的 fiber 順序。這一行就是「照順序掛」的另一個斷言，改 at"
+
+[[mutation]]
+id = "cancelled-apply-counted-as-failure"
+how = "apply 途中被要求收掉時當成 apply 失敗回報"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                    self.cancel_plugin(id);\n                    self.start_unload(id);"
+new = "                    self.cancel_plugin(id);\n                    self.fail(id, \"apply 被中斷\".to_string());"
+
+[[note]]
+run = "rs-04-0049"
+why = "讓提交在舊的還在 apply 時失敗，舊 fiber 永遠停在 Loading（時間不前進），紅在 settle 的 panic，不是斷言。「等舊的」這種改壞全都會卡在 settle，換成中斷被當失敗回報"
+
+[[note]]
+run = "rs-04-0075"
+why = "紅在 settle 的「沒有穩定」（support 檔第 50 行，從測試第 1294 行走進去）：這條守的就是不互等，互等只有樹不穩定一種外顯，工具又對不回行號，記不下來。留給覆核"
