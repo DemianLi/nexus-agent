@@ -2186,11 +2186,11 @@ test = "rs:host/tests/host.rs > a_connection_that_closes_reports_nothing_and_lea
 origin = "harness/native/sandbox-spawner/README.md:203"
 origin_note = "README 的這一行是列出釘住它的測試；行為本身寫在同檔的連線身分狀態表"
 behavior = "連線自己斷什麼都不報"
-why = "多出一筆理由是「斷線」的回報，排在下一筆預期回報的前面"
+why = "驗過身分的連線自己斷也多一筆「斷線」回報，排在下一筆預期回報前面"
 asserts = 8
 proved = "斷掉的連線沒有多報（下一筆回報就是預期那一筆）"
-mutation = "eof-before-hello-reports"
-at = "host/tests/host.rs:985"
+mutation = "verified-eof-reports"
+at = "host/tests/host.rs:1009"
 
 [[proof]]
 id = "h-31"
@@ -4357,3 +4357,15 @@ why = "改 origin 後的重跑，結果同 rs-03-0077：紅在 1373（回報前�
 [[note]]
 run = "rs-03-0225"
 why = "同一處改壞這一次紅在 985（第一個斷掉的連線就多報了），之前兩次紅在 1009：哪一條斷掉的連線會多報看宿主讀到 EOF 的先後，紅的行不固定。兩個都是「先前斷掉的連線什麼都沒報」的檢查。改 at 為 985 重跑"
+
+[[mutation]]
+id = "verified-eof-reports"
+how = "驗過身分的連線自己斷掉時回報一筆 unregistered"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "            for i in 0..self.conns.len() {\n                if !keep(&self.conns[i]) {"
+new = "            for i in 0..self.conns.len() {\n                if !keep(&self.conns[i]) {\n                    if self.conns[i].hello && self.conns[i].chan.read_closed() {\n                        self.unregistered(i, \"斷線\");\n                    }"
+
+[[note]]
+run = "rs-03-0254"
+why = "紅在 1009，跟改的 at（985）不同：前一版改壞紅的行隨宿主讀到 EOF 的先後在 985 與 1009 之間跳。換成只讓驗過身分的連線多報，第一個讀得到它的回報就在 1009"
