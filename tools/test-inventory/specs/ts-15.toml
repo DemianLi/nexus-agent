@@ -58,6 +58,7 @@ test = "ts:src/supervisor-request-gate.test.ts > SupervisorRequestGate > 還沒�
 origin = "harness/apps/harness/src/supervisor-request-gate.ts:6"
 behavior = "還沒收到 `hello` 時 `acquire` 當場給、不送任何框"
 mutation = "gate-reject-before-hello"
+top = "src/supervisor-request-gate.ts:63"
 why = "沒 attach 的閘拿到的是拒絕的 promise，測試的 await 那一行拋 LocalCapacityError，拿不到還名額的函式"
 at = "src/supervisor-request-gate.test.ts:37"
 at_note = "這一行是 await acquire()；它拋錯就是沒有「當場給」，正是名稱要驗的"
@@ -97,3 +98,2660 @@ why = "排著的兩筆照舊被 close 拒絕，斷了之後新來的那一筆變
 at = "src/supervisor-request-gate.test.ts:109"
 asserts = 5
 proved = "斷了之後新來的（不帶訊號）被拒絕"
+
+[[note]]
+run = "ts-15-0005"
+why = "紅在預期的測試第 37 行，但錯誤是產品丟的，最上層位置是 supervisor-request-gate.ts 的拒絕那一行，第一版規格沒寫 top；補上 top 重跑，改壞與 at 沒改"
+
+[[mutation]]
+id = "e-hello-zero-cap"
+how = "把 0（不限）寫成 u32 最大值"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u32(command.modelRequests)"
+new = ".u32(command.modelRequests || 0xffffffff)"
+
+[[proof]]
+id = "cc0e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[0] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`hello` 的 `modelRequests` 照 u32 寫出，0 就寫 0"
+feature = "modelRequests 是 0（不限）"
+mutation = "e-hello-zero-cap"
+why = "只有值是 0 時會換成 0xffffffff，最後四個 byte 從 00000000 變 ffffffff"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-hello-cap-as-flag"
+how = "把上限當成開關寫：有設就寫 1"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u32(command.modelRequests)"
+new = ".u32(command.modelRequests ? 1 : 0)"
+
+[[proof]]
+id = "cc1e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[1] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`hello` 的 `modelRequests` 寫的是那個數字本身"
+feature = "modelRequests 是 8"
+mutation = "e-hello-cap-as-flag"
+why = "8 會寫成 01000000；0 的那一筆照舊"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-bind-first-segment"
+how = "threadId 只寫到第一個連字號為止"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(CMD_BIND).text(command.threadId).done();"
+new = "return w.u8(CMD_BIND).text(command.threadId.split('-')[0]!).done();"
+
+[[proof]]
+id = "cc2e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[2] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`bind` 把整個 threadId 照長度加 UTF-8 寫出"
+feature = "一般的 ASCII threadId"
+mutation = "e-bind-first-segment"
+why = "這筆的 id 有連字號，長度與內容都變短；另一筆 bind 沒有連字號"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-bind-trim"
+how = "threadId 寫出前先去掉頭尾空白"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(CMD_BIND).text(command.threadId).done();"
+new = "return w.u8(CMD_BIND).text(command.threadId.trim()).done();"
+
+[[proof]]
+id = "cc3e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[3] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`bind` 的字串原樣寫出，非 ASCII 與換行、tab 都不改"
+feature = "threadId 有非 ASCII 與控制字元"
+mutation = "e-bind-trim"
+why = "尾端的換行與 tab 被去掉，長度從 4 變 2"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-drain-extra"
+how = "`drain` 多寫一個 byte"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(CMD_DRAIN).done();"
+new = "return w.u8(CMD_DRAIN).u8(0).done();"
+
+[[proof]]
+id = "cc4e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[4] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`drain` 的內容只有種類 byte"
+feature = "沒有欄位的 drain"
+mutation = "e-drain-extra"
+why = "輸出從 64 變成 6400"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-leaf-pid-byte"
+how = "pid 只留低 8 位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(CMD_LEAF).u32(command.pid).done();"
+new = "return w.u8(CMD_LEAF).u32(command.pid & 0xff).done();"
+
+[[proof]]
+id = "cc5e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[5] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`leaf` 的 pid 照完整的 u32 寫"
+feature = "leaf 的 pid 超過一個 byte"
+mutation = "e-leaf-pid-byte"
+why = "4242 變成 146"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-cc-approval-no-kind"
+how = "對話命令的一般核准沒有內容就整段回答不寫"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".text(command.interruptId);\n      return writeAnswer(w, command.answer).done();"
+new = ".text(command.interruptId);\n      if (command.answer.kind === 'approval') return w.done();\n      return writeAnswer(w, command.answer).done();"
+
+[[proof]]
+id = "cc6e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[6] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "一般核准的回答也要寫出它的列舉 byte"
+feature = "approve 帶一般核准"
+mutation = "e-cc-approval-no-kind"
+why = "少了最後的 00；前台要求那一邊的一般核准走另一個分支，不受影響"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-answer-seq-low"
+how = "seq 只寫低 32 位元，高半補 0"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "      .u64(seq)\n"
+new = "      .u32(seq >>> 0)\n      .u32(0)\n"
+
+[[proof]]
+id = "cc7e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[7] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "「結果不明」每一筆的 `seq` 是 u64"
+feature = "approve 帶「結果不明」的回答"
+mutation = "e-answer-seq-low"
+why = "第二、三筆的 seq 超過 32 位元，高 4 個 byte 變 0"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[7] 照向量檔編碼"]
+also_red_why = "回答是同一支共用函式寫、讀的，對話命令與前台要求這兩筆帶一模一樣的回答。只改其中一邊要在那一邊複製一份回答的格式，不像真的錯。紅的只有這兩筆帶「結果不明」回答的"
+
+[[mutation]]
+id = "e-granted-sign"
+how = "`granted` 的 request 清掉最高位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(CMD_GRANTED).u32(command.request).done();"
+new = "return w.u8(CMD_GRANTED).u32(command.request & 0x7fffffff).done();"
+
+[[proof]]
+id = "cc8e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[8] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`granted` 的 request 照完整的 u32 寫"
+feature = "granted 的 request 是 u32 最大值"
+mutation = "e-granted-sign"
+why = "ffffffff 變成 ffffff7f"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-timedout-swap"
+how = "`timed-out` 的 active 與 waiting 寫反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "        .u32(command.active)\n        .u32(command.waiting)\n"
+new = "        .u32(command.waiting)\n        .u32(command.active)\n"
+
+[[proof]]
+id = "cc9e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[9] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`timed-out` 依 request、waitedMs、active、waiting、limit 的順序寫"
+feature = "timed-out 的五個數字"
+mutation = "e-timedout-swap"
+why = "8 與 2 換了位置"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-rep-hello-true-ff"
+how = "runsLoop 是真時寫 0xff 而不是列舉碼 1"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(report.runsLoop ? 1 : 0)"
+new = ".u8(report.runsLoop ? 0xff : 0)"
+
+[[proof]]
+id = "cr0e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[0] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`runsLoop` 是列舉，寫成一個 byte；true 寫出來要是 true 的那個碼"
+feature = "runsLoop 是 true"
+mutation = "e-rep-hello-true-ff"
+why = "最後一個 byte 從 01 變 ff；false 那一筆照舊"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-rep-hello-false-two"
+how = "runsLoop 是假時寫成 2"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(report.runsLoop ? 1 : 0)"
+new = ".u8(report.runsLoop ? 1 : 2)"
+
+[[proof]]
+id = "cr1e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[1] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`runsLoop` 是列舉，寫成一個 byte；false 寫出來要是 false 的那個碼"
+feature = "runsLoop 是 false"
+mutation = "e-rep-hello-false-two"
+why = "最後一個 byte 從 00 變 02"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-ready-extra"
+how = "`ready` 多寫一個 byte"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(REP_READY).done();"
+new = "return w.u8(REP_READY).u8(0).done();"
+
+[[proof]]
+id = "cr2e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[2] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`ready` 的內容只有種類 byte"
+feature = "沒有欄位的 ready"
+mutation = "e-ready-extra"
+why = "52 變成 5200"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-bound-upper"
+how = "`bound` 帶回的 id 被轉成大寫"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(REP_BOUND).text(report.threadId).done();"
+new = "return w.u8(REP_BOUND).text(report.threadId.toUpperCase()).done();"
+
+[[proof]]
+id = "cr3e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[3] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`bound` 把 threadId 原樣寫出"
+feature = "bound 帶回 threadId"
+mutation = "e-bound-upper"
+why = "id 裡的小寫字母全變大寫"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-turn-zero-falsy"
+how = "列舉碼 0 被當成沒給，改寫成 2"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(PHASES.indexOf(report.phase))"
+new = ".u8(PHASES.indexOf(report.phase) || 2)"
+
+[[proof]]
+id = "cr4e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[4] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`turn` 的 phase 是列舉，寫成一個 byte；begin 要寫成 begin 的碼"
+feature = "turn 的 phase 是 begin（碼 0）"
+mutation = "e-turn-zero-falsy"
+why = "begin 寫成 02；end 的碼是 1，不受影響"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-turn-drop-phase"
+how = "phase 沒有帶進去，一律寫 0"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(PHASES.indexOf(report.phase))"
+new = ".u8(0)"
+
+[[proof]]
+id = "cr5e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[5] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`turn` 的 phase 是列舉，寫成一個 byte；end 要寫成 end 的碼"
+feature = "turn 的 phase 是 end（碼 1）"
+mutation = "e-turn-drop-phase"
+why = "end 寫成 00；begin 本來就是 0"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-idle-zero"
+how = "閒置 0 毫秒被當成沒給，寫成 1"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u32(report.idleMs)"
+new = ".u32(report.idleMs || 1)"
+
+[[proof]]
+id = "cr6e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[6] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`idle` 的毫秒照寫，0 就寫 0"
+feature = "idleMs 是 0"
+mutation = "e-idle-zero"
+why = "00000000 變成 01000000"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-idle-i32-cap"
+how = "毫秒夾在有號 32 位元的上限"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u32(report.idleMs)"
+new = ".u32(Math.min(report.idleMs, 0x7fffffff))"
+
+[[proof]]
+id = "cr7e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[7] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`idle` 的毫秒可以寫到 u32 最大值"
+feature = "idleMs 是 u32 最大值"
+mutation = "e-idle-i32-cap"
+why = "ffffffff 變成 ffffff7f"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-busy-extra"
+how = "`busy` 多寫一個 byte"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(REP_BUSY).done();"
+new = "return w.u8(REP_BUSY).u8(0).done();"
+
+[[proof]]
+id = "cr8e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[8] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`busy` 的內容只有種類 byte"
+feature = "沒有欄位的 busy"
+mutation = "e-busy-extra"
+why = "59 變成 5900"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-heartbeat-extra"
+how = "`heartbeat` 多寫一個 byte"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(REP_HEARTBEAT).done();"
+new = "return w.u8(REP_HEARTBEAT).u8(0).done();"
+
+[[proof]]
+id = "cr9e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[9] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`heartbeat` 的內容只有種類 byte"
+feature = "沒有欄位的 heartbeat"
+mutation = "e-heartbeat-extra"
+why = "48 變成 4800"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-drained-extra"
+how = "`drained` 多寫一個 byte"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(REP_DRAINED).done();"
+new = "return w.u8(REP_DRAINED).u8(0).done();"
+
+[[proof]]
+id = "cr10e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[10] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`drained` 的內容只有種類 byte"
+feature = "沒有欄位的 drained"
+mutation = "e-drained-extra"
+why = "44 變成 4400"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-rep-approved-sign"
+how = "回報的 request 清掉最高位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "w.u8(REP_APPROVED).u32(report.request)"
+new = "w.u8(REP_APPROVED).u32(report.request & 0x7fffffff)"
+
+[[proof]]
+id = "cr11e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[11] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`approved` 把同一個 request 照完整的 u32 帶回"
+feature = "approved 的 request 是 u32 最大值、一般核准回條"
+mutation = "e-rep-approved-sign"
+why = "ffffffff 變成 ffffff7f；其他幾筆的 request 是 8"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-result-recorded-code"
+how = "碼 0 的結果被當成沒給，寫成 4"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "w.text(question).u8(RESULT_TYPES.indexOf(result.type));"
+new = "w.text(question).u8(RESULT_TYPES.indexOf(result.type) || 4);"
+
+[[mutation]]
+id = "e-result-repeated-merged"
+how = "「重複送」跟「第一次記下」併成同一個碼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "w.text(question).u8(RESULT_TYPES.indexOf(result.type));"
+new = "w.text(question).u8(RESULT_TYPES.indexOf(result.type === 'repeated' ? 'recorded' : result.type));"
+
+[[mutation]]
+id = "e-result-count-u8"
+how = "記下的選擇個數只寫一個 byte"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "w.u32(result.choices.length);"
+new = "w.u8(result.choices.length);"
+
+[[mutation]]
+id = "e-result-stale-list"
+how = "`stale` 也寫一份空清單"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (result.type !== 'answered') return w;"
+new = "if (result.type !== 'answered') return result.type === 'stale' ? w.u32(0) : w;"
+
+[[proof]]
+id = "cr12e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[12] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "回答結果是列舉，寫成一個 byte；recorded 要寫成自己的碼"
+feature = "對話回報的回條是 recorded"
+mutation = "e-result-recorded-code"
+why = "結果那個 byte 從 00 變 04"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[15] 照向量檔編碼"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[proof]]
+id = "cr13e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[13] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "回答結果是列舉，寫成一個 byte；repeated 要寫成自己的碼"
+feature = "對話回報的回條是 repeated"
+mutation = "e-result-repeated-merged"
+why = "結果那個 byte 從 01 變 00"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[16] 照向量檔編碼"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[proof]]
+id = "cr14e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[14] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "answered 的選擇清單是 u32 個數接著每一項"
+feature = "對話回報的回條是 answered、帶三個選擇"
+mutation = "e-result-count-u8"
+why = "個數只剩一個 byte，整框少 3 個 byte"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[17] 照向量檔編碼"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[proof]]
+id = "cr15e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[15] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "回答結果是列舉，寫成一個 byte；stale 就是那一個 byte"
+feature = "對話回報的回條是 stale"
+mutation = "e-result-stale-list"
+why = "框尾多出四個 00"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[18] 照向量檔編碼"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[mutation]]
+id = "e-acquire-off"
+how = "acquire 的號少 1"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(REP_ACQUIRE).u32(report.request).done();"
+new = "return w.u8(REP_ACQUIRE).u32(report.request - 1).done();"
+
+[[proof]]
+id = "cr16e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[16] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`acquire` 帶自己編的那個號"
+feature = "acquire 的 request"
+mutation = "e-acquire-off"
+why = "號從 1 變 0"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-release-off"
+how = "release 的號少 1"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(REP_RELEASE).u32(report.request).done();"
+new = "return w.u8(REP_RELEASE).u32(report.request - 1).done();"
+
+[[proof]]
+id = "cr17e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[17] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`release` 帶拿到名額的那個號"
+feature = "release 的 request"
+mutation = "e-release-off"
+why = "號從 1 變 0"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-cancel-16bit"
+how = "cancel 的號只留低 16 位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(REP_CANCEL).u32(report.request).done();"
+new = "return w.u8(REP_CANCEL).u32(report.request & 0xffff).done();"
+
+[[proof]]
+id = "cr18e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[18] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`cancel` 的號照完整的 u32 寫"
+feature = "cancel 的 request 是 u32 最大值"
+mutation = "e-cancel-16bit"
+why = "ffffffff 變成 ffff0000"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-req-hello-mask"
+how = "版本只留低 3 位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(REQ_HELLO).u32(request.version).done();"
+new = "return w.u8(REQ_HELLO).u32(request.version & 0x7).done();"
+
+[[proof]]
+id = "fr0e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[0] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "前台的 `hello` 照 u32 寫版本"
+feature = "前台的 hello 帶版本"
+mutation = "e-req-hello-mask"
+why = "版本 15 變成 7"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-req-ready-extra"
+how = "前台 `ready` 多寫一個 byte"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(REQ_READY).done();"
+new = "return w.u8(REQ_READY).u8(0).done();"
+
+[[proof]]
+id = "fr1e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[1] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "前台的 `ready` 只有種類 byte"
+feature = "前台的 ready"
+mutation = "e-req-ready-extra"
+why = "4f 變成 4f00"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-req-stopped-extra"
+how = "`admission-stopped` 多寫一個 byte"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(REQ_ADMISSION_STOPPED).done();"
+new = "return w.u8(REQ_ADMISSION_STOPPED).u8(0).done();"
+
+[[proof]]
+id = "fr2e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[2] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`admission-stopped` 只有種類 byte"
+feature = "admission-stopped"
+mutation = "e-req-stopped-extra"
+why = "53 變成 5300"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-ensure-run-falsy"
+how = "打開方式的碼 0 被當成沒給，寫成 2"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(OPEN_MODES.indexOf(request.open))"
+new = ".u8(OPEN_MODES.indexOf(request.open) || 2)"
+
+[[proof]]
+id = "fr3e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[3] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "打開方式是列舉，寫成一個 byte；run 要寫成 run 的碼"
+feature = "ensure 的 open 是 run、sharedRoot 是 false"
+mutation = "e-ensure-run-falsy"
+why = "打開方式那個 byte 從 00 變 02；read-only 的碼是 1 不受影響"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-ensure-drop-shared"
+how = "sharedRoot 沒帶進去，一律寫 0"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(request.sharedRoot ? 1 : 0)"
+new = ".u8(0)"
+
+[[proof]]
+id = "fr4e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[4] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`sharedRoot` 是列舉，寫成一個 byte；true 要寫成 true 的碼"
+feature = "ensure 的 open 是 read-only、sharedRoot 是 true"
+mutation = "e-ensure-drop-shared"
+why = "最後一個 byte 從 01 變 00；另一筆 ensure 本來就是 false"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-req-release-segment"
+how = "release 的 threadId 只寫第一段"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(REQ_RELEASE).text(request.threadId).done();"
+new = "return w.u8(REQ_RELEASE).text(request.threadId.split('-')[0]!).done();"
+
+[[proof]]
+id = "fr5e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[5] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`release` 把整個 threadId 寫出"
+feature = "前台的 release 帶 threadId"
+mutation = "e-req-release-segment"
+why = "字串只剩連字號前那一段"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-fr-approval-no-kind"
+how = "前台要求的一般核准沒有內容就整段回答不寫"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".text(request.interruptId);\n      return writeAnswer(w, request.answer).done();"
+new = ".text(request.interruptId);\n      if (request.answer.kind === 'approval') return w.done();\n      return writeAnswer(w, request.answer).done();"
+
+[[proof]]
+id = "fr6e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[6] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "一般核准的回答也要寫出它的列舉 byte"
+feature = "前台的 approve 帶一般核准"
+mutation = "e-fr-approval-no-kind"
+why = "少了最後的 00；對話命令那一邊走另一個分支"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-answer-choice-base0"
+how = "回答裡的選擇碼從 0 起算（該從 1 起）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "      .u64(seq)\n      .u8(CHOICES.indexOf(choice) + 1);"
+new = "      .u64(seq)\n      .u8(CHOICES.indexOf(choice));"
+
+[[proof]]
+id = "fr7e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[7] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:162"
+behavior = "選擇的碼從 1 起"
+feature = "前台的 approve 帶「結果不明」的回答"
+mutation = "e-answer-choice-base0"
+why = "三筆的選擇各少 1"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[7] 照向量檔編碼"]
+also_red_why = "回答是同一支共用函式寫、讀的，對話命令與前台要求這兩筆帶一模一樣的回答。只改其中一邊要在那一邊複製一份回答的格式，不像真的錯。紅的只有這兩筆帶「結果不明」回答的"
+
+[[mutation]]
+id = "e-ev-hello-token-cut"
+how = "token 只寫前 16 個字元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(EV_HELLO).u32(event.version).text(event.token).done();"
+new = "return w.u8(EV_HELLO).u32(event.version).text(event.token.slice(0, 16)).done();"
+
+[[proof]]
+id = "fe0e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[0] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "給前台的 `hello` 帶完整的身分 token"
+feature = "給前台的 hello 帶 token"
+mutation = "e-ev-hello-token-cut"
+why = "32 個字元的 token 只剩一半"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-stop-extra"
+how = "`stop-admission` 多寫一個 byte"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(EV_STOP_ADMISSION).done();"
+new = "return w.u8(EV_STOP_ADMISSION).u8(0).done();"
+
+[[proof]]
+id = "fe1e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[1] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`stop-admission` 只有種類 byte"
+feature = "stop-admission"
+mutation = "e-stop-extra"
+why = "73 變成 7300"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-up-socket-space"
+how = "socket 路徑在第一個空格截斷"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".text(event.threadId).text(event.socket)"
+new = ".text(event.threadId).text(event.socket.split(' ')[0]!)"
+
+[[proof]]
+id = "fe2e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[2] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`up` 把整條 socket 路徑寫出"
+feature = "up 的 socket 路徑含空格"
+mutation = "e-up-socket-space"
+why = "路徑只剩空格前那一段"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-down-heap-merged"
+how = "heap 上限被併進 RSS 超限（寫碼之前的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(DEATH_CAUSES.indexOf(event.cause) + 1)"
+new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'heap' ? 'memory' : event.cause) + 1)"
+
+[[proof]]
+id = "fe3e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[3] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因 heap 寫它自己的碼 1（碼從 1 起）"
+feature = "down 的死因是 heap"
+mutation = "e-down-heap-merged"
+why = "死因那個 byte 寫成 memory 的碼，不是 1；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-down-memory-merged"
+how = "RSS 超限被併進主機 OOM（寫碼之前的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(DEATH_CAUSES.indexOf(event.cause) + 1)"
+new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'memory' ? 'host-oom' : event.cause) + 1)"
+
+[[proof]]
+id = "fe4e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[4] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因 memory 寫它自己的碼 2（碼從 1 起）"
+feature = "down 的死因是 memory"
+mutation = "e-down-memory-merged"
+why = "死因那個 byte 寫成 host-oom 的碼，不是 2；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-down-host-oom-merged"
+how = "主機 OOM 被併進 RSS 超限（寫碼之前的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(DEATH_CAUSES.indexOf(event.cause) + 1)"
+new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'host-oom' ? 'memory' : event.cause) + 1)"
+
+[[proof]]
+id = "fe5e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[5] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因 host-oom 寫它自己的碼 3（碼從 1 起）"
+feature = "down 的死因是 host-oom"
+mutation = "e-down-host-oom-merged"
+why = "死因那個 byte 寫成 memory 的碼，不是 3；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-down-stalled-merged"
+how = "卡死被併進一般當掉（寫碼之前的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(DEATH_CAUSES.indexOf(event.cause) + 1)"
+new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'stalled' ? 'crash' : event.cause) + 1)"
+
+[[proof]]
+id = "fe6e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[6] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因 stalled 寫它自己的碼 4（碼從 1 起）"
+feature = "down 的死因是 stalled"
+mutation = "e-down-stalled-merged"
+why = "死因那個 byte 寫成 crash 的碼，不是 4；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-down-crash-merged"
+how = "一般當掉被併進卡死（寫碼之前的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(DEATH_CAUSES.indexOf(event.cause) + 1)"
+new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'crash' ? 'stalled' : event.cause) + 1)"
+
+[[proof]]
+id = "fe7e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[7] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因 crash 寫它自己的碼 5（碼從 1 起）"
+feature = "down 的死因是 crash"
+mutation = "e-down-crash-merged"
+why = "死因那個 byte 寫成 stalled 的碼，不是 5；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-down-evicted-merged"
+how = "閒置逐出被併進整台停機（寫碼之前的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(DEATH_CAUSES.indexOf(event.cause) + 1)"
+new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'evicted' ? 'shutdown' : event.cause) + 1)"
+
+[[proof]]
+id = "fe8e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[8] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因 evicted 寫它自己的碼 6（碼從 1 起）"
+feature = "down 的死因是 evicted"
+mutation = "e-down-evicted-merged"
+why = "死因那個 byte 寫成 shutdown 的碼，不是 6；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-down-shutdown-merged"
+how = "整台停機被併進閒置逐出（寫碼之前的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(DEATH_CAUSES.indexOf(event.cause) + 1)"
+new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'shutdown' ? 'evicted' : event.cause) + 1)"
+
+[[proof]]
+id = "fe9e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[9] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因 shutdown 寫它自己的碼 7（碼從 1 起）"
+feature = "down 的死因是 shutdown"
+mutation = "e-down-shutdown-merged"
+why = "死因那個 byte 寫成 evicted 的碼，不是 7；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-down-protocol-merged"
+how = "協定不合被併進一般當掉（寫碼之前的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(DEATH_CAUSES.indexOf(event.cause) + 1)"
+new = ".u8(DEATH_CAUSES.indexOf(event.cause === 'protocol' ? 'crash' : event.cause) + 1)"
+
+[[proof]]
+id = "fe10e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[10] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因 protocol 寫它自己的碼 8（碼從 1 起）"
+feature = "down 的死因是 protocol"
+mutation = "e-down-protocol-merged"
+why = "死因那個 byte 寫成 crash 的碼，不是 8；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-capacity-swap"
+how = "capacity 的 current 與 limit 寫反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u32(event.current).u32(event.limit)"
+new = ".u32(event.limit).u32(event.current)"
+
+[[proof]]
+id = "fe11e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[11] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`capacity` 依 threadId、current、limit 的順序寫"
+feature = "capacity 的 current 與 limit"
+mutation = "e-capacity-swap"
+why = "156 與 155 換了位置"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-stats-drop-last"
+how = "死因累計漏寫最後一類"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "for (const cause of DEATH_CAUSES) w.u32(event.deaths[cause]);"
+new = "for (const cause of DEATH_CAUSES.slice(0, -1)) w.u32(event.deaths[cause]);"
+
+[[proof]]
+id = "fe12e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[12] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "`stats` 的 `deaths` 依碼的順序寫齊每一類"
+feature = "stats 帶八類死因的累計"
+mutation = "e-stats-drop-last"
+why = "少了 protocol 那 4 個 byte"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-ev-approval-as-none"
+how = "轉給前台時把組合行程的一般核准寫成「沒有可記的」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "writeReceipt(w.u8(EV_APPROVED).u32(event.request), event.receipt)"
+new = "writeReceipt(w.u8(EV_APPROVED).u32(event.request), event.receipt.kind === 'approval' ? { kind: 'none' } : event.receipt)"
+
+[[proof]]
+id = "fe13e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[13] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:212"
+behavior = "一般核准的回條要寫成「一般核准收到了」"
+feature = "給前台的回條是一般核准"
+mutation = "e-ev-approval-as-none"
+why = "回條那個 byte 從 01 變 00；回報那一邊不經過這一行"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "e-ev-none-as-approval"
+how = "沒有組合行程可記時卻寫成一般核准"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "writeReceipt(w.u8(EV_APPROVED).u32(event.request), event.receipt)"
+new = "writeReceipt(w.u8(EV_APPROVED).u32(event.request), event.receipt.kind === 'none' ? { kind: 'approval' } : event.receipt)"
+
+[[proof]]
+id = "fe14e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[14] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:209"
+behavior = "沒有可交的組合行程時，給前台的回條是 none"
+feature = "給前台的回條是 none"
+mutation = "e-ev-none-as-approval"
+why = "回條那個 byte 從 00 變 01"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "fe15e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[15] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "回答結果是列舉，寫成一個 byte；recorded 要寫成自己的碼"
+feature = "前台事件的回條是 recorded"
+mutation = "e-result-recorded-code"
+why = "結果那個 byte 從 00 變 04"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[12] 照向量檔編碼"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[proof]]
+id = "fe16e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[16] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "回答結果是列舉，寫成一個 byte；repeated 要寫成自己的碼"
+feature = "前台事件的回條是 repeated"
+mutation = "e-result-repeated-merged"
+why = "結果那個 byte 從 01 變 00"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[13] 照向量檔編碼"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[proof]]
+id = "fe17e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[17] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "answered 的選擇清單是 u32 個數接著每一項"
+feature = "前台事件的回條是 answered、帶三個選擇"
+mutation = "e-result-count-u8"
+why = "個數只剩一個 byte，整框少 3 個 byte"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[14] 照向量檔編碼"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[proof]]
+id = "fe18e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[18] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "回答結果是列舉，寫成一個 byte；stale 就是那一個 byte"
+feature = "前台事件的回條是 stale"
+mutation = "e-result-stale-list"
+why = "框尾多出四個 00"
+at = "src/supervisor-protocol.test.ts:145"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[15] 照向量檔編碼"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[mutation]]
+id = "d-hello-zero-cap"
+how = "解出 0（不限）時當成沒給，補成 1"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "modelRequests: r.u32() }"
+new = "modelRequests: r.u32() || 1 }"
+
+[[proof]]
+id = "cc0d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[0] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`hello` 解回的 `modelRequests` 是 0 就是 0"
+feature = "modelRequests 是 0（不限）"
+mutation = "d-hello-zero-cap"
+why = "解出 1 而不是 0"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-hello-cap-flag"
+how = "上限解成開關：最多 1"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "modelRequests: r.u32() }"
+new = "modelRequests: Math.min(r.u32(), 1) }"
+
+[[proof]]
+id = "cc1d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[1] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`hello` 解回的是完整的上限數字"
+feature = "modelRequests 是 8"
+mutation = "d-hello-cap-flag"
+why = "8 解成 1；0 的那一筆照舊"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-bind-segment"
+how = "解出的 threadId 只取第一段"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (kind === CMD_BIND) return { type: 'bind', threadId: r.text() };"
+new = "if (kind === CMD_BIND) return { type: 'bind', threadId: r.text().split('-')[0]! };"
+
+[[proof]]
+id = "cc2d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[2] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`bind` 解回整個 threadId"
+feature = "一般的 ASCII threadId"
+mutation = "d-bind-segment"
+why = "連字號後面不見了；另一筆 bind 沒有連字號"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-bind-trim"
+how = "解出的 threadId 去掉頭尾空白"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (kind === CMD_BIND) return { type: 'bind', threadId: r.text() };"
+new = "if (kind === CMD_BIND) return { type: 'bind', threadId: r.text().trim() };"
+
+[[proof]]
+id = "cc3d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[3] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`bind` 的字串照 UTF-8 原樣解回，換行與 tab 不掉"
+feature = "threadId 有非 ASCII 與控制字元"
+mutation = "d-bind-trim"
+why = "尾端的換行與 tab 被去掉"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-drain-as-leaf"
+how = "`drain` 的分支回錯訊息（抄了隔壁那一則）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (kind === CMD_DRAIN) return { type: 'drain' };"
+new = "if (kind === CMD_DRAIN) return { type: 'leaf', pid: 0 };"
+
+[[proof]]
+id = "cc4d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[4] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "種類 byte 是 drain 的框解成 `drain`"
+feature = "沒有欄位的 drain"
+mutation = "d-drain-as-leaf"
+why = "解出來是 leaf"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-leaf-byte"
+how = "pid 只留低 8 位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (kind === CMD_LEAF) return { type: 'leaf', pid: r.u32() };"
+new = "if (kind === CMD_LEAF) return { type: 'leaf', pid: r.u32() & 0xff };"
+
+[[proof]]
+id = "cc5d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[5] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`leaf` 的 pid 照完整的 u32 解回"
+feature = "leaf 的 pid 超過一個 byte"
+mutation = "d-leaf-byte"
+why = "4242 解成 146"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-cc-approval-dropped"
+how = "對話命令的一般核准沒有內容就不放 answer"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "answer: readAnswer(r),\n      };\n    }\n    if (kind === CMD_GRANTED)"
+new = "answer: ((a) => (a.kind === 'approval' ? undefined! : a))(readAnswer(r)),\n      };\n    }\n    if (kind === CMD_GRANTED)"
+
+[[proof]]
+id = "cc6d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[6] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "一般核准解回 `answer: { kind: \"approval\" }`"
+feature = "approve 帶一般核准"
+mutation = "d-cc-approval-dropped"
+why = "answer 是 undefined；「結果不明」那一筆與前台要求不受影響"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-seq-high-dropped"
+how = "讀 u64 時高 32 位元讀掉了卻沒加回去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = "const value = this.u32() * 2 ** 32 + low;"
+new = "const value = this.u32() * 0 + low;"
+
+[[proof]]
+id = "cc7d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[7] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "每一筆的 `seq` 照 u64 解回"
+feature = "approve 帶「結果不明」的回答"
+mutation = "d-seq-high-dropped"
+why = "超過 32 位元的兩個 seq 只剩低半"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[7] 從向量檔解回同一則"]
+also_red_why = "回答是同一支共用函式寫、讀的，對話命令與前台要求這兩筆帶一模一樣的回答。只改其中一邊要在那一邊複製一份回答的格式，不像真的錯。紅的只有這兩筆帶「結果不明」回答的"
+
+[[mutation]]
+id = "d-granted-signed"
+how = "request 當有號整數解"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (kind === CMD_GRANTED) return { type: 'granted', request: r.u32() };"
+new = "if (kind === CMD_GRANTED) return { type: 'granted', request: r.u32() | 0 };"
+
+[[proof]]
+id = "cc8d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[8] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`granted` 的 request 照無號 u32 解回"
+feature = "granted 的 request 是 u32 最大值"
+mutation = "d-granted-signed"
+why = "解成 -1"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-timedout-swap"
+how = "解 `timed-out` 時 active 與 waiting 的順序寫反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "        active: r.u32(),\n        waiting: r.u32(),\n"
+new = "        waiting: r.u32(),\n        active: r.u32(),\n"
+
+[[proof]]
+id = "cc9d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[9] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`timed-out` 依 request、waitedMs、active、waiting、limit 的順序解"
+feature = "timed-out 的五個數字"
+mutation = "d-timedout-swap"
+why = "active 解成 2、waiting 解成 8"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-loop-always-false"
+how = "runsLoop 讀了卻固定回 false"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "runsLoop: r.pick(BOOLEANS, 0, ' loop 宣告') };"
+new = "runsLoop: r.pick(BOOLEANS, 0, ' loop 宣告') && false };"
+
+[[proof]]
+id = "cr0d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[0] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`runsLoop` 的那一個 byte（true）解回 true"
+feature = "runsLoop 是 true"
+mutation = "d-loop-always-false"
+why = "解成 false；false 那一筆照舊"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-loop-always-true"
+how = "runsLoop 讀了卻固定回 true"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "runsLoop: r.pick(BOOLEANS, 0, ' loop 宣告') };"
+new = "runsLoop: r.pick(BOOLEANS, 0, ' loop 宣告') || true };"
+
+[[proof]]
+id = "cr1d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[1] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`runsLoop` 的那一個 byte（false）解回 false"
+feature = "runsLoop 是 false"
+mutation = "d-loop-always-true"
+why = "解成 true"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-ready-as-busy"
+how = "`ready` 的分支回成 busy"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "case REP_READY:\n        return { type: 'ready' };"
+new = "case REP_READY:\n        return { type: 'busy' };"
+
+[[proof]]
+id = "cr2d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[2] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "種類 byte 是 ready 的框解成 `ready`"
+feature = "沒有欄位的 ready"
+mutation = "d-ready-as-busy"
+why = "解出來是 busy"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-bound-upper"
+how = "解出的 id 被轉大寫"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return { type: 'bound', threadId: r.text() };"
+new = "return { type: 'bound', threadId: r.text().toUpperCase() };"
+
+[[proof]]
+id = "cr3d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[3] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`bound` 原樣解回 threadId"
+feature = "bound 帶回 threadId"
+mutation = "d-bound-upper"
+why = "小寫字母全變大寫"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-phase-always-end"
+how = "phase 讀了卻固定回 end"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "phase: r.pick(PHASES, 0, '一輪階段') };"
+new = "phase: r.pick(PHASES, 0, '一輪階段') && 'end' };"
+
+[[proof]]
+id = "cr4d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[4] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`turn` 的 phase 那一個列舉 byte（begin）解回 begin"
+feature = "turn 的 phase 是 begin"
+mutation = "d-phase-always-end"
+why = "解成 end；end 那一筆照舊"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-phase-always-begin"
+how = "phase 讀了卻固定回 begin"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "phase: r.pick(PHASES, 0, '一輪階段') };"
+new = "phase: r.pick(PHASES, 0, '一輪階段') && 'begin' };"
+
+[[proof]]
+id = "cr5d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[5] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`turn` 的 phase 那一個列舉 byte（end）解回 end"
+feature = "turn 的 phase 是 end"
+mutation = "d-phase-always-begin"
+why = "解成 begin"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-idle-zero"
+how = "0 毫秒當成沒給，補成 1"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return { type: 'idle', idleMs: r.u32() };"
+new = "return { type: 'idle', idleMs: r.u32() || 1 };"
+
+[[proof]]
+id = "cr6d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[6] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`idle` 的 0 毫秒解回 0"
+feature = "idleMs 是 0"
+mutation = "d-idle-zero"
+why = "解成 1"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-idle-signed"
+how = "毫秒當有號整數解"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return { type: 'idle', idleMs: r.u32() };"
+new = "return { type: 'idle', idleMs: r.u32() | 0 };"
+
+[[proof]]
+id = "cr7d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[7] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`idle` 的毫秒照無號 u32 解回"
+feature = "idleMs 是 u32 最大值"
+mutation = "d-idle-signed"
+why = "解成 -1；0 那一筆照舊"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-busy-as-ready"
+how = "`busy` 的分支回成 ready"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "case REP_BUSY:\n        return { type: 'busy' };"
+new = "case REP_BUSY:\n        return { type: 'ready' };"
+
+[[proof]]
+id = "cr8d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[8] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "種類 byte 是 busy 的框解成 `busy`"
+feature = "沒有欄位的 busy"
+mutation = "d-busy-as-ready"
+why = "解出來是 ready"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-heartbeat-as-busy"
+how = "`heartbeat` 的分支回成 busy"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "case REP_HEARTBEAT:\n        return { type: 'heartbeat' };"
+new = "case REP_HEARTBEAT:\n        return { type: 'busy' };"
+
+[[proof]]
+id = "cr9d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[9] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "種類 byte 是 heartbeat 的框解成 `heartbeat`"
+feature = "沒有欄位的 heartbeat"
+mutation = "d-heartbeat-as-busy"
+why = "解出來是 busy"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-drained-as-ready"
+how = "`drained` 的分支回成 ready"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "case REP_DRAINED:\n        return { type: 'drained' };"
+new = "case REP_DRAINED:\n        return { type: 'ready' };"
+
+[[proof]]
+id = "cr10d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[10] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "種類 byte 是 drained 的框解成 `drained`"
+feature = "沒有欄位的 drained"
+mutation = "d-drained-as-ready"
+why = "解出來是 ready"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-rep-approved-signed"
+how = "回報的 request 當有號整數解"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return { type: 'approved', request: r.u32(), receipt: readRecorderReceipt(r) };"
+new = "return { type: 'approved', request: r.u32() | 0, receipt: readRecorderReceipt(r) };"
+
+[[proof]]
+id = "cr11d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[11] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`approved` 的 request 照無號 u32 解回"
+feature = "approved 的 request 是 u32 最大值、一般核准回條"
+mutation = "d-rep-approved-signed"
+why = "解成 -1；其他幾筆的 request 是 8"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-result-recorded"
+how = "第一次記下被解成重複送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "type === 'answered' ? { type, choices: readList(r, () => readChoice(r)) } : { type };"
+new = "type === 'answered' ? { type, choices: readList(r, () => readChoice(r)) } : { type: type === 'recorded' ? 'repeated' as const : type };"
+
+[[mutation]]
+id = "d-result-repeated"
+how = "重複送被解成第一次記下"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "type === 'answered' ? { type, choices: readList(r, () => readChoice(r)) } : { type };"
+new = "type === 'answered' ? { type, choices: readList(r, () => readChoice(r)) } : { type: type === 'repeated' ? 'recorded' as const : type };"
+
+[[mutation]]
+id = "d-result-answered-reverse"
+how = "記下的選擇順序解反了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "type === 'answered' ? { type, choices: readList(r, () => readChoice(r)) } : { type };"
+new = "type === 'answered' ? { type, choices: readList(r, () => readChoice(r)).reverse() } : { type };"
+
+[[mutation]]
+id = "d-result-stale"
+how = "stale 被解成別的答案先到（answered）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "type === 'answered' ? { type, choices: readList(r, () => readChoice(r)) } : { type };"
+new = "type === 'answered' ? { type, choices: readList(r, () => readChoice(r)) } : { type: type === 'stale' ? 'answered' as const : type };"
+
+[[proof]]
+id = "cr12d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[12] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "回答結果那一個列舉 byte（recorded）解回 recorded"
+feature = "對話回報的回條是 recorded"
+mutation = "d-result-recorded"
+why = "解成 repeated"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[15] 從向量檔解回同一則"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[proof]]
+id = "cr13d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[13] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "回答結果那一個列舉 byte（repeated）解回 repeated"
+feature = "對話回報的回條是 repeated"
+mutation = "d-result-repeated"
+why = "解成 recorded"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[16] 從向量檔解回同一則"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[proof]]
+id = "cr14d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[14] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:200"
+behavior = "answered 的 `choices` 照送來的順序"
+feature = "對話回報的回條是 answered、帶三個選擇"
+mutation = "d-result-answered-reverse"
+why = "三個選擇順序顛倒"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[17] 從向量檔解回同一則"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[proof]]
+id = "cr15d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[15] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "回答結果那一個列舉 byte（stale）解回 stale"
+feature = "對話回報的回條是 stale"
+mutation = "d-result-stale"
+why = "解成 answered"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[18] 從向量檔解回同一則"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[mutation]]
+id = "d-acquire-off"
+how = "acquire 的號解少 1"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return { type: 'acquire', request: r.u32() };"
+new = "return { type: 'acquire', request: r.u32() - 1 };"
+
+[[proof]]
+id = "cr16d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[16] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`acquire` 解回送端編的號"
+feature = "acquire 的 request"
+mutation = "d-acquire-off"
+why = "1 解成 0"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-release-off"
+how = "release 的號解少 1"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return { type: 'release', request: r.u32() };\n      case REP_CANCEL:"
+new = "return { type: 'release', request: r.u32() - 1 };\n      case REP_CANCEL:"
+
+[[proof]]
+id = "cr17d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[17] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`release` 解回那個號"
+feature = "release 的 request"
+mutation = "d-release-off"
+why = "1 解成 0"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-cancel-signed"
+how = "cancel 的號當有號整數解"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return { type: 'cancel', request: r.u32() };"
+new = "return { type: 'cancel', request: r.u32() | 0 };"
+
+[[proof]]
+id = "cr18d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[18] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`cancel` 的號照無號 u32 解回"
+feature = "cancel 的 request 是 u32 最大值"
+mutation = "d-cancel-signed"
+why = "解成 -1"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-req-hello-mask"
+how = "版本只留低 3 位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (kind === REQ_HELLO) return { type: 'hello', version: r.u32() };"
+new = "if (kind === REQ_HELLO) return { type: 'hello', version: r.u32() & 0x7 };"
+
+[[proof]]
+id = "fr0d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[0] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "前台的 `hello` 解回完整的版本號"
+feature = "前台的 hello 帶版本"
+mutation = "d-req-hello-mask"
+why = "15 解成 7"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-req-ready-wrong"
+how = "`ready` 的分支回成 admission-stopped"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (kind === REQ_READY) return { type: 'ready' };"
+new = "if (kind === REQ_READY) return { type: 'admission-stopped' };"
+
+[[proof]]
+id = "fr1d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[1] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "種類 byte 是前台 ready 的框解成 `ready`"
+feature = "前台的 ready"
+mutation = "d-req-ready-wrong"
+why = "解出來是 admission-stopped"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-req-stopped-wrong"
+how = "`admission-stopped` 的分支回成 ready"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (kind === REQ_ADMISSION_STOPPED) return { type: 'admission-stopped' };"
+new = "if (kind === REQ_ADMISSION_STOPPED) return { type: 'ready' };"
+
+[[proof]]
+id = "fr2d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[2] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "種類 byte 是 admission-stopped 的框解成它"
+feature = "admission-stopped"
+mutation = "d-req-stopped-wrong"
+why = "解出來是 ready"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-open-always-readonly"
+how = "打開方式讀了卻固定回 read-only"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "open: r.pick(OPEN_MODES, 0, '打開方式'),"
+new = "open: r.pick(OPEN_MODES, 0, '打開方式') && 'read-only',"
+
+[[proof]]
+id = "fr3d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[3] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "打開方式那一個列舉 byte（run）解回 run"
+feature = "ensure 的 open 是 run、sharedRoot 是 false"
+mutation = "d-open-always-readonly"
+why = "解成 read-only；另一筆 ensure 本來就是 read-only"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-shared-always-false"
+how = "sharedRoot 讀了卻固定回 false"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "sharedRoot: r.pick(BOOLEANS, 0, '可寫根種類'),"
+new = "sharedRoot: r.pick(BOOLEANS, 0, '可寫根種類') && false,"
+
+[[proof]]
+id = "fr4d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[4] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`sharedRoot` 那一個列舉 byte（true）解回 true"
+feature = "ensure 的 open 是 read-only、sharedRoot 是 true"
+mutation = "d-shared-always-false"
+why = "解成 false"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-req-release-segment"
+how = "release 的 threadId 只取第一段"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (kind === REQ_RELEASE) return { type: 'release', threadId: r.text() };"
+new = "if (kind === REQ_RELEASE) return { type: 'release', threadId: r.text().split('-')[0]! };"
+
+[[proof]]
+id = "fr5d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[5] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`release` 解回整個 threadId"
+feature = "前台的 release 帶 threadId"
+mutation = "d-req-release-segment"
+why = "只剩連字號前那一段"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-fr-approval-dropped"
+how = "前台要求的一般核准沒有內容就不放 answer"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "answer: readAnswer(r),\n      };\n    }\n    return undefined;"
+new = "answer: ((a) => (a.kind === 'approval' ? undefined! : a))(readAnswer(r)),\n      };\n    }\n    return undefined;"
+
+[[proof]]
+id = "fr6d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[6] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "一般核准解回 `answer: { kind: \"approval\" }`"
+feature = "前台的 approve 帶一般核准"
+mutation = "d-fr-approval-dropped"
+why = "answer 是 undefined"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-answer-choice-mirrored"
+how = "回答裡的選擇照反向的表解"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "seq: r.u64(), choice: readChoice(r) })),"
+new = "seq: r.u64(), choice: CHOICES[CHOICES.length - 1 - CHOICES.indexOf(readChoice(r))]! })),"
+
+[[proof]]
+id = "fr7d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontRequests[7] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:162"
+behavior = "選擇的碼 1、2、3 解成 done、redo、stop"
+feature = "前台的 approve 帶「結果不明」的回答"
+mutation = "d-answer-choice-mirrored"
+why = "done 與 stop 對調"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationCommands[7] 從向量檔解回同一則"]
+also_red_why = "回答是同一支共用函式寫、讀的，對話命令與前台要求這兩筆帶一模一樣的回答。只改其中一邊要在那一邊複製一份回答的格式，不像真的錯。紅的只有這兩筆帶「結果不明」回答的"
+
+[[mutation]]
+id = "d-ev-hello-token-cut"
+how = "token 只取前 16 個字元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "case EV_HELLO:\n        return { type: 'hello', version: r.u32(), token: r.text() };"
+new = "case EV_HELLO:\n        return { type: 'hello', version: r.u32(), token: r.text().slice(0, 16) };"
+
+[[proof]]
+id = "fe0d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[0] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "前台解回完整的身分 token"
+feature = "給前台的 hello 帶 token"
+mutation = "d-ev-hello-token-cut"
+why = "token 只剩一半"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-stop-wrong"
+how = "`stop-admission` 的分支回成 ready"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "case EV_STOP_ADMISSION:\n        return { type: 'stop-admission' };"
+new = "case EV_STOP_ADMISSION:\n        return { type: 'ready' } as never;"
+
+[[proof]]
+id = "fe1d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[1] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "種類 byte 是 stop-admission 的框解成它"
+feature = "stop-admission"
+mutation = "d-stop-wrong"
+why = "解出來是 ready"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-up-socket-space"
+how = "socket 路徑在第一個空格截斷"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return { type: 'up', threadId: r.text(), socket: r.text() };"
+new = "return { type: 'up', threadId: r.text(), socket: r.text().split(' ')[0]! };"
+
+[[proof]]
+id = "fe2d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[2] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`up` 解回整條 socket 路徑"
+feature = "up 的 socket 路徑含空格"
+mutation = "d-up-socket-space"
+why = "路徑只剩空格前那一段"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-down-heap-merged"
+how = "heap 上限被併進 RSS 超限（解出之後的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "cause: r.pick(DEATH_CAUSES, 1, '死因') };"
+new = "cause: ((c) => (c === 'heap' ? 'memory' : c))(r.pick(DEATH_CAUSES, 1, '死因')) };"
+
+[[proof]]
+id = "fe3d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[3] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因碼 1（碼從 1 起）解成 heap"
+feature = "down 的死因是 heap"
+mutation = "d-down-heap-merged"
+why = "解出來是 memory；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-down-memory-merged"
+how = "RSS 超限被併進主機 OOM（解出之後的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "cause: r.pick(DEATH_CAUSES, 1, '死因') };"
+new = "cause: ((c) => (c === 'memory' ? 'host-oom' : c))(r.pick(DEATH_CAUSES, 1, '死因')) };"
+
+[[proof]]
+id = "fe4d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[4] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因碼 2（碼從 1 起）解成 memory"
+feature = "down 的死因是 memory"
+mutation = "d-down-memory-merged"
+why = "解出來是 host-oom；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-down-host-oom-merged"
+how = "主機 OOM 被併進 RSS 超限（解出之後的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "cause: r.pick(DEATH_CAUSES, 1, '死因') };"
+new = "cause: ((c) => (c === 'host-oom' ? 'memory' : c))(r.pick(DEATH_CAUSES, 1, '死因')) };"
+
+[[proof]]
+id = "fe5d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[5] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因碼 3（碼從 1 起）解成 host-oom"
+feature = "down 的死因是 host-oom"
+mutation = "d-down-host-oom-merged"
+why = "解出來是 memory；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-down-stalled-merged"
+how = "卡死被併進一般當掉（解出之後的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "cause: r.pick(DEATH_CAUSES, 1, '死因') };"
+new = "cause: ((c) => (c === 'stalled' ? 'crash' : c))(r.pick(DEATH_CAUSES, 1, '死因')) };"
+
+[[proof]]
+id = "fe6d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[6] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因碼 4（碼從 1 起）解成 stalled"
+feature = "down 的死因是 stalled"
+mutation = "d-down-stalled-merged"
+why = "解出來是 crash；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-down-crash-merged"
+how = "一般當掉被併進卡死（解出之後的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "cause: r.pick(DEATH_CAUSES, 1, '死因') };"
+new = "cause: ((c) => (c === 'crash' ? 'stalled' : c))(r.pick(DEATH_CAUSES, 1, '死因')) };"
+
+[[proof]]
+id = "fe7d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[7] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因碼 5（碼從 1 起）解成 crash"
+feature = "down 的死因是 crash"
+mutation = "d-down-crash-merged"
+why = "解出來是 stalled；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-down-evicted-merged"
+how = "閒置逐出被併進整台停機（解出之後的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "cause: r.pick(DEATH_CAUSES, 1, '死因') };"
+new = "cause: ((c) => (c === 'evicted' ? 'shutdown' : c))(r.pick(DEATH_CAUSES, 1, '死因')) };"
+
+[[proof]]
+id = "fe8d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[8] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因碼 6（碼從 1 起）解成 evicted"
+feature = "down 的死因是 evicted"
+mutation = "d-down-evicted-merged"
+why = "解出來是 shutdown；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-down-shutdown-merged"
+how = "整台停機被併進閒置逐出（解出之後的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "cause: r.pick(DEATH_CAUSES, 1, '死因') };"
+new = "cause: ((c) => (c === 'shutdown' ? 'evicted' : c))(r.pick(DEATH_CAUSES, 1, '死因')) };"
+
+[[proof]]
+id = "fe9d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[9] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因碼 7（碼從 1 起）解成 shutdown"
+feature = "down 的死因是 shutdown"
+mutation = "d-down-shutdown-merged"
+why = "解出來是 evicted；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-down-protocol-merged"
+how = "協定不合被併進一般當掉（解出之後的分類併錯）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "cause: r.pick(DEATH_CAUSES, 1, '死因') };"
+new = "cause: ((c) => (c === 'protocol' ? 'crash' : c))(r.pick(DEATH_CAUSES, 1, '死因')) };"
+
+[[proof]]
+id = "fe10d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[10] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因碼 8（碼從 1 起）解成 protocol"
+feature = "down 的死因是 protocol"
+mutation = "d-down-protocol-merged"
+why = "解出來是 crash；其他死因照舊"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-capacity-swap"
+how = "解 capacity 時 current 與 limit 順序寫反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "threadId: r.text(), current: r.u32(), limit: r.u32() };"
+new = "threadId: r.text(), limit: r.u32(), current: r.u32() };"
+
+[[proof]]
+id = "fe11d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[11] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`capacity` 依 threadId、current、limit 的順序解"
+feature = "capacity 的 current 與 limit"
+mutation = "d-capacity-swap"
+why = "156 與 155 對調"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-stats-reversed"
+how = "死因累計照反向的順序對回名稱"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "const deaths = Object.fromEntries(DEATH_CAUSES.map("
+new = "const deaths = Object.fromEntries([...DEATH_CAUSES].reverse().map("
+
+[[proof]]
+id = "fe12d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[12] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "`deaths` 依碼的順序對回各類死因"
+feature = "stats 帶八類死因的累計"
+mutation = "d-stats-reversed"
+why = "heap 拿到 protocol 的數字，依此類推"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-ev-approval-as-none"
+how = "前台把一般核准的回條解成「沒有可記的」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return { type: 'approved', request: r.u32(), receipt: readReceipt(r) };"
+new = "return { type: 'approved', request: r.u32(), receipt: ((x) => (x.kind === 'approval' ? { kind: 'none' as const } : x))(readReceipt(r)) };"
+
+[[proof]]
+id = "fe13d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[13] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:212"
+behavior = "「一般核准收到了」的回條解回 approval"
+feature = "給前台的回條是一般核准"
+mutation = "d-ev-approval-as-none"
+why = "解成 none"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "d-ev-none-as-approval"
+how = "前台把「沒有可記的」解成一般核准"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return { type: 'approved', request: r.u32(), receipt: readReceipt(r) };"
+new = "return { type: 'approved', request: r.u32(), receipt: ((x) => (x.kind === 'none' ? { kind: 'approval' as const } : x))(readReceipt(r)) };"
+
+[[proof]]
+id = "fe14d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[14] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:209"
+behavior = "「沒有可交的組合行程」的回條解回 none"
+feature = "給前台的回條是 none"
+mutation = "d-ev-none-as-approval"
+why = "解成 approval"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "fe15d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[15] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "回答結果那一個列舉 byte（recorded）解回 recorded"
+feature = "前台事件的回條是 recorded"
+mutation = "d-result-recorded"
+why = "解成 repeated"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[12] 從向量檔解回同一則"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[proof]]
+id = "fe16d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[16] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "回答結果那一個列舉 byte（repeated）解回 repeated"
+feature = "前台事件的回條是 repeated"
+mutation = "d-result-repeated"
+why = "解成 recorded"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[13] 從向量檔解回同一則"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[proof]]
+id = "fe17d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[17] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:200"
+behavior = "answered 的 `choices` 照送來的順序"
+feature = "前台事件的回條是 answered、帶三個選擇"
+mutation = "d-result-answered-reverse"
+why = "三個選擇順序顛倒"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[14] 從向量檔解回同一則"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[proof]]
+id = "fe18d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > frontEvents[18] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "回答結果那一個列舉 byte（stale）解回 stale"
+feature = "前台事件的回條是 stale"
+mutation = "d-result-stale"
+why = "解成 answered"
+at = "src/supervisor-protocol.test.ts:149"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/supervisor-protocol.test.ts > supervisor-protocol > conversationReports[15] 從向量檔解回同一則"]
+also_red_why = "回條是同一支共用函式寫、讀的，對話回報與前台事件兩邊的這一筆帶一模一樣的回條。只改其中一邊要在那一邊替單一結果另寫特例，不像真的錯。兩條紅的都是同一個結果種類，這一條仍證明到它自己帶的那個結果"
+
+[[mutation]]
+id = "h-hello-mask"
+how = "版本只留低 3 位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(HCMD_HELLO).u32(command.version).done();"
+new = "return w.u8(HCMD_HELLO).u32(command.version & 0x7).done();"
+
+[[proof]]
+id = "hc0e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostCommands[0] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "給宿主的 `hello` 照 u32 寫版本"
+feature = "給宿主的 hello 帶版本"
+mutation = "h-hello-mask"
+why = "15 變成 7"
+at = "src/supervisor-protocol.test.ts:284"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "h-grant-empty-thread"
+how = "thread 是空字串時拿角色名頂替"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".text(command.thread)"
+new = ".text(command.thread || command.role)"
+
+[[proof]]
+id = "hc1e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostCommands[1] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:305"
+behavior = "還沒綁 thread 的身分，`thread` 寫空字串"
+feature = "grant 給前台、thread 是空的"
+mutation = "h-grant-empty-thread"
+why = "thread 寫成 front；另外兩筆 grant 有 thread"
+at = "src/supervisor-protocol.test.ts:284"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "h-grant-pid-sign"
+how = "grant 的 pid 清掉最高位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "        .u32(command.pid)\n        .u32(command.generation)"
+new = "        .u32(command.pid & 0x7fffffff)\n        .u32(command.generation)"
+
+[[proof]]
+id = "hc2e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostCommands[2] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`grant` 的 pid 照完整的 u32 寫"
+feature = "grant 的 pid 與 generation 是 u32 最大值"
+mutation = "h-grant-pid-sign"
+why = "pid 從 ffffffff 變 ffffff7f；另外兩筆的 pid 很小"
+at = "src/supervisor-protocol.test.ts:284"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "h-grant-role-clamp"
+how = "角色碼最多到 1：組合行程被記成對話行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = ".u8(HOST_ROLES.indexOf(command.role))"
+new = ".u8(Math.min(HOST_ROLES.indexOf(command.role), 1))"
+
+[[proof]]
+id = "hc3e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostCommands[3] 照向量檔編碼"
+origin = "harness/apps/harness/src/supervisor-protocol.ts:589"
+behavior = "角色 composition 寫它自己的碼，跟 Rust 的 Role 同順序"
+feature = "grant 給組合行程"
+mutation = "h-grant-role-clamp"
+why = "角色 byte 從 02 變 01"
+at = "src/supervisor-protocol.test.ts:284"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "h-revoke-byte"
+how = "revoke 的 pid 只留低 8 位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(HCMD_REVOKE).u32(command.pid).done();"
+new = "return w.u8(HCMD_REVOKE).u32(command.pid & 0xff).done();"
+
+[[proof]]
+id = "hc4e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostCommands[4] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`revoke` 帶完整的 pid"
+feature = "revoke 的 pid"
+mutation = "h-revoke-byte"
+why = "4242 變成 146"
+at = "src/supervisor-protocol.test.ts:284"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "h-quarantine-byte"
+how = "quarantine 的 pid 只留低 8 位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(HCMD_QUARANTINE).u32(command.pid).done();"
+new = "return w.u8(HCMD_QUARANTINE).u32(command.pid & 0xff).done();"
+
+[[proof]]
+id = "hc5e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostCommands[5] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`quarantine` 帶完整的 pid"
+feature = "quarantine 的 pid"
+mutation = "h-quarantine-byte"
+why = "4242 變成 146"
+at = "src/supervisor-protocol.test.ts:284"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "h-synced-extra"
+how = "`synced` 多寫一個 byte"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return w.u8(HCMD_SYNCED).done();"
+new = "return w.u8(HCMD_SYNCED).u8(0).done();"
+
+[[proof]]
+id = "hc6e"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostCommands[6] 照向量檔編碼"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`synced` 只有種類 byte"
+feature = "synced"
+mutation = "h-synced-extra"
+why = "79 變成 7900"
+at = "src/supervisor-protocol.test.ts:284"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "h-rep-hello-mask"
+how = "版本只留低 3 位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (kind === HREP_HELLO) return { type: 'hello', version: r.u32() };"
+new = "if (kind === HREP_HELLO) return { type: 'hello', version: r.u32() & 0x7 };"
+
+[[proof]]
+id = "hr0d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostReports[0] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "宿主的 `hello` 解回完整的版本號"
+feature = "宿主的 hello 帶版本"
+mutation = "h-rep-hello-mask"
+why = "15 解成 7"
+at = "src/supervisor-protocol.test.ts:291"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "h-rep-ready-wrong"
+how = "`ready` 的分支回成 hello"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (kind === HREP_READY) return { type: 'ready' };"
+new = "if (kind === HREP_READY) return { type: 'hello', version: 0 };"
+
+[[proof]]
+id = "hr1d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostReports[1] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "種類 byte 是宿主 ready 的框解成 `ready`"
+feature = "宿主的 ready"
+mutation = "h-rep-ready-wrong"
+why = "解出來是 hello"
+at = "src/supervisor-protocol.test.ts:291"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "h-violation-swap"
+how = "違規回報的 pid 與 generation 讀反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return { type: 'violation', pid: r.u32(), generation: r.u32(), reason: r.text() };"
+new = "return { type: 'violation', generation: r.u32(), pid: r.u32(), reason: r.text() };"
+
+[[proof]]
+id = "hr2d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostReports[2] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`violation` 依 pid、generation、reason 的順序解"
+feature = "violation 帶 pid、generation、reason"
+mutation = "h-violation-swap"
+why = "4242 與 7 對調"
+at = "src/supervisor-protocol.test.ts:291"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "h-unregistered-swap"
+how = "pid 與連線編號讀反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "return { type: 'unregistered', pid: r.u32(), conn: r.u32(), reason: r.text() };"
+new = "return { type: 'unregistered', conn: r.u32(), pid: r.u32(), reason: r.text() };"
+
+[[proof]]
+id = "hr3d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostReports[3] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`unregistered` 依 pid、conn、reason 的順序解"
+feature = "unregistered 帶 pid、conn、reason"
+mutation = "h-unregistered-swap"
+why = "4242 與 7 對調"
+at = "src/supervisor-protocol.test.ts:291"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "h-config-reason-cut"
+how = "錯誤訊息少了最後一個字"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (kind === HREP_CONFIG_BROKEN) return { type: 'config-broken', reason: r.text() };"
+new = "if (kind === HREP_CONFIG_BROKEN) return { type: 'config-broken', reason: r.text().slice(0, -1) };"
+
+[[proof]]
+id = "hr4d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostReports[4] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:10"
+behavior = "`config-broken` 解回宿主寫的整句錯誤（UTF-8）"
+feature = "config-broken 帶中文的 reason"
+mutation = "h-config-reason-cut"
+why = "最後一個字不見"
+at = "src/supervisor-protocol.test.ts:291"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "h-denied-swap"
+how = "service 與 method 讀反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "        service: r.text(),\n        method: r.text(),\n"
+new = "        method: r.text(),\n        service: r.text(),\n"
+
+[[proof]]
+id = "hr5d"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > hostReports[5] 從向量檔解回同一則"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:9"
+behavior = "`denied` 依 pid、generation、service、method 的順序解"
+feature = "denied 帶 service 與 method"
+mutation = "h-denied-swap"
+why = "service 與 method 對調"
+at = "src/supervisor-protocol.test.ts:291"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "s-version-stale"
+how = "改了訊息格式的另一邊，這一邊的版本常數沒跟上"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "export const PROTOCOL_VERSION = 15;"
+new = "export const PROTOCOL_VERSION = 14;"
+
+[[proof]]
+id = "s-version"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > 協定版本跟向量檔（也就是 Rust 那一側）相同"
+origin = "harness/apps/harness/src/supervisor-protocol.ts:23"
+behavior = "TS 的 `PROTOCOL_VERSION` 跟向量檔的 `protocolVersion` 相同"
+mutation = "s-version-stale"
+why = "14 對 15"
+at = "src/supervisor-protocol.test.ts:137"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "s-exit-code"
+how = "起動失敗的結束碼用了 Node 自己的 1"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "export const FRONT_EXIT_START = 78;"
+new = "export const FRONT_EXIT_START = 1;"
+
+[[proof]]
+id = "s-exit"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > 前台起動失敗的結束碼跟向量檔（也就是 Rust 那一側）相同"
+origin = "harness/apps/harness/src/supervisor-protocol.ts:27"
+behavior = "`FRONT_EXIT_START` 跟向量檔的 `frontExitStart` 相同"
+mutation = "s-exit-code"
+why = "1 對 78"
+at = "src/supervisor-protocol.test.ts:141"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "s-causes-order"
+how = "死因表裡兩類的順序寫反，跟 Rust 的碼對不上"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "  'heap',\n  'memory',\n"
+new = "  'memory',\n  'heap',\n"
+
+[[proof]]
+id = "s-coverage"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > 每一組的每一種訊息都有向量，每一類死因也有"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:219"
+behavior = "死因碼從 1 起，TS 的 `DEATH_CAUSES` 依碼的順序排"
+mutation = "s-causes-order"
+why = "向量裡 heap 的碼是 1，表的第一格卻是 memory；前面的種類集合斷言不受影響"
+at = "src/supervisor-protocol.test.ts:159"
+asserts = 2
+rows = 4
+proved = "死因與碼的對照"
+
+[[mutation]]
+id = "s-kind-collision"
+how = "前台 ready 的種類 byte 跟對話回報的 ready 撞了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "const REQ_READY = 0x4f;"
+new = "const REQ_READY = 0x52;"
+
+[[proof]]
+id = "s-direction"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > 送錯方向的框：每一組的每一則，其他三支解碼器都丟協定錯誤"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:13"
+behavior = "通道或方向送錯時解碼器回「不認得的種類」，不會當成別的訊息"
+mutation = "s-kind-collision"
+why = "對話回報的 ready（0x52）交給前台要求的解碼器會解成功，不丟錯"
+at = "src/supervisor-protocol.test.ts:167"
+asserts = 1
+rows = 168
+proved = "conversationReports 的 ready 交給 frontRequests 解碼器"
+
+[[mutation]]
+id = "s-no-range-check"
+how = "寫 u32 前先轉成無號整數，超界就繞回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "out.writeUInt32LE(value);"
+new = "out.writeUInt32LE(value >>> 0);"
+
+[[proof]]
+id = "s-range"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > 編碼器不夾值：數字欄位超出 u32 的範圍就丟 RangeError，不繞回"
+origin = "harness/apps/harness/src/supervisor-protocol.ts:13"
+behavior = "數字欄位超出 0 到 2³²−1 就丟 `RangeError`"
+mutation = "s-no-range-check"
+why = "-1 繞成 ffffffff，不丟"
+at = "src/supervisor-protocol.test.ts:177"
+asserts = 1
+rows = 2
+proved = "idleMs 是 -1"
+
+[[mutation]]
+id = "s-no-end-check"
+how = "解完沒有檢查框有沒有讀完"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "  r.end();\n  return value;"
+new = "  return value;"
+
+[[proof]]
+id = "s-truncation"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > 截斷、多出來、不認得的種類與列舉碼都丟協定錯誤"
+origin = "harness/apps/harness/src/supervisor-protocol.ts:232"
+behavior = "框尾多餘的內容丟 `SupervisorProtocolError`"
+mutation = "s-no-end-check"
+why = "多一個 0 的框照樣解出來；前面截斷的迴圈仍丟錯"
+at = "src/supervisor-protocol.test.ts:188"
+asserts = 9
+rows = 56
+proved = "框尾多一個 byte"
+
+[[mutation]]
+id = "s-none-accepted"
+how = "組合行程的回條是 none 時照收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "  if (receipt.kind === 'none') throw new SupervisorProtocolError('組合行程的回條不能是 none');\n  return receipt;"
+new = "  return receipt as RecorderReceipt;"
+
+[[proof]]
+id = "s-unknown"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > 「結果不明」：不認得的回答、選擇與結果，組合行程回 none，都丟協定錯誤"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:209"
+behavior = "對話回報的回條帶 none 解不開"
+mutation = "s-none-accepted"
+why = "前面幾個不認得的碼照丟，回報帶 none 的那一框解成功"
+at = "src/supervisor-protocol.test.ts:258"
+asserts = 6
+proved = "組合行程回 none"
+
+[[mutation]]
+id = "s-seq-unchecked"
+how = "編碼 seq 前不檢查是不是安全整數"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "if (!Number.isSafeInteger(value)) throw new RangeError(`不是安全整數：${String(value)}`);\n    const out"
+new = "const out"
+
+[[proof]]
+id = "s-seq"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol > seq 不是 0 以上的安全整數：編碼丟 RangeError"
+origin = "harness/apps/harness/src/supervisor-protocol.ts:13"
+behavior = "`seq` 不是 0 以上的安全整數就丟"
+mutation = "s-seq-unchecked"
+why = "2**53 在 u64 範圍內，沒有檢查就寫得出去不丟；-1、1.5、NaN 還是會被 BigInt 或 Buffer 擋掉"
+at = "src/supervisor-protocol.test.ts:275"
+asserts = 1
+rows = 4
+proved = "seq 是 2**53"
+
+[[mutation]]
+id = "s-host-no-end-check"
+how = "解宿主回報時沒有檢查框尾"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-protocol.ts"
+old = "  r.end();\n  return value;"
+new = "  return value;"
+
+[[proof]]
+id = "s-host"
+test = "ts:src/supervisor-protocol.test.ts > supervisor-protocol 宿主控制通道 > 每一種回報都有向量；截斷、多出來、不認得的種類都丟協定錯誤"
+origin = "harness/apps/harness/src/supervisor-protocol.ts:669"
+behavior = "宿主回報框尾多出來的內容丟協定錯誤"
+mutation = "s-host-no-end-check"
+why = "向量種類與截斷照舊，多一個 0 的框不再丟"
+at = "src/supervisor-protocol.test.ts:304"
+asserts = 4
+rows = 6
+proved = "框尾多一個 byte"
