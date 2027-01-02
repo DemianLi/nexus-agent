@@ -2388,7 +2388,7 @@ id = "r-12"
 test = "rs:host/tests/kernel_commit_replacement.rs > a_replacement_the_candidate_cannot_bind_does_not_make_it_wait"
 origin = "docs/internals/kernel-semantics.md:106"
 behavior = "綁不到的替代不讓候選等"
-mutation = "wait-counts-unbindable"
+mutation = "wait-on-any-doomed"
 why = "c 多等了一個綁不到的；預期提交或綁定結果改變"
 at = "host/tests/kernel_commit_replacement.rs:607"
 asserts = 2
@@ -2399,7 +2399,7 @@ id = "r-13"
 test = "rs:host/tests/kernel_commit_replacement.rs > a_replacement_the_policy_denies_does_not_make_the_candidate_wait"
 origin = "docs/internals/kernel-semantics.md:106"
 behavior = "政策不准綁的替代不讓候選等"
-mutation = "wait-counts-unbindable"
+mutation = "wait-on-any-doomed"
 why = "同上，政策版"
 at = "host/tests/kernel_commit_replacement.rs:650"
 asserts = 2
@@ -2581,7 +2581,7 @@ id = "r-29"
 test = "rs:host/tests/kernel_commit_replacement.rs > removing_one_of_two_providers_binds_the_one_that_stays"
 origin = "docs/internals/kernel-semantics.md:106"
 behavior = "拿掉兩個提供者之一，候選綁留下的那個"
-mutation = "doomed-first-of-many"
+mutation = "removes-not-disposed"
 why = "候選綁上要拿掉的那一個（先掛的），讀到 1"
 at = "host/tests/kernel_commit_replacement.rs:1252"
 asserts = 2
@@ -2592,7 +2592,7 @@ id = "r-30"
 test = "rs:host/tests/kernel_commit_replacement.rs > a_provider_that_failed_itself_counts_through_what_it_declared"
 origin = "docs/internals/kernel-semantics.md:109"
 behavior = "自己掛失敗的提供者靠宣告仍算有提供"
-mutation = "declared-not-counted"
+mutation = "rep-member-error-ignored"
 why = "宣告不算時下游只缺服務；但掛失敗的 p 候選本來就讓提交失敗"
 at = "host/tests/kernel_commit_replacement.rs:1260"
 asserts = 4
@@ -2880,7 +2880,7 @@ id = "r-55"
 test = "rs:host/tests/kernel_commit_replacement.rs > two_candidates_that_optionally_need_each_other_still_switch"
 origin = "docs/internals/kernel-semantics.md:46"
 behavior = "互相選配的兩列，提交有結果"
-mutation = "pending-member-counts-busy"
+mutation = "cycles-not-cut"
 why = "停著的候選讓提交一直在忙，50 次 run 沒有結果"
 at = "host/tests/kernel_commit_replacement.rs:2171"
 asserts = 3
@@ -3204,3 +3204,27 @@ why = "綠：掛失敗的 p 候選本來就讓提交失敗，宣告算不算看�
 [[note]]
 run = "rs-04-0172"
 why = "綠：切掉一條之後沒有候選停在 Pending，這個改壞走不到"
+
+[[mutation]]
+id = "wait-on-any-doomed"
+how = "看得到的提供者裡有任何一個要收掉就整個名字先等"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "            .any(|uid| self.may_bind_uid(id, *uid) && self.awaits_replacement(id, name, *uid));"
+new = "            .any(|uid| {\n                self.awaits_replacement(id, name, *uid)\n                    || self.store.get(*uid).is_some_and(|i| self.leaving(id, i.owner))\n            });"
+
+[[mutation]]
+id = "removes-not-disposed"
+how = "切換後只收被頂替的，沒收拿掉的列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        doomed.extend(plan.removes);\n"
+new = "        let _ = plan.removes;\n"
+
+[[mutation]]
+id = "cycles-not-cut"
+how = "提交時沒先切掉繞成圈的選配依賴"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        self.plan_level(root, &rows, \"\", &mut plan)?;"
+new = "        let _ = rows;\n        self.plan_level(root, &tree.rows, \"\", &mut plan)?;"
