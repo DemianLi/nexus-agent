@@ -293,3 +293,417 @@ why = "前台問不到對話在跑，開跑超過一秒的那一題被判成中�
 at = "src/per-thread.integration.turn-stats.test.ts:78"
 asserts = 3
 proved = "第二個：超過一秒後仍是 open"
+
+# ── plugin-tree-kernel-rows.test.ts ──
+
+[[mutation]]
+id = "kr-config-dropped"
+how = "送進內核的列忘了帶清單上的設定，一律送 {}"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "        live.map(({ row, manifest }) => kernelRowOf(manifest, row.config, row.id)),"
+new = "        live.map(({ row, manifest }) => kernelRowOf(manifest, {}, row.id)),"
+
+[[proof]]
+id = "kr-1"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 核心掛在葉子上的列（依清單上的 contract 欄） > v2 的列整份送進內核，不進 Loader；設定照清單，不是 {}"
+origin = "harness/apps/harness/src/kernel-tree.ts:110"
+behavior = "v2 的列整份送進內核，設定是清單上這一列的原樣"
+why = "送出去的 config 是空物件，跟清單上的 suffix 對不上"
+at = "src/plugin-tree-kernel-rows.test.ts:80"
+asserts = 2
+proved = "第二個：送進去的整列（manifest 加設定）"
+mutation = "kr-config-dropped"
+
+[[mutation]]
+id = "kr-system-prompt-local"
+how = "把提供 systemPrompt 的列當成在對話行程就地掛的那一類，不送內核"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-host.ts"
+old = "  return row.contract === 'v2' && !isModelRow(row);"
+new = "  return row.contract === 'v2' && !isModelRow(row) && !row.provides.includes('systemPrompt');"
+
+[[proof]]
+id = "kr-2"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 核心掛在葉子上的列（依清單上的 contract 欄） > system-prompt 是 v2 的列：跟其他 v2 的列一樣送進內核"
+origin = "harness/apps/harness/src/kernel-tree.ts:4"
+behavior = "清單上 contract 是 v2 的列（system-prompt 也是）經橋送給組合行程"
+why = "system-prompt 被當成不歸內核的列，整份沒有東西送出去"
+at = "src/plugin-tree-kernel-rows.test.ts:108"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "kr-system-prompt-local"
+
+[[mutation]]
+id = "kr-missing-outcome-active"
+how = "內核沒交回某一列的結果時當它掛好了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "    const outcome = this.#kernelOutcomes.get(row.id) ?? {\n      kind: 'dropped' as const,"
+new = "    const outcome = this.#kernelOutcomes.get(row.id) ?? {\n      kind: 'active' as const,"
+
+[[proof]]
+id = "kr-3"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 核心掛在葉子上的列（依清單上的 contract 欄） > 沒有交回那一列的結果：算掉了、講明，不靜靜地停著"
+origin = "none"
+origin_note = "文件只講「葉子只把回覆指名的那一份登記上樹」，沒寫沒指名的列要算掉了並講明；只有 leaf-tree.ts 的程式碼與這條測試寫了"
+behavior = "送了卻沒拿到結果的列算掉了"
+why = "沒交回的列被當成掛好，dropped 是空的"
+at = "src/plugin-tree-kernel-rows.test.ts:115"
+asserts = 3
+proved = "第一個：那一列在 dropped 裡"
+mutation = "kr-missing-outcome-active"
+
+[[mutation]]
+id = "kr-reject-stage"
+how = "整份被內核拒時，把掉的那一步記成 requires"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "        live.map(({ row }) => [row.id, { kind: 'dropped', stage: 'apply', message }]),"
+new = "        live.map(({ row }) => [row.id, { kind: 'dropped', stage: 'requires', message }]),"
+
+[[proof]]
+id = "kr-4"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 核心掛在葉子上的列（依清單上的 contract 欄） > 內核拒了這一份：原因進 dropped，停在 apply"
+origin = "harness/apps/harness/src/leaf-tree.ts:63"
+behavior = "內核拒了這一份：每一列掉了，停在 apply，原因是內核的原因"
+why = "掉的步驟變成 requires"
+at = "src/plugin-tree-kernel-rows.test.ts:125"
+asserts = 3
+proved = "第二個：停在 apply"
+mutation = "kr-reject-stage"
+
+[[mutation]]
+id = "kr-no-sink-silent"
+how = "出口沒接上時直接返回，沒給每一列寫原因"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "      reject('組合行程的出口還沒接上，v2 的列推不進內核');\n      return;"
+new = "      return;"
+
+[[proof]]
+id = "kr-5"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 核心掛在葉子上的列（依清單上的 contract 欄） > 出口還沒接上：說清楚，不靜靜地吞掉"
+origin = "none"
+origin_note = "文件與檔頭沒寫出口沒接上時要講什麼；只有程式碼與這條測試寫了"
+behavior = "出口沒接上時 v2 的列掉了，原因講明出口還沒接上"
+why = "只剩「沒有交回結果」那句通用訊息，看不出是出口沒接上"
+at = "src/plugin-tree-kernel-rows.test.ts:140"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "kr-no-sink-silent"
+
+[[mutation]]
+id = "kr-name-is-plugin-id"
+how = "送進內核的名字用插件 id，不是列 id"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "        live.map(({ row, manifest }) => kernelRowOf(manifest, row.config, row.id)),"
+new = "        live.map(({ row, manifest }) => kernelRowOf(manifest, row.config, manifest.id)),"
+
+[[proof]]
+id = "kr-6"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 核心掛在葉子上的列（依清單上的 contract 欄） > v2 的列 id 不等於插件 id：照樣送進內核，內核裡的名字是列 id（#3891）"
+origin = "harness/apps/harness/src/kernel-tree.ts:138"
+behavior = "清單的列在內核裡的名字是列 id，葉子照它找回清單上的列"
+why = "內核照插件 id 回結果，葉子照列 id 找不到，那一列被當成掉了"
+at = "src/plugin-tree-kernel-rows.test.ts:146"
+asserts = 2
+proved = "第一個：列 id 不同的列沒有被掉（名字對得回來）"
+mutation = "kr-name-is-plugin-id"
+
+[[mutation]]
+id = "kr-no-empty-commit"
+how = "沒有可送的列就不送，忘了之前送過要送空的撤掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "    if (live.length === 0 && !this.#kernelCommitted) return;"
+new = "    if (live.length === 0) return;"
+
+[[proof]]
+id = "kr-7"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 核心掛在葉子上的列（依清單上的 contract 欄） > 停用的 v2 列不送；之前送過的，下一份清單就是空的（內核把它收掉）"
+origin = "harness/apps/harness/src/leaf-tree.ts:67"
+behavior = "送的是整份期望：停用的列不送，之前送過的要再送一份空的讓內核收掉"
+why = "第二次什麼都沒送，只有一次提交"
+at = "src/plugin-tree-kernel-rows.test.ts:164"
+asserts = 1
+proved = "唯一的斷言：兩次提交，第二次是 0 列"
+mutation = "kr-no-empty-commit"
+
+[[mutation]]
+id = "kr-single-no-adapter"
+how = "single 模式的樹忘了裝 v2 轉接層"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "    installV2Adapter(root.loader, {\n      listen: (ctx, name, listener) => this.#listen(ctx, name, listener),\n    });\n"
+new = ""
+
+[[proof]]
+id = "kr-8"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 核心掛在葉子上的列（依清單上的 contract 欄） > single 模式（Cordis 樹）：清單上的 v2 列經轉接層掛上 Loader，沒有被掉"
+origin = "harness/apps/harness/src/v2-adapter.ts:135"
+behavior = "single 模式的樹上 v2 模組換成 Cordis 插件掛上"
+why = "v2 的模組原樣交給 Loader，apply 收到的不是它要的東西，那一列掉了"
+at = "src/plugin-tree-kernel-rows.test.ts:178"
+asserts = 2
+proved = "第一個：沒有被掉"
+mutation = "kr-single-no-adapter"
+
+[[mutation]]
+id = "kr-dropped-stage-lost"
+how = "內核回的掉法一律改寫成停在 apply"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "      return { ...outcome, missing: missingIn(outcome.message, row.manifest) };"
+new = "      return { ...outcome, stage: 'apply', missing: missingIn(outcome.message, row.manifest) };"
+
+[[proof]]
+id = "kr-9"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 核心掛在葉子上的列（依清單上的 contract 欄） > 那一列沒掛好：掉在葉子交回的那一步、帶原因；下一次交回掛好了才翻回來"
+origin = "docs/internals/plugin-contract.md:146"
+behavior = "每一列的狀態與沒掛好的原因照組合行程交回的"
+why = "交回的是 requires，記成了 apply"
+at = "src/plugin-tree-kernel-rows.test.ts:190"
+asserts = 3
+proved = "第一個：步驟與原因"
+mutation = "kr-dropped-stage-lost"
+
+[[mutation]]
+id = "kr-duplicate-tool-allowed"
+how = "登記工具時忘了擋同名"
+[[mutation.edits]]
+path = "harness/packages/nexus-tools/src/provider.ts"
+old = "    if (existing !== undefined) {\n"
+new = "    if (existing !== undefined && existing.source !== source) {\n"
+
+[[proof]]
+id = "kr-10"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 核心掛在葉子上的列（依清單上的 contract 欄） > 同名的工具已經有人登記就拋，不蓋掉"
+origin = "harness/packages/nexus-tools/src/provider.ts:83"
+behavior = "同一個工具名已經有人登記就拋"
+why = "只擋別的來源，同一列再登記一次同名的工具就放行"
+at = "src/plugin-tree-kernel-rows.test.ts:200"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "kr-duplicate-tool-allowed"
+
+[[mutation]]
+id = "kr-fatal-never"
+how = "掉了的列忘了標 fatal"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "        ...(restricting && { fatal: true as const }),\n        ...(verdict.missing"
+new = "        ...(verdict.missing"
+
+[[proof]]
+id = "kr-11"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 擋得住工具的列：內核沒掛起來、掛起來後宿主嫌服務版本，都一樣"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "宣告了擋得住工具的接法的列沒掛好時對話不開（fatal）"
+feature = "擋得住工具"
+why = "擋得住工具的列掉了卻沒標 fatal；不擋工具那一條本來就期待沒有"
+at = "src/plugin-tree-kernel-rows.test.ts:225"
+asserts = 2
+rows = 2
+proved = "第二個：fatal（第一筆：內核沒掛起來）"
+mutation = "kr-fatal-never"
+
+[[mutation]]
+id = "kr-fatal-always"
+how = "不看宣告，掉了的列一律標 fatal"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "    const restricting = restrictsTools(bridgeOf(entry.plugin)?.manifest);"
+new = "    const restricting = true;"
+
+[[proof]]
+id = "kr-12"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 不擋工具的列：內核沒掛起來、掛起來後宿主嫌服務版本，都一樣"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "沒宣告擋得住工具接法的列掉了只掉那一列，對話照開"
+feature = "不擋工具"
+why = "不擋工具的列掉了也標 fatal；擋得住那一條本來就期待有"
+at = "src/plugin-tree-kernel-rows.test.ts:225"
+asserts = 2
+rows = 2
+proved = "第二個：沒有 fatal（第一筆：內核沒掛起來）"
+mutation = "kr-fatal-always"
+
+[[mutation]]
+id = "kr-hook-13"
+how = "接法表把 tools:gate 記成不擋工具"
+[[mutation.edits]]
+path = "harness/packages/nexus-sdk/src/hooks.ts"
+old = "\n  'tools:gate': true,"
+new = "\n  'tools:gate': false,"
+
+[[proof]]
+id = "kr-13"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 宣告 tools:gate 的列：組 thread 時也不能掉，兩種模式都一樣"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "宣告 tools:gate 的列組 thread 時不能掉"
+feature = "tools:gate"
+why = "只有宣告 tools:gate 的列因此不算限制類，其他六種接法照舊"
+at = "src/plugin-tree-kernel-rows.test.ts:276"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "kr-hook-13"
+
+[[mutation]]
+id = "kr-hook-14"
+how = "接法表把 thread:gate 記成不擋工具"
+[[mutation.edits]]
+path = "harness/packages/nexus-sdk/src/hooks.ts"
+old = "\n  'thread:gate': true,"
+new = "\n  'thread:gate': false,"
+
+[[proof]]
+id = "kr-14"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 宣告 thread:gate 的列：組 thread 時也不能掉，兩種模式都一樣"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "宣告 thread:gate 的列組 thread 時不能掉"
+feature = "thread:gate"
+why = "只有宣告 thread:gate 的列因此不算限制類，其他六種接法照舊"
+at = "src/plugin-tree-kernel-rows.test.ts:276"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "kr-hook-14"
+
+[[mutation]]
+id = "kr-hook-15"
+how = "接法表把 tools:gateRules 記成不擋工具"
+[[mutation.edits]]
+path = "harness/packages/nexus-sdk/src/hooks.ts"
+old = "\n  'tools:gateRules': true,"
+new = "\n  'tools:gateRules': false,"
+
+[[proof]]
+id = "kr-15"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 宣告 tools:gateRules 的列：組 thread 時也不能掉，兩種模式都一樣"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "宣告 tools:gateRules 的列組 thread 時不能掉"
+feature = "tools:gateRules"
+why = "只有宣告 tools:gateRules 的列因此不算限制類，其他六種接法照舊"
+at = "src/plugin-tree-kernel-rows.test.ts:276"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "kr-hook-15"
+
+[[mutation]]
+id = "kr-hook-16"
+how = "接法表把 thread:admit 記成不擋工具"
+[[mutation.edits]]
+path = "harness/packages/nexus-sdk/src/hooks.ts"
+old = "\n  'thread:admit': true,"
+new = "\n  'thread:admit': false,"
+
+[[proof]]
+id = "kr-16"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 宣告 thread:admit 的列：組 thread 時也不能掉，兩種模式都一樣"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "宣告 thread:admit 的列組 thread 時不能掉"
+feature = "thread:admit"
+why = "只有宣告 thread:admit 的列因此不算限制類，其他六種接法照舊"
+at = "src/plugin-tree-kernel-rows.test.ts:276"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "kr-hook-16"
+
+[[mutation]]
+id = "kr-hook-17"
+how = "接法表把 thread:tools/execute 記成不擋工具"
+[[mutation.edits]]
+path = "harness/packages/nexus-sdk/src/hooks.ts"
+old = "\n  'thread:tools/execute': true,"
+new = "\n  'thread:tools/execute': false,"
+
+[[proof]]
+id = "kr-17"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 宣告 thread:tools/execute 的列：組 thread 時也不能掉，兩種模式都一樣"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "宣告 thread:tools/execute 的列組 thread 時不能掉"
+feature = "thread:tools/execute"
+why = "只有宣告 thread:tools/execute 的列因此不算限制類，其他六種接法照舊"
+at = "src/plugin-tree-kernel-rows.test.ts:276"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "kr-hook-17"
+
+[[mutation]]
+id = "kr-hook-18"
+how = "接法表把 tools/pre-execute 記成不擋工具"
+[[mutation.edits]]
+path = "harness/packages/nexus-sdk/src/hooks.ts"
+old = "\n  'tools/pre-execute': true,"
+new = "\n  'tools/pre-execute': false,"
+
+[[proof]]
+id = "kr-18"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 宣告 tools/pre-execute 的列：組 thread 時也不能掉，兩種模式都一樣"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "宣告 tools/pre-execute 的列組 thread 時不能掉"
+feature = "tools/pre-execute"
+why = "只有宣告 tools/pre-execute 的列因此不算限制類，其他六種接法照舊"
+at = "src/plugin-tree-kernel-rows.test.ts:276"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "kr-hook-18"
+
+[[mutation]]
+id = "kr-hook-19"
+how = "接法表把 tools/execute 記成不擋工具"
+[[mutation.edits]]
+path = "harness/packages/nexus-sdk/src/hooks.ts"
+old = "\n  'tools/execute': true,"
+new = "\n  'tools/execute': false,"
+
+[[proof]]
+id = "kr-19"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 宣告 tools/execute 的列：組 thread 時也不能掉，兩種模式都一樣"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "宣告 tools/execute 的列組 thread 時不能掉"
+feature = "tools/execute"
+why = "只有宣告 tools/execute 的列因此不算限制類，其他六種接法照舊"
+at = "src/plugin-tree-kernel-rows.test.ts:276"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "kr-hook-19"
+
+[[mutation]]
+id = "kr-hook-result-restricts"
+how = "接法表把只觀察結果的 tools/result 記成擋得住工具"
+[[mutation.edits]]
+path = "harness/packages/nexus-sdk/src/hooks.ts"
+old = "\n  'tools/result': false,"
+new = "\n  'tools/result': true,"
+
+[[proof]]
+id = "kr-20"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 其他接法、什麼都沒宣告：組 thread 時掉了照開"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "其他接法或什麼都沒宣告的列，掉了照開對話"
+why = "tools/result 只看結果，記成限制類之後帶著其他接法的那一列變成不能掉"
+at = "src/plugin-tree-kernel-rows.test.ts:281"
+asserts = 3
+proved = "第一個（fatalWith 裡的 dropped 斷言不算在測試本體）：其他接法合起來是 false"
+mutation = "kr-hook-result-restricts"
+
+[[mutation]]
+id = "kr-missing-substring"
+how = "缺服務的比對用子字串，短名字吃到長名字裡"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "    .filter(({ token }) => listed.includes(`、${token}、`))"
+new = "    .filter(({ token }) => message.includes(token))"
+
+[[proof]]
+id = "kr-21"
+test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 送進內核之前就拒收的標成 refused；在等服務的帶著缺哪幾個，選配的不算"
+origin = "harness/apps/harness/src/plugin-config.ts:1667"
+behavior = "掉在 requires 的列帶著缺的服務名，只列缺的那幾個"
+why = "缺 svc.x 的那一列被算成連 svc 也缺（my.store 同理）"
+at = "src/plugin-tree-kernel-rows.test.ts:304"
+asserts = 3
+proved = "第一個：各列的 stage、refused、missing"
+mutation = "kr-missing-substring"
