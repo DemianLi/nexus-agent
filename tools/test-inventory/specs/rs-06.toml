@@ -1057,3 +1057,11 @@ verdict = "uncertain"
 why = "被驗的 pair-reject-probe.ts 只給 pair_leaf.rs 起（檔頭如此寫），是測試的一部分；沒有一行產品程式被走到，改它等於改測試"
 asserts = 1
 proved = "無：沒有產品程式可改壞"
+
+[[note]]
+run = "rs-06-0048"
+why = "改壞確實紅了（200 條裡 193 條拿到 EPIPE、讀不到 rejected），紅在輔助函式 assert_every_connection_read_the_rejection；這條自己沒有斷言，而 prove.py 從回溯拿到的路徑少了 host/ 前綴、認不出呼叫行，at 是空的。是工具的問題，本批不改工具，換改壞也一樣。算未證明，交覆核"
+
+[[note]]
+run = "rs-06-0049"
+why = "改壞確實紅了（200 條裡 166 條拿到 EPIPE、讀不到 rejected），紅在輔助函式 assert_every_connection_read_the_rejection；這條自己沒有斷言，而 prove.py 從回溯拿到的路徑少了 host/ 前綴、認不出呼叫行，at 是空的。是工具的問題，本批不改工具，換改壞也一樣。算未證明，交覆核"
