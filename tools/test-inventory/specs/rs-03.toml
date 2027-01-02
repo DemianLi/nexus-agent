@@ -2567,7 +2567,7 @@ id = "c-3"
 test = "rs:host/tests/host.rs > calls::a_stream_that_pushed_chunks_and_is_still_pending_is_polled_again_next_round"
 origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:7"
 behavior = "推了塊又回 `Pending`：下一輪不等任何 fd 就再 poll"
-why = "第一塊之後就掛著"
+why = "推了頭兩塊之後就掛著，第三塊讀到逾時"
 asserts = 3
 proved = "五塊都到"
 mutation = "no-repoll-after-chunks"
@@ -4131,3 +4131,7 @@ why = "紅在要驗的斷言；規格少了 at_note 或 literal_note，補寫後
 [[note]]
 run = "rs-03-0169"
 why = "紅在要驗的斷言；規格少了 at_note 或 literal_note，補寫後規格變了，重跑"
+
+[[note]]
+run = "rs-03-0129"
+why = "紅在要驗的斷言；`why` 原本寫「第一塊之後就掛著」，實得是第三塊（seq 2）讀不到，改 why 後重跑"
