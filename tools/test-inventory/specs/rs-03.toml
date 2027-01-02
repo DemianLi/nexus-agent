@@ -3166,6 +3166,7 @@ test = "rs:host/tests/host.rs > calls::mcp::同一條連線反覆被拒_稽核�
 origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:129"
 behavior = "同一條連線只在第 1、2、4、8… 次寫稽核"
 why = "第 3 次也寫了"
+literal_note = "16 是把「2 的次方」寫成「前 16 次」這種錯的上限，不看測試送幾次；任何超過 2 的呼叫序列都看得出差別"
 asserts = 5
 proved = "回報的順序與次數"
 mutation = "audit-first-16"
@@ -3210,7 +3211,7 @@ behavior = "開著重連的放棄了不藏工具"
 why = "放棄之後新的 open 拿到 hidden: true"
 asserts = 8
 proved = "放棄後 hidden 仍是 false"
-mutation = "open-reports-hidden-when-gave-up"
+mutation = "open-reports-hidden-after-failure"
 at = "host/tests/host.rs:2296"
 
 [[mutation]]
@@ -3229,6 +3230,7 @@ test = "rs:host/tests/host.rs > calls::mcp::call_的_wait_形狀不對就拒"
 origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:10"
 behavior = "`wait` 只收 turn 與 ms 兩個非負整數"
 why = "多一個欄位的那筆照做了"
+at_note = "這一行的 expect_err 就是這條要驗的斷言（要被拒）"
 asserts = 2
 proved = "該拒；x:1 那一筆"
 mutation = "wait-extra-field-ignored"
@@ -3332,6 +3334,7 @@ test = "rs:host/tests/host.rs > calls::mcp::前台叫_probe_連得上回_null_�
 origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:12"
 behavior = "寫了 `failOnStartupError` 的列，試連失敗以服務的錯收尾"
 why = "strict 回成功"
+at_note = "這一行的 expect_err 就是這條要驗的斷言（要被拒）"
 asserts = 12
 proved = "strict 回錯"
 mutation = "probe-swallows-startup-error"
@@ -3380,6 +3383,7 @@ test = "rs:host/tests/host.rs > calls::mcp::probe_https_的列而宿主沒設根
 origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:4"
 behavior = "要驗憑證而沒設根憑證的，直接回服務錯"
 why = "試連照做，回成功帶警告"
+at_note = "這一行的 expect_err 就是這條要驗的斷言（要被拒）"
 asserts = 3
 proved = "回錯"
 mutation = "probe-skips-root-check"
@@ -3470,6 +3474,7 @@ test = "rs:host/tests/host.rs > calls::mcp::control_只收前台_帶不帶_mcp_c
 origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:36"
 behavior = "`control` 只收前台"
 why = "對話行程叫得到"
+at_note = "這一行的 expect_err 就是這條要驗的斷言（要被拒）"
 asserts = 9
 proved = "被拒；第一種角色"
 mutation = "control-not-front-only"
@@ -3521,6 +3526,7 @@ test = "rs:host/tests/host.rs > calls::mcp::open_送清單_call_的大結果分�
 origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:19"
 behavior = "收尾的摘要帶塊數與 UTF-8 位元組數"
 why = "拼回時位元組數對不上"
+at_note = "這一行的 expect 就是這條要驗的斷言（拼得回來）"
 asserts = 8
 proved = "拼得回來"
 mutation = "summary-counts-chars"
@@ -3688,6 +3694,7 @@ test = "rs:host/tests/host.rs > calls::mcp::反問_等答時宿主被殺_補起�
 origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:10"
 behavior = "`params` 原樣送給 server"
 why = "server 沒收到 requestState"
+literal_note = "`requestState` 是協定欄位名；改壞模擬只轉送部分欄位，對任何值都一樣"
 asserts = 7
 proved = "第二輪的 requestState"
 mutation = "call-drops-request-state"
@@ -3965,6 +3972,7 @@ test = "rs:host/tests/host.rs > calls::mcp::control_與_probe_的參數不合_�
 origin = "docs/internals/mcp-host.md:781"
 behavior = "參數不合的訊息只講欄位與規則"
 why = "訊息帶出請求裡的值"
+literal_note = "`action` 是產品訊息與欄位本來的名字；改壞把收到的欄位值印出來，對任何值都一樣"
 asserts = 3
 proved = "訊息不含 FAKE-；action 那一筆"
 mutation = "bad-action-echoed"
@@ -3990,6 +3998,7 @@ test = "rs:host/tests/host.rs > calls::mcp::宿主自己組的句子不帶憑證
 origin = "docs/internals/mcp-host.md:781"
 behavior = "宿主組的句子不帶憑證值"
 why = "訊息帶出 params 原文"
+literal_note = "`params` 是請求本來的欄位名；改壞把原文附在錯誤訊息後面，對任何原文都一樣"
 asserts = 4
 proved = "收集到的每一句不含 FAKE-"
 mutation = "params-error-echoes-params"
@@ -4074,3 +4083,51 @@ why = "紅在 assert_leader_stays_a_zombie 的 Reaping 比對（child_gone: fals
 [[note]]
 run = "rs-03-0187"
 why = "紅在 assert_leader_stays_a_zombie 的 Reaping 比對（領頭被自動收掉），是要驗的行為；斷言全在輔助函式（同 rs-03-0001：工具認不出 `host/` 套件裡輔助函式的 panic），維持未證明"
+
+[[mutation]]
+id = "open-reports-hidden-after-failure"
+how = "open 的清單文件只要這一份最近連線失敗過就標成藏起"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/bridge.rs"
+old = "        hidden: shared.hidden() && (shared.listed().is_some() || !shared.enabled()),"
+new = "        hidden: shared.failure().is_some() || (shared.hidden() && (shared.listed().is_some() || !shared.enabled())),"
+
+[[note]]
+run = "rs-03-0191"
+why = "第二版改壞（gave_up 就標藏起）仍綠：取用時放棄的那一份會先重起，組清單時已經不是放棄狀態。換成看最近一次失敗"
+
+[[note]]
+run = "rs-03-0144"
+why = "紅在要驗的斷言；規格少了 at_note 或 literal_note，補寫後規格變了，重跑"
+
+[[note]]
+run = "rs-03-0145"
+why = "紅在要驗的斷言；規格少了 at_note 或 literal_note，補寫後規格變了，重跑"
+
+[[note]]
+run = "rs-03-0146"
+why = "紅在要驗的斷言；規格少了 at_note 或 literal_note，補寫後規格變了，重跑"
+
+[[note]]
+run = "rs-03-0154"
+why = "紅在要驗的斷言；規格少了 at_note 或 literal_note，補寫後規格變了，重跑"
+
+[[note]]
+run = "rs-03-0156"
+why = "紅在要驗的斷言；規格少了 at_note 或 literal_note，補寫後規格變了，重跑"
+
+[[note]]
+run = "rs-03-0163"
+why = "紅在要驗的斷言；規格少了 at_note 或 literal_note，補寫後規格變了，重跑"
+
+[[note]]
+run = "rs-03-0166"
+why = "紅在要驗的斷言；規格少了 at_note 或 literal_note，補寫後規格變了，重跑"
+
+[[note]]
+run = "rs-03-0168"
+why = "紅在要驗的斷言；規格少了 at_note 或 literal_note，補寫後規格變了，重跑"
+
+[[note]]
+run = "rs-03-0169"
+why = "紅在要驗的斷言；規格少了 at_note 或 literal_note，補寫後規格變了，重跑"
