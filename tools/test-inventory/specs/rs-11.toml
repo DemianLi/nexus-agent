@@ -795,7 +795,7 @@ origin = "harness/native/sandbox-spawner/README.md:118"
 behavior = "預熱的一對逾時也被收、之後補一對"
 mutation = "warm-pair-exempt"
 why = "預熱的那一對永遠不被收，池子也就沒有空位補下一對，等不到第二對的葉子"
-at = "tests/supervisor.rs:4727"
+at = "tests/supervisor.rs:4728"
 at_note = "logged_pid 裡有 assert!(wait_until)：第二對（補上的那一對）的葉子 pid 一直沒出現就紅，驗的是名稱的「補一對」"
 top = "tests/supervisor.rs:532"
 asserts = 3
@@ -840,3 +840,7 @@ why = "預期紅在 gone(first)，實際更早紅在等第二對的 pid：收不
 [[note]]
 run = "rs-11-0039"
 why = "預期紅在最後的「收到的內容」那一行，實際先紅在迴圈裡的回條比對：假組合行程把收到的選擇照順序放進 answered 的回條。那一行驗的就是名稱的「原樣轉送」，改 at"
+
+[[note]]
+run = "rs-11-0047"
+why = "紅的位置跟上一次一樣是 4728（等第二對 pid 的那一行），上一次改 at 時行號寫錯成 4727；更正行號"
