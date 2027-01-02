@@ -1684,7 +1684,8 @@ new = "const intervals = versionIntervals(range) ?? [];"
 [[proof]]
 id = "p-kt-unreadable"
 test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 什麼版本都不收的範圍送空的區間清單；讀不懂的範圍拋，不當成沒寫"
-origin = "docs/internals/kernel-semantics.md:26"
+origin = "none"
+origin_note = "docs/ 與註解只寫區間怎麼比，沒寫讀不懂的範圍要拋；只有程式的錯誤訊息與測試寫了"
 behavior = "讀不懂的範圍拋錯，不當成什麼都不收或沒寫"
 mutation = "kt-unreadable-empty"
 why = "latest 不再拋"
@@ -2700,7 +2701,8 @@ new = "this.#provider.adopt(treeId(rowId), tool, options);\n    return () => {};
 [[proof]]
 id = "p-kc-disable"
 test = "ts:src/kernel-tree-commit.integration.test.ts > 組合模式：清單上 v2 的列經內核 commit 組裝，不經 Cordis（#3027） > 停用：那一列被收掉，工具撤回；再啟用又掛上"
-origin = "docs/internals/plugin-contract.md:130"
+origin = "none"
+origin_note = "docs/ 沒有寫停用一列要撤回它的工具；plugin-contract.md 只講事件監聽"
 behavior = "停用那一列後它的工具撤回"
 mutation = "kc-tool-release-noop"
 why = "停用後工具還在"
@@ -2774,3 +2776,19 @@ why = "多行的 expect(…).toMatchObject，at 該寫 toMatchObject 那一行�
 [[note]]
 run = "ts-07-0169"
 why = "check.py 要 literal_note 說明多出的字面值；補上後改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0176"
+why = "確認穩定用的多跑；那時規格還沒有 literal_note（同 ts-07-0169），紅在同一行"
+
+[[note]]
+run = "ts-07-0186"
+why = "確認穩定用的多跑；那時規格還沒有 literal_note（同 ts-07-0169），紅在同一行"
+
+[[note]]
+run = "ts-07-0196"
+why = "確認穩定用的多跑；那時規格還沒有 literal_note（同 ts-07-0169），紅在同一行"
+
+[[note]]
+run = "ts-07-0206"
+why = "確認穩定用的多跑；那時規格還沒有 literal_note（同 ts-07-0169），紅在同一行"
