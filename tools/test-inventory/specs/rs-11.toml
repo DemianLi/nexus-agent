@@ -1587,7 +1587,7 @@ behavior = "停機收宿主時一樣掃它的 session"
 mutation = "no-sweep-during-shutdown"
 why = "停機時不掃，孫行程留著"
 at = "tests/supervisor.rs:5741"
-top = "tests/supervisor.rs:5752"
+top = "tests/supervisor.rs:5750"
 at_note = "斷言在輔助函式 finish_checking 裡，這一行是測試走進去的唯一一行"
 asserts = 0
 proved = "輔助函式：server 與孫行程都不在"
@@ -1734,6 +1734,7 @@ behavior = "poll 失敗的收尾不收過繼來的背景行程"
 mutation = "failed-poll-kills-adopted"
 why = "背景行程也被殺"
 at = "tests/supervisor.rs:5939"
+literal_note = "`kill` 只出現在改壞裡的 SAFETY 註解，指系統呼叫，跟測試案例無關"
 asserts = 3
 proved = "第 3 個：背景行程還活著"
 
@@ -1783,6 +1784,7 @@ behavior = "自己 setsid 的後代不在掃描範圍，宿主死後它還活著
 mutation = "sweep-also-kills-adopted"
 why = "換了 session 的孫行程過繼給監督行程後也被收、列進 signalled"
 at = "tests/supervisor.rs:6007"
+literal_note = "`kill` 只出現在改壞裡的 SAFETY 註解，指系統呼叫，跟測試案例無關"
 asserts = 7
 proved = "第 4 個：signalled 沒有它"
 
@@ -1884,3 +1886,15 @@ why = "組合行程收到 0，沒記 model-requests 那一行"
 at = "tests/supervisor.rs:6187"
 asserts = 1
 proved = "唯一的斷言"
+
+[[note]]
+run = "rs-11-0098"
+why = "結果如預期；check.py 要求改壞裡的字面值寫 literal_note，補了重跑"
+
+[[note]]
+run = "rs-11-0105"
+why = "結果如預期；同上，補 literal_note 重跑"
+
+[[note]]
+run = "rs-11-0109"
+why = "紅在預期那一行，只有 top 沒寫，補上重跑"
