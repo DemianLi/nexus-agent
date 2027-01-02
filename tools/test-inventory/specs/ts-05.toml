@@ -930,25 +930,6 @@ asserts = 1
 proved = "唯一的斷言"
 
 [[mutation]]
-id = "stale-pointer-count-ignored"
-how = "換世代檢查只在舊指標比列數還多時才報"
-[[mutation.edits]]
-path = "harness/apps/harness/src/kernel-conformance.ts"
-old = "if (Number(stale) !== 0) {"
-new = "if (Number(stale) > Number(rows)) {"
-
-[[proof]]
-id = "ci-5"
-test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 換世代不原子撤除的內核：stale-pointers 那一格紅並指名；同一支二進位不開突變時全綠（#3587）"
-origin = "harness/apps/harness/src/kernel-conformance.ts:18"
-behavior = "換世代後還有指向舊世代的東西時，stale-pointers 那一格紅並指名那一列"
-mutation = "stale-pointer-count-ignored"
-why = "一列留一個舊指標不超過列數，不報，找不到 stale-pointers 那一格"
-at = "src/kernel-conformance.integration.test.ts:118"
-asserts = 5
-proved = "第 4 個：那一格的訊息指名列"
-
-[[mutation]]
 id = "contract-skip-reported-ran"
 how = "contract 不是 v2、提早回去時回報成跑過了"
 [[mutation.edits]]
@@ -1256,9 +1237,35 @@ proved = "第 2 個：有失敗"
 
 # ── kernel-conformance.integration.goal-driver.test.ts ──
 
+
+# ── conformance 整合（換改壞的兩條） ──
+
 [[mutation]]
-id = "completed-goal-still-scheduled"
-how = "排程器只擋被擋住的目標，完成了的照樣排下一輪"
+id = "stale-pointer-detail-dropped"
+how = "報換世代後的舊指標時只寫個數，漏了是哪一列"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "fail('stale-pointers', `換世代後還有 ${String(stale)} 個指向舊世代：${String(detail)}`);"
+new = "fail('stale-pointers', `換世代後還有 ${String(stale)} 個指向舊世代`);"
+
+[[proof]]
+id = "ci-5"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 換世代不原子撤除的內核：stale-pointers 那一格紅並指名；同一支二進位不開突變時全綠（#3587）"
+origin = "harness/apps/harness/src/kernel-conformance.ts:18"
+behavior = "換世代後還有指向舊世代的東西時，stale-pointers 那一格紅並指名是哪一列"
+mutation = "stale-pointer-detail-dropped"
+why = "訊息只剩個數，比不中「指向舊世代：…v2-widget 仍是 Active」"
+at = "src/kernel-conformance.integration.test.ts:119"
+asserts = 5
+proved = "第 5 個：訊息指名哪一列仍是 Active"
+
+[[mutation]]
+id = "complete-does-not-end-continuation"
+how = "達成沒被當成終點：完成時照舊掛著授權，排程器也只擋被擋住的目標"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-goal/src/service.ts"
+old = "      'complete',\n      'disarmed',"
+new = "      'complete',\n      'armed',"
 [[mutation.edits]]
 path = "harness/apps/harness/src/goal-driver.ts"
 old = "if (goal.phase !== 'active') return { kind: 'idle', reason: 'not-active' };"
@@ -1269,9 +1276,17 @@ id = "gd-1"
 test = "ts:src/kernel-conformance.integration.goal-driver.test.ts > 組合模式的 goal 續行排程器 > 說一句話：排程器自己續行到模型標達成，之後不再開輪"
 origin = "harness/apps/harness/src/goal-driver.ts:131"
 behavior = "目標標成達成後排程器不再排下一輪（連預約都沒有）"
-mutation = "completed-goal-still-scheduled"
-why = "達成後又預約了續行，領走時被丟掉所以輪次看不出來，預約清單多出第三份以後"
+mutation = "complete-does-not-end-continuation"
+why = "達成後又預約續行；領走時驗相位會丟掉，所以輪次看不出來，預約清單多出第三份以後。只改其中一處另一處仍擋得住（ts-05-0052），所以兩處一起改"
 at = "src/kernel-conformance.integration.goal-driver.test.ts:138"
 asserts = 11
 proved = "第 10 個：預約只有兩輪"
-literal_note = "`blocked` 是產品自己的相位名"
+literal_note = "`armed`、`blocked` 是產品自己的授權值與相位名"
+
+[[note]]
+run = "ts-05-0052"
+why = "只讓排程器不擋完成的目標，仍綠：完成時服務已把授權收掉，排程器在 disarmed 那一格就停了。兩道各自擋得住，改成兩處一起改"
+
+[[note]]
+run = "ts-05-0070"
+why = "「舊指標比列數多才報」仍綠：那一列的舊指標個數比列數多，照樣報。改成訊息漏了是哪一列"
