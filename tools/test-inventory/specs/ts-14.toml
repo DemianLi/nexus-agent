@@ -1400,8 +1400,9 @@ test = "ts:src/session-log-durability.test.ts > 日誌不落在 agent 的工作�
 origin = "docs/reference/session-log.md:23"
 behavior = "--session-log 指到 --workspace 底下時啟動失敗"
 mutation = "flag-root-not-checked"
-why = "旗標給的目錄不檢查，跑完不拋"
+why = "名稱講兩件事。前一件「當場拒絕」看得見：旗標給的目錄不檢查，跑完不拋（本份）。後一件「訊息指得出兩個路徑」沒有斷言：把兩個路徑從訊息拿掉仍綠（ts14-067b）。只守住一半，所以不確定"
 at = "src/session-log-durability.test.ts:301"
+verdict = "uncertain"
 asserts = 2
 proved = "第 1 個：拒絕"
 
@@ -1538,9 +1539,10 @@ test = "ts:src/session-log-durability.test.ts > 檔名基底是單射的 > 只�
 origin = "harness/packages/nexus-core/src/session-filename.ts:77"
 behavior = "分大小寫的檔案系統上只差大小寫的 id 各自一個目錄"
 mutation = "dir-name-lowercased"
-why = "兩個 id 落在同一個目錄，第二個撞名"
+why = "名稱講兩種檔案系統。分大小寫的那一支看得見：目錄名轉小寫就撞名（本份）。不分大小寫那一支在這個環境（Linux）走不到：讓 create 不看磁碟仍綠（ts14-074b）。只證明得到一半，所以不確定"
 at = "src/session-log-durability.test.ts:389"
 top = "src/jsonl-session-store.ts:2764"
+verdict = "uncertain"
 asserts = 2
 proved = "Linux 走的那一支"
 
@@ -1618,8 +1620,9 @@ test = "ts:src/session-log-durability.test.ts > 後端的兩條拒絕 > 關掉�
 origin = "harness/packages/nexus-core/src/session-store.ts:964"
 behavior = "把手關掉後再叫 flush 要拒絕"
 mutation = "flush-open-check-missing"
-why = "關掉後 flush 正常完成"
+why = "名稱講每個操作。flush 看得見：漏了檢查，關掉後照樣完成（本份）。append 等其他操作沒有斷言：拿掉 append 的檢查仍綠（ts14-078b）。只守住一半，所以不確定"
 at = "src/session-log-durability.test.ts:450"
+verdict = "uncertain"
 asserts = 1
 proved = "唯一的斷言（flush）"
 
@@ -2635,3 +2638,66 @@ why = "同 0117（:417）"
 [[note]]
 run = "ts-14-0149"
 why = "同 0117（:620）"
+
+# ── 名稱只守得住一半的三條：另一半實際改壞跑過 ──
+
+[[mutation]]
+id = "rejection-message-drops-paths"
+how = "拒絕訊息漏了兩個路徑"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "      `${subject} 不能在 --workspace 底下（${directory} 在 ${workspace} 之內）。` +"
+new = "      `${subject} 不能在 --workspace 底下。` +"
+
+[[mutation]]
+id = "append-open-check-missing"
+how = "append 漏了檢查把手是否已關"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  async append(events: readonly SessionEvent[]): Promise<void> {\n    this.#assertOpen();"
+new = "  async append(events: readonly SessionEvent[]): Promise<void> {"
+
+[[proof]]
+id = "ts14-067b"
+test = "ts:src/session-log-durability.test.ts > 日誌不落在 agent 的工作區裡 > 指到 --workspace 底下時當場拒絕，訊息指得出兩個路徑"
+origin = "docs/reference/session-log.md:23"
+behavior = "--session-log 指到 --workspace 底下時啟動失敗（名稱講的另一半）"
+mutation = "rejection-message-drops-paths"
+verdict = "uncertain"
+why = "改壞後訊息只剩「不能在 --workspace 底下」，斷言的樣式只比到這一段，仍綠"
+asserts = 2
+proved = "無：這一半改壞後仍綠"
+
+[[proof]]
+id = "ts14-078b"
+test = "ts:src/session-log-durability.test.ts > 後端的兩條拒絕 > 關掉之後每個操作都拒絕"
+origin = "harness/packages/nexus-core/src/session-store.ts:964"
+behavior = "把手關掉後再叫 flush 要拒絕（名稱講的另一半）"
+mutation = "append-open-check-missing"
+verdict = "uncertain"
+why = "測試只叫 flush，append 的檢查拿掉仍綠"
+asserts = 1
+proved = "無：這一半改壞後仍綠"
+
+[[proof]]
+id = "ts14-074b"
+test = "ts:src/session-log-durability.test.ts > 檔名基底是單射的 > 只差大小寫的短 id：分大小寫的檔案系統上各自一個目錄，不分的上面後建的那一份報撞名、不覆寫"
+origin = "harness/packages/nexus-core/src/session-filename.ts:77"
+behavior = "分大小寫的檔案系統上只差大小寫的 id 各自一個目錄（名稱講的另一半）"
+mutation = "create-ignores-disk"
+verdict = "uncertain"
+why = "這個環境分大小寫，走第一支、兩個 id 本來就是兩個目錄，第二支沒執行到，仍綠"
+asserts = 2
+proved = "無：這一支在這裡走不到"
+
+[[note]]
+run = "ts-14-0100"
+why = "原判已證明；名稱的後一半沒有斷言，改判不確定，指紋改了，重跑"
+
+[[note]]
+run = "ts-14-0080"
+why = "原判已證明；名稱的「每個操作」只有 flush 有斷言，改判不確定，重跑"
+
+[[note]]
+run = "ts-14-0102"
+why = "原判已證明；不分大小寫那一支在這個環境走不到，改判不確定，重跑"
