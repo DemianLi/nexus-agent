@@ -2256,6 +2256,7 @@ mutation = "lt-bare-off"
 why = "verdict 是 off，輔助函式當場丟「不是 dropped：off」"
 at = "src/leaf-tree.test.ts:170"
 at_note = "紅在呼叫輔助函式 dropped() 那一行：它拋的就是「沒有掉」"
+top = "src/leaf-tree.test.ts:158"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -2466,6 +2467,7 @@ behavior = "模型列不等內核，照就地 apply 的結果"
 mutation = "lt-model-as-kernel"
 why = "模型列拿不到自己的服務，assignModelServices 判掉，active() 拋"
 at = "src/leaf-tree.test.ts:332"
+top = "src/leaf-tree.test.ts:30"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -2564,6 +2566,7 @@ behavior = "模型列的設定要先驗"
 mutation = "lt-model-config-raw"
 why = "空的 turns 被收下"
 at = "src/leaf-tree.test.ts:387"
+top = "src/leaf-tree.test.ts:319"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -2603,6 +2606,7 @@ behavior = "宣告了卻取不到服務的列判 dropped"
 mutation = "lt-unreadable-skip"
 why = "列留在 active，droppedMessage 拋"
 at = "src/leaf-tree.test.ts:403"
+top = "src/leaf-tree.test.ts:319"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -2628,3 +2632,19 @@ proved = "第 1 個：dropped 且 stage requires"
 [[note]]
 run = "ts-07-0127"
 why = "第一版拿掉整個檢查，紅是因為改由 assignModelServices 判掉、訊息整句不同，沒對準名稱講的「指名那個服務」。換成只讓訊息不帶服務名"
+
+[[note]]
+run = "ts-07-0128"
+why = "紅在預期的那一行，拋錯的位置在測試檔的輔助函式（active／droppedMessage／dropped），第一版沒寫 top；補上後重跑"
+
+[[note]]
+run = "ts-07-0131"
+why = "紅在預期的那一行，拋錯的位置在測試檔的輔助函式（active／droppedMessage／dropped），第一版沒寫 top；補上後重跑"
+
+[[note]]
+run = "ts-07-0135"
+why = "紅在預期的那一行，拋錯的位置在測試檔的輔助函式（active／droppedMessage／dropped），第一版沒寫 top；補上後重跑"
+
+[[note]]
+run = "ts-07-0138"
+why = "紅在預期的那一行，拋錯的位置在測試檔的輔助函式（active／droppedMessage／dropped），第一版沒寫 top；補上後重跑"
