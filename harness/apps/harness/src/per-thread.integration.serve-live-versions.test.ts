@@ -220,8 +220,10 @@ describeShipped('活著的設定版本（#1442）', () => {
     writeJournalText(h.dir, '{這不是 JSON\n');
     const before = h.text();
     expect(await say(server, 'broken')).toContain('這條 thread 建不起來');
-    // 前台等對話行程回了話才去問它綁著哪幾列：再開一條（它的行程一起動就讀不到清單），它被拒時上一條早就問完了。
-    expect(await say(server, 'broken-2')).toContain('下行被拒');
+    // 前台自己也會讀：問 broken 綁著哪幾列，以及 broken-2 的行程起不來之後重讀清單。都晚一點才做，所以等到第三條也被拒。
+    for (const thread of ['broken-2', 'broken-3']) {
+      expect(await say(server, thread)).toContain('下行被拒');
+    }
     expect(h.text()).toBe(before);
     expect(h.text()).not.toContain('broken');
   });

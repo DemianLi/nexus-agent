@@ -243,7 +243,7 @@ export function apply(handles, config, signal) {
     expect(echoed(await openAndSay(server, 'a'))).toBeUndefined();
     expect(echoed(await openAndSay(server, 'a2'))).toBeUndefined();
     await server.warmed(2);
-    // 出貨版這兩條 thread 連開都開不起來（#4819），所以上面兩句看不出有沒有重試，要看次數。
+    // 出貨版這兩條 thread 連開都開不起來（#4818），所以上面兩句看不出有沒有重試，要看次數。
     // 前台與 a、a2 的對話行程各試一次：之後讀清單都沒有再試（#1405 Q2）。預熱的那一個要綁上對話才試。
     const pids = applied().map((line) => line.split(' ')[0]);
     expect(pids).toHaveLength(3);

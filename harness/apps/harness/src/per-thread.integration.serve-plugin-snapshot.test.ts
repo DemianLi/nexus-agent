@@ -188,8 +188,8 @@ describeShipped('serve 的對照快照檔（#1406）', () => {
     const before = readFileSync(h.snapshotPath, 'utf8');
     writeJournalText(h.dir, '{這不是 JSON\n');
     expect(await say(server, 'a')).toContain('這條 thread 建不起來');
-    // 前台等對話行程回了話才去問它綁著哪幾列：再開一條（它的行程一起動就讀不到清單），它被拒時上一條早就問完了。
-    expect(await say(server, 'b')).toContain('下行被拒');
+    // 前台自己也會讀：問 a 綁著哪幾列，以及 b 的行程起不來之後重讀清單。都晚一點才做，所以等到第三條也被拒。
+    for (const thread of ['b', 'c']) expect(await say(server, thread)).toContain('下行被拒');
     expect(readFileSync(h.snapshotPath, 'utf8')).toBe(before);
   });
 });
