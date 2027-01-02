@@ -626,3 +626,325 @@ why = "違反不變量在輔助函式 simulate_all 裡恐慌；host 套件的回
 [[note]]
 run = "rs-05-0030"
 why = "往下失效照 HashSet 順序只走一遍仍綠：漏掉的孫輩委派，上一層的委派已撤銷、本來就用不了，重新委派時又會被撤銷，是等價改壞。改用提交編號用行程共用計數器"
+
+# ── kernel_cycles.rs ──
+
+[[mutation]]
+id = "never-give-up-optional"
+how = "候選等不到的選配依賴永遠不放棄等"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        if self.give_up_waiting(&members) {\n            return true;\n        }\n"
+new = ""
+
+[[proof]]
+id = "cy-1"
+test = "rs:host/tests/kernel_cycles.rs > every_small_tree_settles_from_a_cold_start_whatever_finishes_first"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "每一棵小樹冷啟動都收斂；只有必要依賴繞成一圈的整份退回"
+mutation = "never-give-up-optional"
+why = "等著選配依賴的候選一直停在等待，提交失敗，而這棵樹沒有必要依賴的圈"
+at = "host/tests/kernel_cycles.rs:387"
+asserts = 5
+proved = "第 4 個：切換與否跟「必要依賴沒繞圈」一致"
+rows = 738
+
+[[mutation]]
+id = "switch-keeps-old-cuts"
+how = "提交切換後沒換成新樹的切邊清單"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            self.cuts = commit.cuts;"
+new = "            let _ = commit.cuts;"
+
+[[mutation]]
+id = "bound-dependents-not-rebuilt"
+how = "綁著換掉的提供者的列不在同一次提交重建"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                        && self\n                            .fiber(kept.id)\n                            .is_some_and(|f| f.committed.iter().any(|(_, uid)| moved.contains(uid)))"
+new = "                        && false"
+
+[[mutation]]
+id = "cut-change-not-rebuilt"
+how = "只有切邊變了的列當成沒變，不重建"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            f.spec.as_ref().is_some_and(|s| **s == *spec)\n                && f.config == *config"
+new = "            f.spec.as_ref().is_some_and(|s| {\n                let mut same = spec.clone();\n                for (new, old) in same.inject.to_mut().iter_mut().zip(s.inject.iter()) {\n                    new.cut = old.cut;\n                }\n                **s == same\n            }) && f.config == *config"
+
+[[proof]]
+id = "cy-2-1"
+test = "rs:host/tests/kernel_cycles.rs > every_swap_between_two_row_trees_ends_like_a_cold_start"
+origin = "docs/internals/kernel-semantics.md:105"
+behavior = "任兩棵兩列樹互換，結果跟直接冷啟動後一棵一樣"
+mutation = "switch-keeps-old-cuts"
+why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
+at = "host/tests/kernel_cycles.rs:458"
+asserts = 3
+proved = "swap 裡的比對"
+top = "host/tests/kernel_cycles.rs:428"
+at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
+rows = 2500
+
+[[proof]]
+id = "cy-2-2"
+test = "rs:host/tests/kernel_cycles.rs > every_swap_between_two_row_trees_ends_like_a_cold_start"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "任兩棵兩列樹互換，結果跟直接冷啟動後一棵一樣"
+mutation = "bound-dependents-not-rebuilt"
+why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
+at = "host/tests/kernel_cycles.rs:458"
+asserts = 3
+proved = "swap 裡的比對"
+top = "host/tests/kernel_cycles.rs:428"
+at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
+rows = 2500
+
+[[proof]]
+id = "cy-2-3"
+test = "rs:host/tests/kernel_cycles.rs > every_swap_between_two_row_trees_ends_like_a_cold_start"
+origin = "docs/internals/kernel-semantics.md:105"
+behavior = "任兩棵兩列樹互換，結果跟直接冷啟動後一棵一樣"
+mutation = "cut-change-not-rebuilt"
+why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
+at = "host/tests/kernel_cycles.rs:458"
+asserts = 3
+proved = "swap 裡的比對"
+top = "host/tests/kernel_cycles.rs:428"
+at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
+rows = 2500
+
+[[proof]]
+id = "cy-3-1"
+test = "rs:host/tests/kernel_cycles.rs > sampled_swaps_between_three_row_trees_end_like_a_cold_start"
+origin = "docs/internals/kernel-semantics.md:105"
+behavior = "抽樣的三列樹互換，結果跟直接冷啟動後一棵一樣"
+mutation = "switch-keeps-old-cuts"
+why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
+at = "host/tests/kernel_cycles.rs:506"
+asserts = 2
+proved = "swap 裡的比對"
+top = "host/tests/kernel_cycles.rs:428"
+at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
+rows = 20000
+
+[[proof]]
+id = "cy-3-2"
+test = "rs:host/tests/kernel_cycles.rs > sampled_swaps_between_three_row_trees_end_like_a_cold_start"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "抽樣的三列樹互換，結果跟直接冷啟動後一棵一樣"
+mutation = "bound-dependents-not-rebuilt"
+why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
+at = "host/tests/kernel_cycles.rs:506"
+asserts = 2
+proved = "swap 裡的比對"
+top = "host/tests/kernel_cycles.rs:428"
+at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
+rows = 20000
+
+[[proof]]
+id = "cy-3-3"
+test = "rs:host/tests/kernel_cycles.rs > sampled_swaps_between_three_row_trees_end_like_a_cold_start"
+origin = "docs/internals/kernel-semantics.md:105"
+behavior = "抽樣的三列樹互換，結果跟直接冷啟動後一棵一樣"
+mutation = "cut-change-not-rebuilt"
+why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
+at = "host/tests/kernel_cycles.rs:506"
+asserts = 2
+proved = "swap 裡的比對"
+top = "host/tests/kernel_cycles.rs:428"
+at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
+rows = 20000
+
+[[mutation]]
+id = "rebuild-every-kept-row"
+how = "沒看實際綁定，沒變的列一律跟著重建"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                    !waiting.contains(&kept.id)\n                        && self\n                            .fiber(kept.id)\n                            .is_some_and(|f| f.committed.iter().any(|(_, uid)| moved.contains(uid)))"
+new = "                    !waiting.contains(&kept.id)"
+
+[[proof]]
+id = "cy-4"
+test = "rs:host/tests/kernel_cycles.rs > only_rows_whose_cut_changed_and_the_rows_bound_to_them_are_rebuilt"
+origin = "docs/internals/kernel-semantics.md:105"
+behavior = "只重建要切的邊變了的列與綁著它們的列，其他列不動"
+mutation = "rebuild-every-kept-row"
+why = "跟圈無關的 e 也被重掛"
+at = "host/tests/kernel_cycles.rs:549"
+asserts = 8
+proved = "第 1 個：只調順序時重掛的是 a、b、d"
+
+[[mutation]]
+id = "unbound-hides-cut"
+how = "`unbound` 不列切掉的那一項"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "            .filter(|name| !f.committed.iter().any(|(bound, _)| bound == *name))"
+new = "            .filter(|name| !f.committed.iter().any(|(bound, _)| bound == *name))\n            .filter(|name| !f.cut(name))"
+
+[[proof]]
+id = "cy-5"
+test = "rs:host/tests/kernel_cycles.rs > a_cut_dependency_looks_missing_to_the_plugin"
+origin = "docs/internals/kernel-semantics.md:49"
+behavior = "切掉的依賴在插件眼裡就是缺著：名字留在 `Cx::unbound`"
+mutation = "unbound-hides-cut"
+why = "b 的 unbound 是空的"
+at = "host/tests/kernel_cycles.rs:576"
+asserts = 4
+proved = "第 2 個：b 的 unbound 列出 a"
+
+[[mutation]]
+id = "cuts-logged-every-commit"
+how = "每次切換只要有切邊就再寫一次日誌"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        if commit.cuts != self.cuts {"
+new = "        if !commit.cuts.is_empty() {"
+
+[[proof]]
+id = "cy-6"
+test = "rs:host/tests/kernel_cycles.rs > the_kernel_log_tells_a_cut_again_only_when_it_changes"
+origin = "docs/reference/plugin-files.md:154"
+behavior = "切掉的邊只在第一次與變了的時候寫進日誌"
+mutation = "cuts-logged-every-commit"
+why = "提交同一份又寫了一次"
+at = "host/tests/kernel_cycles.rs:595"
+asserts = 6
+proved = "第 4 個：同一份不寫"
+
+[[mutation]]
+id = "cut-change-treated-as-config-change"
+how = "只有切邊變了的列不記成跟著重建的，當成改了設定"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                                plan.rebuilt.insert(old);\n"
+new = ""
+
+[[proof]]
+id = "cy-7"
+test = "rs:host/tests/kernel_cycles.rs > a_waiting_row_whose_cut_changes_does_not_fail_the_commit"
+origin = "docs/internals/kernel-semantics.md:105"
+behavior = "切邊變了而必要依賴不在的列停在等待，不擋提交"
+mutation = "cut-change-treated-as-config-change"
+why = "停在等待的候選被當成不健康，整份退回"
+at = "host/tests/kernel_cycles.rs:617"
+asserts = 11
+proved = "其中第一個 commit 成功的斷言"
+
+[[mutation]]
+id = "cut-counts-as-awaited"
+how = "切掉的依賴照樣算在「還在等」裡"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "            .filter(|(name, _)| f.optional(name) && !f.cut(name))"
+new = "            .filter(|(name, _)| f.optional(name))"
+
+[[proof]]
+id = "cy-8"
+test = "rs:host/tests/kernel_cycles.rs > a_cut_dependency_does_not_count_as_waiting"
+origin = "docs/internals/kernel-semantics.md:49"
+behavior = "切掉的依賴不算在等：不影響放行的順序"
+mutation = "cut-counts-as-awaited"
+why = "放行順序變了，n 先不帶 m 掛了一次或 m 看到的缺名不同"
+at = "host/tests/kernel_cycles.rs:654"
+asserts = 3
+proved = "第 3 個：apply 的順序與各自缺名"
+
+[[mutation]]
+id = "cut-graph-ignores-range"
+how = "算邊時不看版本範圍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/cuts.rs"
+old = "                p.name == inject.name\n                    && inject\n                        .range\n                        .as_ref()\n                        .is_none_or(|range| range.satisfies(p.version))"
+new = "                p.name == inject.name"
+
+[[proof]]
+id = "cy-9"
+test = "rs:host/tests/kernel_cycles.rs > only_dependencies_that_could_bind_count"
+origin = "docs/internals/kernel-semantics.md:48"
+behavior = "只有宣告上綁得上的依賴才算圈上的邊"
+mutation = "cut-graph-ignores-range"
+why = "「版本不合」那一組多切了一條"
+at = "host/tests/kernel_cycles.rs:749"
+asserts = 6
+proved = "啟動那一路的切邊比對，版本不合那一筆"
+rows = 11
+
+[[mutation]]
+id = "only-first-declarer-is-an-edge"
+how = "同名服務只取第一個宣告的列當提供者"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/cuts.rs"
+old = "        .filter(|at| *at != consumer && binds(&nodes[*at]))\n        .collect()"
+new = "        .filter(|at| *at != consumer && binds(&nodes[*at]))\n        .take(1)\n        .collect()"
+
+[[proof]]
+id = "cy-10"
+test = "rs:host/tests/kernel_cycles.rs > every_row_that_declares_the_service_is_searched_for_a_cycle"
+origin = "docs/internals/kernel-semantics.md:48"
+behavior = "每一個宣告這個服務的列都算邊，圈在第二個上也切"
+mutation = "only-first-declarer-is-an-edge"
+why = "第一列走不回來，圈沒切到"
+at = "host/tests/kernel_cycles.rs:774"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "switch-stores-unmarked-group-rows"
+how = "提交切換時 group 記下的清單丟了切邊標記"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        for (group, rows) in commit.groups {\n"
+new = "        for (group, mut rows) in commit.groups {\n            for row in &mut rows {\n                if let Row::Plugin { spec, .. } = row {\n                    for inject in Arc::make_mut(spec).inject.to_mut() {\n                        inject.cut = false;\n                    }\n                }\n            }\n"
+
+[[proof]]
+id = "cy-11"
+test = "rs:host/tests/kernel_cycles.rs > a_group_that_restarts_keeps_its_cuts"
+origin = "docs/internals/kernel-semantics.md:47"
+behavior = "group 重起時照記下的標記，切掉的邊不會接回去"
+mutation = "switch-stores-unmarked-group-rows"
+why = "重起的 b 沒有切邊標記，兩列互相綁了又互相重載，停不下來"
+at = "host/tests/kernel_cycles.rs:793"
+asserts = 4
+proved = "第 3 個：重起之後停得下來"
+
+[[mutation]]
+id = "load-cuts-under-root-subject"
+how = "load 算切邊時一律用根主體，不用掛上去那一層的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        let (rows, cuts) = cuts::cut_cycles(rows, &subject);"
+new = "        let _ = subject;\n        let (rows, cuts) = cuts::cut_cycles(rows, &Subject::root());"
+
+[[proof]]
+id = "cy-12"
+test = "rs:host/tests/kernel_cycles.rs > each_load_adds_its_own_cuts_under_the_subject_it_is_loaded_into"
+origin = "docs/internals/kernel-semantics.md:48"
+behavior = "每批 load 用掛上去那一層的主體算邊，切掉的累加"
+mutation = "load-cuts-under-root-subject"
+why = "第二批裡 a 與 h/b 被當成不同主體，h/b 那一條沒切"
+at = "host/tests/kernel_cycles.rs:816"
+asserts = 3
+proved = "第 3 個：兩批的切邊都在"
+
+[[mutation]]
+id = "optional-edges-placed-backwards"
+how = "選配依賴倒著放進圖"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/cuts.rs"
+old = "    for (at, nth, providers) in optional {"
+new = "    for (at, nth, providers) in optional.into_iter().rev() {"
+
+[[proof]]
+id = "cy-13"
+test = "rs:host/tests/kernel_cycles.rs > the_edge_that_is_cut_follows_the_row_order_then_the_declared_order"
+origin = "docs/internals/kernel-semantics.md:47"
+behavior = "後放的那一條被切：照列序，同一列照宣告順序"
+mutation = "optional-edges-placed-backwards"
+why = "切邊的清單順序反了"
+at = "host/tests/kernel_cycles.rs:836"
+asserts = 5
+proved = "第 3 個：同一列兩條照宣告順序"
+
