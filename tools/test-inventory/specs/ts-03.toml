@@ -2515,6 +2515,7 @@ mutation = "recorded-answered-already"
 verdict = "common-only"
 probe = "cd harness/apps/harness && node_modules/.bin/vitest run src/front-wire.test.ts -t '自己的，回條是 recorded' 2>&1 | grep -oE 'Tests +[0-9]+ [a-z]+' | head -1"
 why = "改壞這一種回條的處理，別人的對話走不到那裡，仍綠；probe 跑同一種回條的自己對話案例，改壞前過、改壞後紅，產品行為確實變了"
+literal_note = "'recorded' 是回條的種類，改壞是那一類回條處理錯，別人案例的名稱只是提到它"
 asserts = 3
 proved = "無：這個特徵改壞後仍綠"
 
@@ -3032,6 +3033,7 @@ behavior = "/log 在檢查打不打得開之前先分出去，前台本地答"
 mutation = "log-after-account-gate"
 why = "買方管理員被那一道擋下，回 200 加錯誤本文"
 at = "src/front-wire.test.ts:2171"
+literal_note = "'log' 是路由種類，改壞是把整類 /log 排到後面"
 asserts = 4
 proved = "第 1 個：由本地答"
 
@@ -3083,3 +3085,11 @@ at = "src/front-wire.test.ts:2203"
 literal_note = "'events' 是路由種類，改壞是那一類漏了檢查"
 asserts = 6
 proved = "第 1 個：被拒"
+
+[[note]]
+run = "ts-03-0101"
+why = "跑的時候規格漏了 literal_note（check 不收）；補上後改壞與預期都沒變，重跑"
+
+[[note]]
+run = "ts-03-0112"
+why = "跑的時候規格漏了 literal_note（check 不收）；補上後改壞與預期都沒變，重跑"
