@@ -159,3 +159,44 @@ why = "approval_other 帶著合法的判斷 payload，被當成 judge 就回 run
 at = "host/src/composition/approval_port.rs:357"
 asserts = 1
 proved = "唯一的斷言"
+
+# ── composition/leaf_exec.rs ──
+
+[[mutation]]
+id = "le-bindings-always"
+how = "沒有綁定時也帶空的 `bindings`（漏了判斷）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs"
+old = "        if !bound.is_empty() {"
+new = "        {"
+
+[[proof]]
+id = "le-1"
+test = "rs:host/src/lib.rs > composition::leaf_exec::payload_tests::apply_carries_bindings_only_when_bound_to_leaf_services"
+origin = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs:8"
+behavior = "`apply` 只在有綁到別列提供的服務時帶 `bindings`"
+mutation = "le-bindings-always"
+why = "沒有綁定的那一份多出 `bindings: {}`"
+at = "host/src/composition/leaf_exec.rs:339"
+asserts = 2
+proved = "第 1 個：沒綁定就沒有這個欄位"
+
+[[mutation]]
+id = "le-sites-drops-non-strings"
+how = "`sites` 裡不是字串的項目默默丟掉，沒有整個拒收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs"
+old = "            .map(|item| item.as_str().map(String::from).ok_or(\"sites 要是字串陣列\"))\n"
+new = "            .filter_map(|item| item.as_str().map(String::from).map(Ok))\n"
+
+[[proof]]
+id = "le-2"
+test = "rs:host/src/lib.rs > composition::leaf_exec::payload_tests::report_takes_sites_only_as_a_list_of_strings"
+origin = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs:10"
+behavior = "`report` 的 `sites` 只收字串陣列"
+mutation = "le-sites-drops-non-strings"
+why = "`[1]` 被收成空清單，report 解得出來，拿不到「sites 要是字串陣列」"
+at = "host/src/composition/leaf_exec.rs:359"
+asserts = 6
+rows = 3
+proved = "迴圈裡 `[1]` 那一筆"
