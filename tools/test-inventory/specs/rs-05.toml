@@ -2242,3 +2242,598 @@ why = "紅在輔助函式 check_dispatch 的順序比對（模擬抓到順序錯
 [[note]]
 run = "rs-05-0115"
 why = "紅在輔助函式 check_dispatch 的順序比對（模擬抓到順序錯了），工具認不出測試本體的行。三種改壞都紅在那裡"
+
+# ── kernel_grant.rs ──
+
+[[mutation]]
+id = "denied-not-audited"
+how = "authorize 被拒時不送稽核事件"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "        self.audit_denied(consumer, &result);\n        result\n"
+new = "        result\n"
+
+[[proof]]
+id = "gr-1"
+test = "rs:host/tests/kernel_grant.rs > a_method_outside_the_table_is_denied_and_audited"
+origin = "docs/internals/kernel-semantics.md:71"
+behavior = "範圍外的方法回 Denied 並送 AccessDenied"
+mutation = "denied-not-audited"
+why = "拒了但沒有事件"
+at = "host/tests/kernel_grant.rs:265"
+asserts = 3
+proved = "第 3 個：有 AccessDenied"
+
+[[mutation]]
+id = "no-policy-read-only"
+how = "沒裝政策表時預設只給 read"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "return Some(Scope::all());"
+new = "return Some(Scope::all().methods(&[\"read\"]));"
+
+[[proof]]
+id = "gr-2"
+test = "rs:host/tests/kernel_grant.rs > without_a_policy_every_bound_host_row_may_call_everything"
+origin = "docs/internals/kernel-semantics.md:70"
+behavior = "沒裝政策表時綁到的宿主列什麼方法都能叫"
+mutation = "no-policy-read-only"
+why = "write 被拒"
+at = "host/tests/kernel_grant.rs:275"
+asserts = 2
+proved = "第 1 個：write 通過"
+literal_note = "改壞裡的 read 是把預設範圍寫窄，不是針對這條測試的輸入：任何沒裝表的呼叫都受影響"
+
+[[mutation]]
+id = "authorize-returns-full-scope"
+how = "通過時回的是不限的範圍，不是規則上的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "                Ok(scope)\n            } else {"
+new = "                Ok(Scope::all())\n            } else {"
+
+[[proof]]
+id = "gr-3"
+test = "rs:host/tests/kernel_grant.rs > binding_params_reach_the_caller_of_authorize"
+origin = "docs/internals/kernel-semantics.md:71"
+behavior = "授權通過時把這次呼叫的範圍交回呼叫的人"
+mutation = "authorize-returns-full-scope"
+why = "回的範圍不限路徑"
+at = "host/tests/kernel_grant.rs:288"
+asserts = 5
+proved = "第 2 個：/data/ab 不在範圍"
+
+[[mutation]]
+id = "binding-denied-silent"
+how = "綁定被拒時不送事件"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        f.denied_seen.push(uid);\n        let name = f.name.clone();\n        self.push_event(KernelEvent::BindingDenied {\n            fiber: id,\n            name,\n            service: service.clone(),\n            provider,\n        });"
+new = "        f.denied_seen.push(uid);\n        let _ = (provider, service);"
+
+[[proof]]
+id = "gr-4"
+test = "rs:host/tests/kernel_grant.rs > a_consumer_the_table_does_not_list_cannot_bind_and_is_audited"
+origin = "docs/internals/kernel-semantics.md:70"
+behavior = "政策表沒列到的消費者綁不上，送 BindingDenied"
+mutation = "binding-denied-silent"
+why = "列停在 Pending 但沒有稽核事件"
+at = "host/tests/kernel_grant.rs:312"
+asserts = 3
+proved = "第 2 個：有 BindingDenied"
+
+[[mutation]]
+id = "plugin-rule-ignores-service"
+how = "插件的規則不比服務名"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "who && rule.service == service"
+new = "who && (consumer.is_some() || rule.service == service)"
+
+[[proof]]
+id = "gr-5"
+test = "rs:host/tests/kernel_grant.rs > a_rule_for_one_service_does_not_let_the_consumer_bind_another"
+origin = "docs/internals/kernel-semantics.md:70"
+behavior = "規則只開它寫的那個服務"
+mutation = "plugin-rule-ignores-service"
+why = "只列 other 的規則也讓 c 綁上 store"
+at = "host/tests/kernel_grant.rs:339"
+asserts = 2
+proved = "第 2 個：仍在 Pending"
+
+[[mutation]]
+id = "covers-any-limit"
+how = "配額只要有一項不超過就算蓋得住"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "            .all(|(name, max)| other.limits.get(name).is_some_and(|t| t <= max));"
+new = "            .any(|(name, max)| other.limits.get(name).is_some_and(|t| t <= max));"
+
+[[proof]]
+id = "gr-6"
+test = "rs:host/tests/kernel_grant.rs > a_scope_covers_another_only_if_every_limit_holds"
+origin = "docs/internals/kernel-semantics.md:74"
+behavior = "範圍蓋得住另一個要每一項配額都不超過"
+mutation = "covers-any-limit"
+why = "(5,6) 被當成蓋得住"
+at = "host/tests/kernel_grant.rs:362"
+asserts = 3
+proved = "第 2 個"
+
+[[mutation]]
+id = "host-read-unchecked"
+how = "宿主讀服務不查政策表"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        if !self.host_allows(uid) {\n            return Err"
+new = "        if false && !self.host_allows(uid) {\n            return Err"
+
+[[proof]]
+id = "gr-7"
+test = "rs:host/tests/kernel_grant.rs > the_host_reads_services_only_with_its_own_rule"
+origin = "docs/internals/kernel-semantics.md:70"
+behavior = "裝了政策表後宿主沒有自己的規則讀不到服務"
+mutation = "host-read-unchecked"
+why = "空表也讀得到"
+at = "host/tests/kernel_grant.rs:369"
+asserts = 2
+proved = "第 1 個：回 Denied"
+
+[[mutation]]
+id = "host-rule-ignores-service"
+how = "宿主的規則不比服務名"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "who && rule.service == service"
+new = "who && (consumer.is_none() || rule.service == service)"
+
+[[proof]]
+id = "gr-8"
+test = "rs:host/tests/kernel_grant.rs > a_host_rule_for_another_service_does_not_open_this_one"
+origin = "docs/internals/kernel-semantics.md:70"
+behavior = "宿主的規則只開它寫的那個服務"
+mutation = "host-rule-ignores-service"
+why = "只列 other 也讀得到 store"
+at = "host/tests/kernel_grant.rs:399"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "remote-unchecked"
+how = "照名字取過橋服務不查政策表"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "            .visible_uid(name, &Subject::root())\n            .filter(|uid| self.host_allows(*uid))?;"
+new = "            .visible_uid(name, &Subject::root())?;"
+
+[[proof]]
+id = "gr-9"
+test = "rs:host/tests/kernel_grant.rs > the_host_reaches_a_remote_by_name_only_with_its_own_rule"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:948"
+behavior = "宿主照名字取過橋服務要有自己的規則"
+mutation = "remote-unchecked"
+why = "空表也取得到"
+at = "host/tests/kernel_grant.rs:410"
+asserts = 4
+proved = "第 2 個：空的政策表"
+
+[[mutation]]
+id = "for-each-remote-unchecked"
+how = "輪詢過橋服務不查政策表"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = ".filter(|&(uid, owner, _)| self.serving(owner) && self.host_allows(uid))"
+new = ".filter(|&(_, owner, _)| self.serving(owner))"
+
+[[proof]]
+id = "gr-10"
+test = "rs:host/tests/kernel_grant.rs > for_each_remote_polls_only_what_the_table_gives_the_host"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:958"
+behavior = "輪詢過橋服務只叫政策表給宿主的"
+mutation = "for-each-remote-unchecked"
+why = "空表也被叫到"
+at = "host/tests/kernel_grant.rs:423"
+asserts = 4
+proved = "第 2 個：空的政策表"
+
+[[mutation]]
+id = "provider-checked-after-first-match"
+how = "先取第一條消費者與服務符合的規則，再比提供者"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "                who && rule.service == service\n                    && rule\n                        .provider\n                        .as_ref()\n                        .is_none_or(|p| *p == provider.name && self.host_authored(owner))\n            })"
+new = "                who && rule.service == service\n            })\n            .filter(|rule| {\n                rule.provider\n                    .as_ref()\n                    .is_none_or(|p| *p == provider.name && self.host_authored(owner))\n            })"
+
+[[proof]]
+id = "gr-11"
+test = "rs:host/tests/kernel_grant.rs > a_rule_naming_another_provider_does_not_hide_a_later_match"
+origin = "docs/internals/kernel-semantics.md:70"
+behavior = "指名別的提供者的列不擋住後面符合的列"
+mutation = "provider-checked-after-first-match"
+why = "指名 q 的第一列擋住了後面的"
+at = "host/tests/kernel_grant.rs:442"
+asserts = 2
+proved = "第 2 個：c 是 Active"
+
+[[mutation]]
+id = "policy-after-one-plugin"
+how = "「已經掛了插件」的判斷差一"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "if self.ids().len() > 1 {"
+new = "if self.ids().len() > 2 {"
+
+[[proof]]
+id = "gr-12"
+test = "rs:host/tests/kernel_grant.rs > the_policy_can_only_be_installed_before_any_plugin"
+origin = "docs/internals/kernel-semantics.md:70"
+behavior = "政策表只能在掛任何插件之前裝"
+mutation = "policy-after-one-plugin"
+why = "掛了一個插件還裝得上"
+at = "host/tests/kernel_grant.rs:451"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "child-inherits-parent"
+how = "沒有委派的子插件沿用父的授權"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "            let d = self\n                .grants\n                .delegations\n                .iter()\n                .find(|d| d.to == id && d.service == service)\n                .ok_or_else(not_granted)?;"
+new = "            let Some(d) = self\n                .grants\n                .delegations\n                .iter()\n                .find(|d| d.to == id && d.service == service)\n            else {\n                let parent = f.parent.ok_or_else(not_granted)?;\n                return self.grant_of(parent, service);\n            };"
+
+[[proof]]
+id = "gr-13"
+test = "rs:host/tests/kernel_grant.rs > a_child_has_nothing_until_it_is_delegated_even_if_its_name_is_in_the_table"
+origin = "docs/internals/kernel-semantics.md:73"
+behavior = "子插件沒委派就沒有授權，名字在政策表上也一樣"
+mutation = "child-inherits-parent"
+why = "子拿到父的範圍"
+at = "host/tests/kernel_grant.rs:475"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "covers-any-path"
+how = "要的路徑只要有一個在範圍裡就算蓋得住"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "theirs.iter().all(|t| mine.iter().any(|m| t.starts_with(m)))"
+new = "theirs.iter().any(|t| mine.iter().any(|m| t.starts_with(m)))"
+
+[[proof]]
+id = "gr-14"
+test = "rs:host/tests/kernel_grant.rs > delegation_narrows_and_a_wider_request_is_refused_whole"
+origin = "docs/internals/kernel-semantics.md:74"
+behavior = "委派只能縮小，超出就整個拒絕"
+mutation = "covers-any-path"
+why = "data 加 etc 被接受"
+at = "host/tests/kernel_grant.rs:519"
+asserts = 6
+proved = "迴圈裡「路徑跳出去」那一筆"
+rows = 6
+
+[[mutation]]
+id = "delegation-to-any-other"
+how = "只擋委派給自己，其他 fiber 都收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "if child.parent != Some(from) {"
+new = "if to == from || child.parent.is_none() {"
+
+[[proof]]
+id = "gr-15"
+test = "rs:host/tests/kernel_grant.rs > delegation_goes_only_to_a_direct_child"
+origin = "docs/internals/kernel-semantics.md:74"
+behavior = "只能委派給直接的子 fiber"
+mutation = "delegation-to-any-other"
+why = "孫輩也委派得成"
+at = "host/tests/kernel_grant.rs:538"
+asserts = 1
+proved = "迴圈裡第 1 筆（g）"
+rows = 3
+
+[[mutation]]
+id = "redelegate-keeps-grandchild"
+how = "換掉委派時不撤往下給出去的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "                    d.revoked = true;\n                    below.push(d.to);"
+new = "                    below.push(d.to);"
+
+[[proof]]
+id = "gr-16"
+test = "rs:host/tests/kernel_grant.rs > a_grandchild_never_keeps_more_than_its_parent_has_now"
+origin = "docs/internals/kernel-semantics.md:74"
+behavior = "換掉委派時它往下給的一併失效，不會復活"
+mutation = "redelegate-keeps-grandchild"
+why = "孫輩還拿著寬的範圍"
+at = "host/tests/kernel_grant.rs:559"
+asserts = 4
+proved = "第 2 個：g 的 write 回 Expired"
+
+[[mutation]]
+id = "gone-fiber-not-granted"
+how = "已經收掉的 fiber 問授權回 NotGranted 而不是 Expired"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "let f = self.fiber(id).ok_or(KernelError::Expired)?;"
+new = "let f = self.fiber(id).ok_or_else(|| KernelError::Denied {\n            service: service.to_string(),\n            reason: Denial::NotGranted,\n        })?;"
+
+[[proof]]
+id = "gr-17"
+test = "rs:host/tests/kernel_grant.rs > delegated_grants_expire_with_the_delegators_binding"
+origin = "docs/internals/kernel-semantics.md:74"
+behavior = "父的綁定沒了，委派出去的授權回 Expired"
+mutation = "gone-fiber-not-granted"
+why = "提供者收掉後子隨父收掉，回的不是 Expired"
+at = "host/tests/kernel_grant.rs:577"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "delegation-skips-owner-check"
+how = "委派不過擁有者檢查"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "if !may_bind(&child.subject, &imp.subject, imp.share.as_ref()) {"
+new = "if false && !may_bind(&child.subject, &imp.subject, imp.share.as_ref()) {"
+
+[[proof]]
+id = "gr-18"
+test = "rs:host/tests/kernel_grant.rs > a_child_of_another_owner_cannot_be_handed_a_provider_it_cannot_see"
+origin = "docs/internals/kernel-semantics.md:74"
+behavior = "子的主體看不到提供者就委派不成"
+mutation = "delegation-skips-owner-check"
+why = "別的擁有者的子也拿得到"
+at = "host/tests/kernel_grant.rs:589"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "policy-covers-plugin-children"
+how = "插件掛的子也照名字比政策表"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "Reader::Fiber(id) => Some(self.fiber(id).filter(|_| self.host_authored(id))?),"
+new = "Reader::Fiber(id) => Some(self.fiber(id)?),"
+
+[[proof]]
+id = "gr-19"
+test = "rs:host/tests/kernel_grant.rs > a_child_with_its_own_inject_does_not_bind_from_the_table"
+origin = "docs/internals/kernel-semantics.md:73"
+behavior = "子插件自己宣告的 inject 在裝了政策表時綁不到"
+mutation = "policy-covers-plugin-children"
+why = "子綁上了變 Active"
+at = "host/tests/kernel_grant.rs:607"
+asserts = 3
+proved = "第 1 個：仍在 Pending"
+
+[[mutation]]
+id = "provider-name-trusts-children"
+how = "比提供者名字時不查它是不是宿主組的列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = ".is_none_or(|p| *p == provider.name && self.host_authored(owner))"
+new = ".is_none_or(|p| *p == provider.name)"
+
+[[proof]]
+id = "gr-20"
+test = "rs:host/tests/kernel_grant.rs > a_child_cannot_pose_as_the_provider_the_table_names"
+origin = "docs/internals/kernel-semantics.md:73"
+behavior = "插件掛的子不能冒充政策表指名的提供者"
+mutation = "provider-name-trusts-children"
+why = "子取名 src 就被認了"
+at = "host/tests/kernel_grant.rs:629"
+asserts = 2
+proved = "第 2 個：c 停在 Pending"
+
+[[mutation]]
+id = "rule-ignores-subject"
+how = "插件的規則不比主體"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "*name == f.name && f.subject.starts_with(subject)"
+new = "{\n                            let _ = subject;\n                            *name == f.name\n                        }"
+
+[[proof]]
+id = "gr-21"
+test = "rs:host/tests/kernel_grant.rs > a_rule_applies_only_under_its_subject_prefix"
+origin = "docs/internals/kernel-semantics.md:70"
+behavior = "規則只在它的主體前綴底下生效"
+mutation = "rule-ignores-subject"
+why = "bob 底下的 c 也綁上"
+at = "host/tests/kernel_grant.rs:654"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "host-read-ignores-seal"
+how = "宿主讀服務不查主體是不是被封住"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        if self.grants.subject_sealed(subject) {\n            return Err(KernelError::Expired);\n        }\n        let uid"
+new = "        let uid"
+
+[[proof]]
+id = "gr-22"
+test = "rs:host/tests/kernel_grant.rs > revoking_a_prefix_expires_existing_bindings_at_once"
+origin = "docs/internals/kernel-semantics.md:76"
+behavior = "封住前綴後授權當下回 Expired，不等 run"
+mutation = "host-read-ignores-seal"
+why = "宿主讀封住主體回的不是 Expired"
+at = "host/tests/kernel_grant.rs:681"
+asserts = 21
+proved = "宿主 service_for 回 Expired 那一個"
+
+[[mutation]]
+id = "delegated-seal-ignored"
+how = "委派來的授權不查子自己被封住"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "        if self.is_sealed(id) {\n            return Err(KernelError::Expired);\n        }\n        let not_granted"
+new = "        if self.is_sealed(id) && self.host_authored(id) {\n            return Err(KernelError::Expired);\n        }\n        let not_granted"
+
+[[proof]]
+id = "gr-23"
+test = "rs:host/tests/kernel_grant.rs > sealing_only_the_child_expires_its_delegated_grant_at_once"
+origin = "docs/internals/kernel-semantics.md:76"
+behavior = "只封住子的前綴，它的委派授權當下失效"
+mutation = "delegated-seal-ignored"
+why = "封住的子仍拿得到"
+at = "host/tests/kernel_grant.rs:738"
+asserts = 3
+proved = "第 2 個：回 Expired"
+
+[[mutation]]
+id = "delegation-to-sealed"
+how = "委派不查對象是不是被封住"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "        if self.is_sealed(to) {\n            return Err(KernelError::Expired);\n        }\n"
+new = ""
+
+[[proof]]
+id = "gr-24"
+test = "rs:host/tests/kernel_grant.rs > a_sealed_child_cannot_be_delegated_to"
+origin = "docs/internals/kernel-semantics.md:76"
+behavior = "封住的前綴底下不能再委派"
+mutation = "delegation-to-sealed"
+why = "委派給封住的子成功"
+at = "host/tests/kernel_grant.rs:747"
+asserts = 3
+proved = "第 2 個：回 Expired"
+
+[[mutation]]
+id = "for-each-remote-ignores-seal"
+how = "輪詢只看提供者是不是 Active"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = ".filter(|&(uid, owner, _)| self.serving(owner) && self.host_allows(uid))"
+new = ".filter(|&(uid, owner, _)| {\n                self.fiber(owner).is_some_and(|f| f.state == State::Active) && self.host_allows(uid)\n            })"
+
+[[proof]]
+id = "gr-25"
+test = "rs:host/tests/kernel_grant.rs > for_each_remote_skips_a_sealed_provider_before_the_next_run"
+origin = "docs/internals/kernel-semantics.md:76"
+behavior = "封住當下輪詢就跳過那個提供者"
+mutation = "for-each-remote-ignores-seal"
+why = "封住了還被叫到"
+at = "host/tests/kernel_grant.rs:766"
+asserts = 4
+proved = "第 2 個：只剩一個"
+
+[[mutation]]
+id = "visible-ignores-seal"
+how = "可見性只看提供者是不是 Active"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        self.serving(imp.owner).then_some(uid)"
+new = "        self.fiber(imp.owner)\n            .is_some_and(|f| f.state == State::Active)\n            .then_some(uid)"
+
+[[proof]]
+id = "gr-26"
+test = "rs:host/tests/kernel_grant.rs > a_remote_of_a_sealed_provider_is_unreachable_by_name_before_the_next_run"
+origin = "docs/internals/kernel-semantics.md:76"
+behavior = "封住當下照名字就取不到"
+mutation = "visible-ignores-seal"
+why = "封住了仍取得到"
+at = "host/tests/kernel_grant.rs:777"
+asserts = 3
+proved = "第 3 個"
+
+[[mutation]]
+id = "for-each-remote-loading"
+how = "輪詢只看有沒有被封住，不看是不是 Active"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = ".filter(|&(uid, owner, _)| self.serving(owner) && self.host_allows(uid))"
+new = ".filter(|&(uid, owner, _)| !self.is_sealed(owner) && self.host_allows(uid))"
+
+[[proof]]
+id = "gr-27"
+test = "rs:host/tests/kernel_grant.rs > for_each_remote_skips_a_provider_that_is_still_loading"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:958"
+behavior = "輪詢只叫 ACTIVE 的提供者"
+mutation = "for-each-remote-loading"
+why = "還在載入的也被叫到"
+at = "host/tests/kernel_grant.rs:793"
+asserts = 3
+proved = "第 3 個：只有一個"
+
+[[mutation]]
+id = "sealed-candidates-unhealthy"
+how = "提交時把被封住的候選當成不健康"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = ".filter(|m| down.contains_key(m))"
+new = ".filter(|m| down.contains_key(m) || self.is_sealed(**m))"
+
+[[proof]]
+id = "gr-28"
+test = "rs:host/tests/kernel_grant.rs > a_commit_still_switches_with_rows_under_a_sealed_prefix"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "封住的前綴底下的列不擋提交切換"
+mutation = "sealed-candidates-unhealthy"
+why = "整份提交失敗"
+at = "host/tests/kernel_grant.rs:807"
+asserts = 4
+proved = "第 1 個：送了 Committed"
+
+[[mutation]]
+id = "seal-cancel-without-unload"
+how = "封住時只取消插件，沒走卸載"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                    self.cancel_plugin(id);\n                    self.start_unload(id);\n                }\n                return;"
+new = "                    self.cancel_plugin(id);\n                    if !sealed {\n                        self.start_unload(id);\n                    }\n                }\n                return;"
+
+[[proof]]
+id = "gr-29"
+test = "rs:host/tests/kernel_grant.rs > sealing_cancels_an_apply_in_flight"
+origin = "docs/internals/kernel-semantics.md:76"
+behavior = "封住時進行中的 apply 取消，列停在封住"
+mutation = "seal-cancel-without-unload"
+why = "列停在 Loading"
+at = "host/tests/kernel_grant.rs:832"
+asserts = 2
+proved = "第 2 個：health 是 Sealed"
+
+[[mutation]]
+id = "sealed-provider-still-grants"
+how = "拿授權時不查提供者是不是被封住"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "        if self.is_sealed(owner) {\n            return Err(KernelError::Expired);\n        }\n        Ok((uid, scope))"
+new = "        let _ = owner;\n        Ok((uid, scope))"
+
+[[proof]]
+id = "gr-30"
+test = "rs:host/tests/kernel_grant.rs > grants_pointing_at_a_revoked_provider_expire_too"
+origin = "docs/internals/kernel-semantics.md:76"
+behavior = "指向封住的提供者的授權也失效"
+mutation = "sealed-provider-still-grants"
+why = "別的主體仍拿得到"
+at = "host/tests/kernel_grant.rs:849"
+asserts = 3
+proved = "第 2 個：authorize 回 Expired"
+
+[[mutation]]
+id = "empty-prefix-seals-nothing"
+how = "空前綴不算任何主體的開頭"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "self.sealed.iter().any(|p| subject.starts_with(p))"
+new = "self.sealed\n            .iter()\n            .any(|p| *p != Subject::root() && subject.starts_with(p))"
+
+[[proof]]
+id = "gr-31"
+test = "rs:host/tests/kernel_grant.rs > sealing_the_empty_prefix_shuts_the_whole_tree"
+origin = "docs/internals/kernel-semantics.md:76"
+behavior = "空前綴封住整棵樹"
+mutation = "empty-prefix-seals-nothing"
+why = "p 仍是 Active"
+at = "host/tests/kernel_grant.rs:858"
+asserts = 4
+proved = "第 1 個：p 是 Sealed"
+
