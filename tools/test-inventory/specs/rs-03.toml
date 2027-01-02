@@ -1679,7 +1679,7 @@ why = "第一條連線還連著"
 asserts = 10
 proved = "其他連線被斷"
 mutation = "violation-keeps-verified-conns"
-at = "host/tests/host.rs:328"
+at = "host/tests/host.rs:329"
 
 [[mutation]]
 id = "frame-limit-off-by-one"
@@ -1696,11 +1696,11 @@ id = "h-10"
 test = "rs:host/tests/host.rs > every_invalid_vector_is_rejected_and_the_host_keeps_serving"
 origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:28"
 behavior = "只有超過上限的框才是違規；剛好等於上限照收"
-why = "剛好等於上限的 hello 被當框太大"
+why = "框太大的樣本沒拿到任何回答"
 asserts = 11
-proved = "剛好上限的框被接受"
-mutation = "frame-limit-off-by-one"
-at = "host/tests/host.rs:405"
+proved = "框太大的樣本回 quarantined"
+mutation = "oversized-frame-just-disconnects"
+at = "host/tests/host.rs:392"
 
 [[mutation]]
 id = "revoke-keeps-grant"
@@ -1742,10 +1742,10 @@ id = "h-12"
 test = "rs:host/tests/host.rs > a_revoke_leaves_connections_that_have_not_said_hello_to_be_rejected"
 origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:23"
 behavior = "撤銷只斷驗過身分的；還沒送 `hello` 的送來時回 `rejected`"
-why = "沒回任何框就斷了"
+why = "撤過的連線送 hello 時沒回任何框就斷"
 asserts = 4
 proved = "pending 拿到 rejected"
-mutation = "revoke-drops-unhello-conns"
+mutation = "revoked-hello-silently-dropped"
 at = "host/tests/host.rs:449"
 rows = 50
 
@@ -1955,7 +1955,7 @@ behavior = "連線自己斷什麼都不報"
 why = "多一筆回報排在下一筆前面"
 asserts = 2
 proved = "輔助函式裡「下一筆就是 violation」"
-mutation = "eof-before-hello-reports"
+mutation = "dropped-live-conn-reports"
 at = "host/tests/host.rs:687"
 at_note = "這一行叫輔助函式，斷言在裡面"
 
@@ -2178,11 +2178,11 @@ id = "h-30"
 test = "rs:host/tests/host.rs > a_connection_that_closes_reports_nothing_and_leaves_the_grant"
 origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:33"
 behavior = "連線自己斷什麼都不報"
-why = "多出一筆理由是「斷線」的回報"
+why = "多出一筆理由是「斷線」的回報，排在後面預期那一筆的前面"
 asserts = 8
-proved = "第一筆回報是「沒有登記」"
+proved = "斷掉的連線沒有多報（下一筆回報就是預期那一筆）"
 mutation = "eof-before-hello-reports"
-at = "host/tests/host.rs:985"
+at = "host/tests/host.rs:1009"
 
 [[proof]]
 id = "h-31"
@@ -2241,7 +2241,64 @@ test = "rs:host/tests/host.rs > a_client_that_never_says_hello_is_dropped"
 origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:38"
 behavior = "連上之後 5 秒內沒送 `hello` 的斷掉"
 why = "15 秒後還沒斷，讀逾時"
+at_note = "這一行在斷言「讀到 EOF」的 assert_eq 裡；讀逾時時 unwrap 在這裡 panic，就是「超過時限沒被斷」"
 asserts = 1
 proved = "讀到 EOF"
 mutation = "no-hello-timeout"
-at = "host/tests/host.rs:1112"
+at = "host/tests/host.rs:1113"
+
+[[mutation]]
+id = "revoked-hello-silently-dropped"
+how = "撤過的連線送 hello 時直接斷，不回也不報"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "        let Some(grant) = conn\n"
+new = "        if conn.revoked {\n            return false;\n        }\n        let Some(grant) = conn\n"
+
+[[mutation]]
+id = "oversized-frame-just-disconnects"
+how = "收框出錯（框太大）時只斷線，不當違規"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "                Err(err) => {\n                    self.violate(i, err.0);\n                    return false;\n                }"
+new = "                Err(_) => return false,"
+
+[[mutation]]
+id = "dropped-live-conn-reports"
+how = "沒 hello、也不是宿主自己判斷要斷的連線掉了時回報 unregistered"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "            for i in 0..self.conns.len() {\n                if !keep(&self.conns[i]) {"
+new = "            for i in 0..self.conns.len() {\n                if !keep(&self.conns[i]) {\n                    if !self.conns[i].hello && !self.conns[i].dead {\n                        self.unregistered(i, \"斷線\");\n                    }"
+
+[[note]]
+run = "rs-03-0081"
+why = "紅在要驗的那個 assert_eq 裡（讀逾時時 unwrap 在 1113 panic），規格寫的是敘述開頭 1112。改 at"
+
+[[note]]
+run = "rs-03-0085"
+why = "規格寫第一筆回報（985）會多一筆；實際上第一個沒送 hello 就斷的連線沒有多報，多出來的那筆在 1009 才讀到。1009 就是「先前斷掉的連線什麼都沒報」的檢查（下一筆要是預期那一筆）。改 at"
+
+[[note]]
+run = "rs-03-0095"
+why = "紅在 pending.write_all 的 unwrap（448，BrokenPipe），是送資料那一步，不是斷言。換成撤過的連線送 hello 時不吭聲斷掉的改壞"
+
+[[note]]
+run = "rs-03-0098"
+why = "紅在要驗的「其他連線要一起斷」，規格行號數錯（寫 328，斷言在 329）。改 at"
+
+[[note]]
+run = "rs-03-0101"
+why = "剛好等於上限的框被宿主拒了，測試端在 exchange 的 write_all 收到 BrokenPipe（輔助函式、而且是送資料那一步），工具認不出。換一個改壞：框太大時只斷線不回"
+
+[[note]]
+run = "rs-03-0103"
+why = "紅在輔助函式 assert_a_bad_frame_is_the_next_report 的 violation(0, 0)（實得 pid 1），是要驗的行為；回溯走進測試第 667 行。工具認不出（同 rs-03-0001），這條自己的兩個斷言是後面那條連線，維持未證明"
+
+[[note]]
+run = "rs-03-0104"
+why = "第一版改壞（讀端 EOF 的沒 hello 連線回報）仍綠。換成「沒 hello、沒被宿主判死」就回報"
+
+[[note]]
+run = "rs-03-0107"
+why = "紅在 out_of_fds_at 的「排在後面的連線沒被關掉」，是要驗的行為；斷言全在輔助函式，工具認不出是測試哪一行走進去的（同 rs-03-0001），維持未證明"
