@@ -2411,3 +2411,675 @@ why = "多一個位元組的過了這道，到送出時才失敗，回的是 unk
 at = "src/front-wire.test.ts:1535"
 asserts = 3
 proved = "第 1 個：多一個位元組回 invalid_argument"
+
+# ── 只收自己的對話 ──
+
+[[mutation]]
+id = "recorded-answered-already"
+how = "recorded 的回條當成別人已經答過"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+        if (result.type === 'stale') return noSuchQuestion(id);
+'''
+new = '''
+        if (result.type === 'stale') return noSuchQuestion(id);
+        if (result.type === 'recorded') return alreadyAnswered(id, []);
+'''
+
+[[proof]]
+id = "t094"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 自己的，回條是 recorded：照回條處理，不記稽核"
+origin = "docs/internals/process-model.md:214"
+behavior = "自己的對話照回條處理（第一份的回條），不記稽核"
+mutation = "recorded-answered-already"
+why = "第一份的回答回成 interrupt_already_answered；其他四種回條照舊"
+at = "src/front-wire.test.ts:1687"
+feature = "回條是 recorded"
+rows = 2
+literal_note = "'recorded' 是回條的種類，改壞是那一類回條處理錯"
+asserts = 2
+proved = "第 1 個：錯誤碼"
+
+[[proof]]
+id = "t095"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 自己的，回條是 repeated：照回條處理，不記稽核"
+origin = "docs/internals/process-model.md:215"
+behavior = "自己的對話照回條處理（重送同一份的回條），不記稽核"
+mutation = "repeated-not-forwarded"
+why = "重送的回成 interrupt_already_answered，沒有轉；其他四種回條照舊"
+at = "src/front-wire.test.ts:1687"
+feature = "回條是 repeated"
+rows = 2
+asserts = 2
+proved = "第 1 個：錯誤碼"
+
+[[proof]]
+id = "t096"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 自己的，回條是 answered：照回條處理，不記稽核"
+origin = "docs/internals/process-model.md:216"
+behavior = "自己的對話照回條處理（別的答案先到的回條），不記稽核"
+mutation = "answered-forwarded"
+why = "別的答案先到了卻照轉，回成功；其他四種回條照舊"
+at = "src/front-wire.test.ts:1687"
+feature = "回條是 answered"
+rows = 2
+asserts = 2
+proved = "第 1 個：錯誤碼"
+
+[[proof]]
+id = "t097"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 自己的，回條是 stale：照回條處理，不記稽核"
+origin = "docs/internals/process-model.md:217"
+behavior = "自己的對話照回條處理（沒有這一題的回條），不記稽核"
+mutation = "stale-forwarded"
+why = "沒有這一題卻照轉，回成功；其他四種回條照舊"
+at = "src/front-wire.test.ts:1687"
+feature = "回條是 stale"
+rows = 2
+asserts = 2
+proved = "第 1 個：錯誤碼"
+
+[[proof]]
+id = "t098"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 自己的，回條是 none：照回條處理，不記稽核"
+origin = "docs/internals/process-model.md:219"
+behavior = "自己的對話照回條處理（沒有組合行程可記的回條），不記稽核"
+mutation = "ask-failure-forwarded"
+why = "記不了卻照轉，回成功；其他四種回條照舊"
+at = "src/front-wire.test.ts:1687"
+feature = "回條是 none"
+rows = 2
+asserts = 2
+proved = "第 1 個：錯誤碼"
+
+[[mutation]]
+id = "ownership-refusal-ignored"
+how = "問組合行程之前核了是不是自己的對話，卻沒照結果擋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+      const refused = await notYours();
+      if (refused !== undefined) return refused;
+'''
+new = ""
+
+[[proof]]
+id = "t099a"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 嵌入版別人的，回條會是 recorded：都回 thread_not_owned、記一筆稽核，不問組合行程也不轉"
+origin = "docs/internals/process-model.md:210"
+features = ["回條會是 recorded"]
+behavior = "別人的對話不管回條會是什麼都先拒，所以這一種回條怎麼處理不影響它"
+feature = "回條會是 recorded"
+mutation = "recorded-answered-already"
+verdict = "common-only"
+probe = "cd harness/apps/harness && node_modules/.bin/vitest run src/front-wire.test.ts -t '自己的，回條是 recorded' 2>&1 | grep -oE 'Tests +[0-9]+ [a-z]+' | head -1"
+why = "改壞這一種回條的處理，別人的對話走不到那裡，仍綠；probe 跑同一種回條的自己對話案例，改壞前過、改壞後紅，產品行為確實變了"
+asserts = 3
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "t099c"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 嵌入版別人的，回條會是 recorded：都回 thread_not_owned、記一筆稽核，不問組合行程也不轉"
+origin = "docs/internals/process-model.md:210"
+features = ["回條會是 recorded"]
+behavior = "不是自己的對話先被拒，不問組合行程也不轉"
+mutation = "ownership-refusal-ignored"
+verdict = "common-only"
+scope = "common"
+why = "五種回條的別人案例一起紅：客戶端拿到的是照回條處理的結果，不是 thread_not_owned"
+at = "src/front-wire.test.ts:1696"
+asserts = 3
+proved = "第 1 個：回 thread_not_owned，只證明共同行為"
+
+[[proof]]
+id = "t100a"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 嵌入版別人的，回條會是 repeated：都回 thread_not_owned、記一筆稽核，不問組合行程也不轉"
+origin = "docs/internals/process-model.md:210"
+features = ["回條會是 repeated"]
+behavior = "別人的對話不管回條會是什麼都先拒，所以這一種回條怎麼處理不影響它"
+feature = "回條會是 repeated"
+mutation = "repeated-not-forwarded"
+verdict = "common-only"
+probe = "cd harness/apps/harness && node_modules/.bin/vitest run src/front-wire.test.ts -t '自己的，回條是 repeated' 2>&1 | grep -oE 'Tests +[0-9]+ [a-z]+' | head -1"
+why = "改壞這一種回條的處理，別人的對話走不到那裡，仍綠；probe 跑同一種回條的自己對話案例，改壞前過、改壞後紅，產品行為確實變了"
+asserts = 3
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "t100c"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 嵌入版別人的，回條會是 repeated：都回 thread_not_owned、記一筆稽核，不問組合行程也不轉"
+origin = "docs/internals/process-model.md:210"
+features = ["回條會是 repeated"]
+behavior = "不是自己的對話先被拒，不問組合行程也不轉"
+mutation = "ownership-refusal-ignored"
+verdict = "common-only"
+scope = "common"
+why = "五種回條的別人案例一起紅：客戶端拿到的是照回條處理的結果，不是 thread_not_owned"
+at = "src/front-wire.test.ts:1696"
+asserts = 3
+proved = "第 1 個：回 thread_not_owned，只證明共同行為"
+
+[[proof]]
+id = "t101a"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 嵌入版別人的，回條會是 answered：都回 thread_not_owned、記一筆稽核，不問組合行程也不轉"
+origin = "docs/internals/process-model.md:210"
+features = ["回條會是 answered"]
+behavior = "別人的對話不管回條會是什麼都先拒，所以這一種回條怎麼處理不影響它"
+feature = "回條會是 answered"
+mutation = "answered-forwarded"
+verdict = "common-only"
+probe = "cd harness/apps/harness && node_modules/.bin/vitest run src/front-wire.test.ts -t '自己的，回條是 answered' 2>&1 | grep -oE 'Tests +[0-9]+ [a-z]+' | head -1"
+why = "改壞這一種回條的處理，別人的對話走不到那裡，仍綠；probe 跑同一種回條的自己對話案例，改壞前過、改壞後紅，產品行為確實變了"
+asserts = 3
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "t101c"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 嵌入版別人的，回條會是 answered：都回 thread_not_owned、記一筆稽核，不問組合行程也不轉"
+origin = "docs/internals/process-model.md:210"
+features = ["回條會是 answered"]
+behavior = "不是自己的對話先被拒，不問組合行程也不轉"
+mutation = "ownership-refusal-ignored"
+verdict = "common-only"
+scope = "common"
+why = "五種回條的別人案例一起紅：客戶端拿到的是照回條處理的結果，不是 thread_not_owned"
+at = "src/front-wire.test.ts:1696"
+asserts = 3
+proved = "第 1 個：回 thread_not_owned，只證明共同行為"
+
+[[proof]]
+id = "t102a"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 嵌入版別人的，回條會是 stale：都回 thread_not_owned、記一筆稽核，不問組合行程也不轉"
+origin = "docs/internals/process-model.md:210"
+features = ["回條會是 stale"]
+behavior = "別人的對話不管回條會是什麼都先拒，所以這一種回條怎麼處理不影響它"
+feature = "回條會是 stale"
+mutation = "stale-forwarded"
+verdict = "common-only"
+probe = "cd harness/apps/harness && node_modules/.bin/vitest run src/front-wire.test.ts -t '自己的，回條是 stale' 2>&1 | grep -oE 'Tests +[0-9]+ [a-z]+' | head -1"
+why = "改壞這一種回條的處理，別人的對話走不到那裡，仍綠；probe 跑同一種回條的自己對話案例，改壞前過、改壞後紅，產品行為確實變了"
+asserts = 3
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "t102c"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 嵌入版別人的，回條會是 stale：都回 thread_not_owned、記一筆稽核，不問組合行程也不轉"
+origin = "docs/internals/process-model.md:210"
+features = ["回條會是 stale"]
+behavior = "不是自己的對話先被拒，不問組合行程也不轉"
+mutation = "ownership-refusal-ignored"
+verdict = "common-only"
+scope = "common"
+why = "五種回條的別人案例一起紅：客戶端拿到的是照回條處理的結果，不是 thread_not_owned"
+at = "src/front-wire.test.ts:1696"
+asserts = 3
+proved = "第 1 個：回 thread_not_owned，只證明共同行為"
+
+[[proof]]
+id = "t103a"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 嵌入版別人的，回條會是 none：都回 thread_not_owned、記一筆稽核，不問組合行程也不轉"
+origin = "docs/internals/process-model.md:210"
+features = ["回條會是 none"]
+behavior = "別人的對話不管回條會是什麼都先拒，所以這一種回條怎麼處理不影響它"
+feature = "回條會是 none"
+mutation = "ask-failure-forwarded"
+verdict = "common-only"
+probe = "cd harness/apps/harness && node_modules/.bin/vitest run src/front-wire.test.ts -t '自己的，回條是 none' 2>&1 | grep -oE 'Tests +[0-9]+ [a-z]+' | head -1"
+why = "改壞這一種回條的處理，別人的對話走不到那裡，仍綠；probe 跑同一種回條的自己對話案例，改壞前過、改壞後紅，產品行為確實變了"
+asserts = 3
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "t103c"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 嵌入版別人的，回條會是 none：都回 thread_not_owned、記一筆稽核，不問組合行程也不轉"
+origin = "docs/internals/process-model.md:210"
+features = ["回條會是 none"]
+behavior = "不是自己的對話先被拒，不問組合行程也不轉"
+mutation = "ownership-refusal-ignored"
+verdict = "common-only"
+scope = "common"
+why = "五種回條的別人案例一起紅：客戶端拿到的是照回條處理的結果，不是 thread_not_owned"
+at = "src/front-wire.test.ts:1696"
+asserts = 3
+proved = "第 1 個：回 thread_not_owned，只證明共同行為"
+
+[[mutation]]
+id = "embed-command-on-page-thread"
+how = "指令那一道漏了「不是嵌入版開的」的判斷"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-handler.ts"
+old = '''
+        return refuseEmbed('not_embedded', id, threadId, principal, 'command');
+'''
+new = ""
+
+[[proof]]
+id = "t104"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 嵌入版打獨立頁面的對話：thread_not_embedded，記一筆稽核"
+origin = "docs/reference/embed-login.md:197"
+behavior = "嵌入版打不是在元件裡開的對話回 thread_not_embedded，記一筆稽核"
+mutation = "embed-command-on-page-thread"
+why = "回的是 thread_not_owned"
+at = "src/front-wire.test.ts:1712"
+asserts = 3
+proved = "第 1 個：錯誤碼"
+
+[[mutation]]
+id = "command-account-owner-unchecked"
+how = "指令那一道漏了核帳號是不是擁有者"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-handler.ts"
+old = '''
+    return principal.kind === 'account' && !mayAccountOpenThread(principal, access)
+      ? accountNotOwned(id, threadId)
+      : undefined;'''
+new = "    return undefined;"
+
+[[proof]]
+id = "t105"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 帳號打別人的對話：thread_not_owned，不問組合行程"
+origin = "docs/internals/process-model.md:210"
+behavior = "帳號打別人的對話回 thread_not_owned，不問組合行程"
+mutation = "command-account-owner-unchecked"
+why = "別人的照問組合行程，回的是 no_such_interrupt"
+at = "src/front-wire.test.ts:1720"
+asserts = 2
+proved = "第 1 個：錯誤碼"
+
+[[mutation]]
+id = "invalid-reply-skips-ownership"
+how = "形狀不對的回答直接回原因，沒先核是不是自己的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''return (await notYours()) ?? json(errorResponse(id, 'invalid_argument', message));'''
+new = '''return json(errorResponse(id, 'invalid_argument', message));'''
+
+[[proof]]
+id = "t106"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 形狀不對：別人的先回 thread_not_owned 並記稽核，自己的才講原因"
+origin = "docs/internals/process-model.md:210"
+behavior = "形狀不對：別人的先回 thread_not_owned 並記稽核，自己的才講原因"
+mutation = "invalid-reply-skips-ownership"
+why = "別人的拿到 invalid_argument"
+at = "src/front-wire.test.ts:1729"
+feature = "形狀不對"
+asserts = 4
+proved = "第 1 個：別人的回 thread_not_owned"
+
+[[mutation]]
+id = "recording-off-skips-ownership"
+how = "沒開 recordApprovals 時直接回沒有那一題，沒先核是不是自己的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "return (await notYours()) ?? noSuchQuestion(id);"
+new = "return noSuchQuestion(id);"
+
+[[proof]]
+id = "t107"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 沒開 recordApprovals：別人的先回 thread_not_owned 並記稽核，自己的才講原因"
+origin = "docs/internals/process-model.md:210"
+behavior = "沒開 recordApprovals：別人的先回 thread_not_owned 並記稽核，自己的才講原因"
+mutation = "recording-off-skips-ownership"
+why = "別人的拿到 no_such_interrupt"
+at = "src/front-wire.test.ts:1729"
+feature = "沒開 recordApprovals"
+asserts = 4
+proved = "第 1 個：別人的回 thread_not_owned"
+
+[[mutation]]
+id = "unreadable-owner-allowed"
+how = "指令那一道讀不了擁有者時放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-handler.ts"
+old = '''
+      access = await accessOfThread(threadId);
+    } catch (error: unknown) {
+      return threadFailure(threadId, id, error);'''
+new = '''
+      access = await accessOfThread(threadId);
+    } catch (error: unknown) {
+      return undefined;'''
+
+[[proof]]
+id = "t108"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 哪裡都還沒有的對話照問；擁有者讀不了就不問，回錯"
+origin = "docs/internals/process-model.md:210"
+behavior = "擁有者讀不了就不問組合行程、回錯"
+mutation = "unreadable-owner-allowed"
+why = "讀不了也照問，回的正是 no_such_interrupt"
+at = "src/front-wire.test.ts:1742"
+asserts = 5
+proved = "第 4 個：讀不了的不是照問的結果"
+
+[[mutation]]
+id = "owner-also-checked"
+how = "主機擁有者也拿去查擁有者"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-handler.ts"
+old = '''
+    if (!embedded && principal.kind !== 'account') return undefined;
+'''
+new = ""
+
+[[proof]]
+id = "t109"
+test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 獨立頁面的主機擁有者哪一條都打得開，不查擁有者"
+origin = "harness/apps/harness/src/wire-handler.ts:935"
+behavior = "獨立頁面的主機擁有者一律放行，不查擁有者"
+mutation = "owner-also-checked"
+why = "擁有者讀不了時主機擁有者也被擋"
+at = "src/front-wire.test.ts:1748"
+asserts = 2
+proved = "第 1 個：照常拿到 no_such_interrupt"
+
+# ── 帳號隔離（#3755）──
+
+[[mutation]]
+id = "refused-thread-still-ensured"
+how = "拒絕之前先起了那條的對話行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+        if (notYours !== undefined) return notYours;
+'''
+new = '''
+        if (notYours !== undefined) {
+          await supervisor.ensure(route.threadId, 'read-only');
+          return notYours;
+        }
+'''
+
+[[proof]]
+id = "t110"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的帳號隔離（#3755） > 被拒的 thread 在 ensure 之前就回：不起對話行程、不轉送、分叉也不碰來源"
+origin = "harness/apps/harness/src/front-wire.ts:826"
+behavior = "帳號打不開的 thread 在 ensure 之前就回，不起對話行程"
+mutation = "refused-thread-still-ensured"
+why = "被拒的三個請求都先起了行程"
+at = "src/front-wire.test.ts:1802"
+rows = 3
+asserts = 3
+proved = "第 2 個：沒有 ensure"
+
+[[mutation]]
+id = "fork-account-not-passed"
+how = "分叉時沒把分叉的帳號放進 fork-adopt"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+        ...(principal.kind === 'account' && { accountId: principal.accountId }),
+'''
+new = ""
+
+[[proof]]
+id = "t111"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的帳號隔離（#3755） > 自己的 thread 照轉；分叉把分叉的帳號放進 fork-adopt，子 thread 歸分叉的人"
+origin = "docs/reference/accounts.md:51"
+behavior = "分叉出來的對話歸做分叉的人：帳號 id 帶進 fork-adopt"
+mutation = "fork-account-not-passed"
+why = "fork-adopt 的本文沒有 accountId"
+at = "src/front-wire.test.ts:1831"
+asserts = 2
+proved = "第 1 個：本文帶帳號"
+
+[[mutation]]
+id = "elsewhere-access-not-asked"
+how = "磁碟沒有 header 時不再問對話行程記的擁有者"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-handler.ts"
+old = "return (await options.storedAccess?.(threadId)) ?? options.threadAccessElsewhere?.(threadId);"
+new = "return options.storedAccess?.(threadId);"
+
+[[proof]]
+id = "t112"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的帳號隔離（#3755） > header 還沒落盤的 thread：前台的釘選、封存照對話行程記的擁有者擋，擁有者自己照樣釘得了（#3790）"
+origin = "harness/apps/harness/src/wire-handler.ts:813"
+behavior = "header 還沒落盤的 thread 照對話行程記的擁有者擋"
+mutation = "elsewhere-access-not-asked"
+why = "別人也釘得了"
+at = "src/front-wire.test.ts:1901"
+rows = 2
+asserts = 7
+proved = "第 2 個、2 筆裡的第 1 筆：BOB 釘不了"
+
+[[mutation]]
+id = "null-access-passed-through"
+how = "對話行程答 null 時原樣交出 null，沒換成 undefined"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    if (body.access === null) return undefined;"
+new = "    if (body.access === null) return null as never;"
+
+[[proof]]
+id = "t113"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的帳號隔離（#3755） > threadAccessOverSocket：照對話行程回的解；null 與沒有行程回 undefined，認不得的拋"
+origin = "harness/apps/harness/src/front-wire.ts:1001"
+behavior = "對話行程答 null 回 undefined"
+mutation = "null-access-passed-through"
+why = "拿到的是 null"
+at = "src/front-wire.test.ts:1939"
+asserts = 6
+proved = "第 3 個：blank 是 undefined"
+
+# ── 每輪標籤 ──
+
+[[mutation]]
+id = "correct-opens-read-only"
+how = "人工更正用 read-only 開行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''viaThreadProcess(threadId, 'label-correct', 'run', input, signal)'''
+new = '''viaThreadProcess(threadId, 'label-correct', 'read-only', input, signal)'''
+
+[[proof]]
+id = "t114"
+test = "ts:src/front-wire.test.ts > 前台把每輪標籤的更正與補貼交給對話行程（#3950、#4657） > 更正以 run、補貼以 read-only 開那條 thread 的行程，本文原樣 POST 到內部路由，回答讀回"
+origin = "docs/internals/model-requests.md:103"
+behavior = "補貼以 read-only 開那條的行程；更正是寫入，用 run 開"
+mutation = "correct-opens-read-only"
+why = "兩次打開方式都是 read-only"
+at = "src/front-wire.test.ts:2009"
+literal_note = "'read-only' 是打開方式本身，改壞是把更正開錯"
+asserts = 7
+proved = "第 7 個：打開方式"
+
+[[mutation]]
+id = "release-any-backfilled"
+how = "不管行程是不是補貼自己開的，做完都放"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+      if (supervisor.socketOf(threadId) === undefined) openedForLabels.add(threadId);
+'''
+new = '''
+      openedForLabels.add(threadId);
+'''
+
+[[proof]]
+id = "t115"
+test = "ts:src/front-wire.test.ts > 前台把每輪標籤的更正與補貼交給對話行程（#3950、#4657） > 補貼做完放掉自己開的行程；本來就開著的、更正開的、有人正在看的不放"
+origin = "docs/internals/model-requests.md:103"
+behavior = "補貼只放掉自己開的行程；本來就開著的不放"
+mutation = "release-any-backfilled"
+why = "更正開起來的 fixed 也被放掉了"
+at = "src/front-wire.test.ts:2048"
+asserts = 7
+proved = "第 6 個：放掉的清單"
+
+[[mutation]]
+id = "non-2xx-accepted"
+how = "只要有回應就當成功，沒看狀態碼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (response?.ok === true) return response;"
+new = "if (response !== undefined) return response;"
+
+[[proof]]
+id = "t116"
+test = "ts:src/front-wire.test.ts > 前台把每輪標籤的更正與補貼交給對話行程（#3950、#4657） > 回的不是 2xx 時，本文看起來像成功也不算"
+origin = "harness/apps/harness/src/front-wire.ts:739"
+behavior = "回的不是 2xx 就算失敗，本文看起來像成功也一樣"
+mutation = "non-2xx-accepted"
+why = "500 的本文被讀成更正成功"
+at = "src/front-wire.test.ts:2065"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "backfill-gets-timeout"
+how = "補貼也套上更正的時限"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+          order,
+          signal,
+        );'''
+new = '''
+          order,
+          AbortSignal.any([signal, AbortSignal.timeout(LABEL_CORRECT_TIMEOUT_MS)]),
+        );'''
+
+[[proof]]
+id = "t117"
+test = "ts:src/front-wire.test.ts > 前台把每輪標籤的更正與補貼交給對話行程（#3950、#4657） > 更正有 60 秒的時限，補標不設"
+origin = "harness/apps/harness/src/front-wire.ts:82"
+behavior = "只有人工更正有 60 秒時限，補貼不設"
+mutation = "backfill-gets-timeout"
+why = "補貼那一次就建了逾時訊號"
+at = "src/front-wire.test.ts:2080"
+asserts = 2
+proved = "第 1 個：補貼沒建時限"
+
+[[mutation]]
+id = "aborted-backfill-wrong-error"
+how = "補貼被中止時回成「再試也打不開」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+      } catch {
+        return { ok: false, error: 'unavailable' };
+      } finally {'''
+new = '''
+      } catch {
+        return { ok: false, error: 'cannot_open' };
+      } finally {'''
+
+[[proof]]
+id = "t118"
+test = "ts:src/front-wire.test.ts > 前台把每輪標籤的更正與補貼交給對話行程（#3950、#4657） > 補標交過去之後中止（serve 收尾停交件匣）：不等對話行程補完，回 unavailable"
+origin = "harness/apps/harness/src/turn-labels/turn-label-writer.ts:54"
+behavior = "補貼交過去之後中止：馬上回來，回 unavailable"
+mutation = "aborted-backfill-wrong-error"
+why = "回的是 cannot_open"
+at = "src/front-wire.test.ts:2101"
+asserts = 2
+proved = "第 2 個：中止後的回傳"
+
+[[mutation]]
+id = "unfinished-backfill-counts-ok"
+how = "回應沒有最後一行結果就當成做完了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/turn-labels/turn-label-writer.ts"
+old = '''
+  return { ok: false, error: 'unavailable' };
+}
+
+function isOutcome'''
+new = '''
+  return { ok: true };
+}
+
+function isOutcome'''
+
+[[proof]]
+id = "t119"
+test = "ts:src/front-wire.test.ts > 前台把每輪標籤的更正與補貼交給對話行程（#3950、#4657） > 對話行程回錯誤碼或讀不懂的本文：一律 unavailable，不拋"
+origin = "harness/apps/harness/src/turn-labels/turn-label-writer.ts:220"
+behavior = "讀不懂或沒有最後一行的本文一律 unavailable"
+mutation = "unfinished-backfill-counts-ok"
+why = "讀不懂的本文被回成 ok: true"
+at = "src/front-wire.test.ts:2121"
+asserts = 2
+proved = "第 2 個：補貼讀到亂碼"
+
+# ── 會話日誌下載與原始事件（#3946）──
+
+[[mutation]]
+id = "log-after-account-gate"
+how = "/log 排到打不打得開那一道之後"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+      if (route.kind === 'log') return local.handle(request);
+'''
+new = ""
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+      if (route.kind === 'session-references') return local.handle(request);
+'''
+new = '''
+      if (route.kind === 'session-references') return local.handle(request);
+      if (route.kind === 'log') return local.handle(request);
+'''
+
+[[proof]]
+id = "t120"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的會話日誌下載與原始事件（#3946） > /log 留在前台本地答，排在打不打得開那一道之前，不為它起對話行程"
+origin = "docs/internals/accounts.md:66"
+behavior = "/log 在檢查打不打得開之前先分出去，前台本地答"
+mutation = "log-after-account-gate"
+why = "買方管理員被那一道擋下，回 200 加錯誤本文"
+at = "src/front-wire.test.ts:2171"
+asserts = 4
+proved = "第 1 個：由本地答"
+
+[[mutation]]
+id = "embed-allows-log"
+how = "嵌入版的路由白名單多了 log"
+[[mutation.edits]]
+path = "harness/apps/harness/src/embed/profile.ts"
+old = '''
+  'command',
+]);'''
+new = '''
+  'command',
+  'log',
+]);'''
+
+[[proof]]
+id = "t121"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的會話日誌下載與原始事件（#3946） > 嵌入路由打 /log：404，不到本地那支"
+origin = "harness/apps/harness/src/embed/profile.ts:6"
+behavior = "嵌入版打得到的路由是白名單，/log 不在上面：404"
+mutation = "embed-allows-log"
+why = "打到本地那支，回 418"
+at = "src/front-wire.test.ts:2186"
+literal_note = "'log' 是路由種類，改壞是白名單多放一類"
+asserts = 2
+proved = "第 1 個：回 404"
+
+[[mutation]]
+id = "events-skips-account-gate"
+how = "/events 跟 /log 一樣跳過打不打得開那一道"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+      if (principal.kind === 'account') {
+        const notYours'''
+new = '''
+      if (principal.kind === 'account' && route.kind !== 'events') {
+        const notYours'''
+
+[[proof]]
+id = "t122"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的會話日誌下載與原始事件（#3946） > /events 過打不打得開那一道；過了用 read-only 轉給對話行程"
+origin = "docs/reference/accounts.md:46"
+behavior = "原始事件屬於「打開」，要過打不打得開那一道"
+mutation = "events-skips-account-gate"
+why = "打不開的帳號照樣拿到事件"
+at = "src/front-wire.test.ts:2203"
+literal_note = "'events' 是路由種類，改壞是那一類漏了檢查"
+asserts = 6
+proved = "第 1 個：被拒"
