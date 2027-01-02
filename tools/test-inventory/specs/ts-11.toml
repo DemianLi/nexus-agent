@@ -191,3 +191,105 @@ why = "訊息只剩往上找的位置，沒有 supervisorBinary 與 run serve �
 at = "src/process-launcher-missing-binary.test.ts:17"
 asserts = 1
 proved = "唯一的斷言"
+
+# ── per-thread.integration.turn-stats.test.ts ──
+
+[[mutation]]
+id = "stats-plain-wrong-sessions-dir"
+how = "不開組合的前台把統計表要讀的會話目錄算成多一層的子目錄"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "              sessionsDir: localSessionStore.directory,"
+new = "              sessionsDir: compositionMode\n                ? localSessionStore.directory\n                : join(localSessionStore.directory, projectKey(cwd)),"
+
+[[mutation]]
+id = "stats-composition-wrong-sessions-dir"
+how = "組合模式的前台把統計表要讀的會話目錄算成多一層的子目錄"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "              sessionsDir: localSessionStore.directory,"
+new = "              sessionsDir: compositionMode\n                ? join(localSessionStore.directory, projectKey(cwd))\n                : localSessionStore.directory,"
+
+[[mutation]]
+id = "stats-single-running-ignored"
+how = "行程內（single）那一種忘了回報正在跑的對話"
+[[mutation.edits]]
+path = "harness/apps/harness/src/turn-stats/turn-stats.ts"
+old = "    running: () => handler.runningThreads(),"
+new = "    running: () => [],"
+
+[[mutation]]
+id = "stats-plain-front-running-false"
+how = "不開組合的前台問對話在不在跑時一律當沒在跑"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "          options.front?.feed.running(threadId),\n        );"
+new = "          compositionMode ? options.front?.feed.running(threadId) : false,\n        );"
+
+[[mutation]]
+id = "stats-composition-front-running-false"
+how = "組合模式的前台問對話在不在跑時一律當沒在跑"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "          options.front?.feed.running(threadId),\n        );"
+new = "          compositionMode ? false : options.front?.feed.running(threadId),\n        );"
+
+[[proof]]
+id = "tsf-1"
+test = "ts:src/per-thread.integration.turn-stats.test.ts > per-thread 的統計表（composition: false） > 開始聽之後在背景整理出上一次跑的題目，權限 0600"
+origin = "docs/upgrade-guide/v0.8.0/stats-time-zone/guide.md:12"
+behavior = "serve 啟動後在背景從會話日誌建 turn-stats.sqlite（權限 0600），上一次跑的題目在表裡"
+feature = "composition: false"
+mutation = "stats-plain-wrong-sessions-dir"
+why = "這一種組合設定下整理讀錯目錄，表建得起來但沒有上一次的題目；另一種設定走原本的目錄"
+at = "src/per-thread.integration.turn-stats.test.ts:36"
+asserts = 3
+proved = "第一個：表裡有上一次那一題"
+
+[[proof]]
+id = "tsf-2"
+test = "ts:src/per-thread.integration.turn-stats.test.ts > per-thread 的統計表（composition: true） > 開始聽之後在背景整理出上一次跑的題目，權限 0600"
+origin = "docs/upgrade-guide/v0.8.0/stats-time-zone/guide.md:12"
+behavior = "serve 啟動後在背景從會話日誌建 turn-stats.sqlite（權限 0600），上一次跑的題目在表裡"
+feature = "composition: true"
+mutation = "stats-composition-wrong-sessions-dir"
+why = "這一種組合設定下整理讀錯目錄，表建得起來但沒有上一次的題目；另一種設定走原本的目錄"
+at = "src/per-thread.integration.turn-stats.test.ts:36"
+asserts = 3
+proved = "第一個：表裡有上一次那一題"
+
+[[proof]]
+id = "tsk-1"
+test = "ts:src/per-thread.integration.turn-stats.test.ts > single：回答到一半殺掉 > 殺掉之前是還沒收尾；整台重起、沒人打開那條對話，查到的是中斷"
+origin = "harness/apps/harness/src/turn-stats/turn-stats.ts:80"
+behavior = "回答到一半、可能還在跑的那一題算還沒收尾，不能說它中斷了"
+feature = "single"
+mutation = "stats-single-running-ignored"
+why = "只有 single 走行程內的那一份；不回報在跑的對話，開跑超過一秒的那一題被判成中斷"
+at = "src/per-thread.integration.turn-stats.test.ts:78"
+asserts = 3
+proved = "第二個：超過一秒後仍是 open"
+
+[[proof]]
+id = "tsk-2"
+test = "ts:src/per-thread.integration.turn-stats.test.ts > per-thread（composition: false）：回答到一半殺掉 > 殺掉之前是還沒收尾；整台重起、沒人打開那條對話，查到的是中斷"
+origin = "harness/apps/harness/src/front-wire.ts:1084"
+behavior = "回答到一半、可能還在跑的那一題算還沒收尾，不能說它中斷了"
+feature = "composition: false"
+mutation = "stats-plain-front-running-false"
+why = "前台問不到對話在跑，開跑超過一秒的那一題被判成中斷；組合模式那一支走原本的"
+at = "src/per-thread.integration.turn-stats.test.ts:78"
+asserts = 3
+proved = "第二個：超過一秒後仍是 open"
+
+[[proof]]
+id = "tsk-3"
+test = "ts:src/per-thread.integration.turn-stats.test.ts > per-thread（composition: true）：回答到一半殺掉 > 殺掉之前是還沒收尾；整台重起、沒人打開那條對話，查到的是中斷"
+origin = "harness/apps/harness/src/front-wire.ts:1084"
+behavior = "回答到一半、可能還在跑的那一題算還沒收尾，不能說它中斷了"
+feature = "composition: true"
+mutation = "stats-composition-front-running-false"
+why = "前台問不到對話在跑，開跑超過一秒的那一題被判成中斷；不開組合那一支走原本的"
+at = "src/per-thread.integration.turn-stats.test.ts:78"
+asserts = 3
+proved = "第二個：超過一秒後仍是 open"
