@@ -134,3 +134,420 @@ why = "呼叫的一方看不到錯，之後的位元組已經對不上卻當成�
 at = "src/supervisor/process.rs:741"
 asserts = 2
 proved = "第 1 個：receive 回錯"
+
+# ── src/supervisor/sweep.rs（23 條）──
+
+[[mutation]]
+id = "still-member-ignores-start"
+how = "送之前再核時不比啟動時間，pid 被重用也認"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "now.pid == scanned.pid && now.start == scanned.start && now.session == host"
+new = "now.pid == scanned.pid && now.session == host"
+
+[[mutation]]
+id = "fallback-skips-recheck"
+how = "退回 kill 的那條路忘了再核一次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "        match recheck() {\n            Ok(true) => match kill(member.pid)"
+new = "        match Ok::<bool, i32>(true) {\n            Ok(true) => match kill(member.pid)"
+
+[[mutation]]
+id = "send-enosys-no-fallback"
+how = "用把手送回 ENOSYS 時沒退回 kill，只留 EPERM"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "Err(libc::ENOSYS | libc::EPERM) => fallback(),"
+new = "Err(libc::EPERM) => fallback(),"
+
+[[mutation]]
+id = "failed-marked-seen"
+how = "送不成的也記成送過，下一輪不再試"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "Kill::Failed(errno) => {\n"
+new = "Kill::Failed(errno) => {\n                    seen.push((member.pid, member.start));\n"
+
+[[mutation]]
+id = "failed-listed-left-at-once"
+how = "一送不成就先記進 left，之後送成了也沒拿掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "Kill::Failed(errno) => {\n"
+new = "Kill::Failed(errno) => {\n                    result.left.push(member.pid);\n"
+
+[[mutation]]
+id = "listing-error-silent"
+how = "列不出成員時直接回，忘了記錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "result.error.get_or_insert(format!(\"列不出行程：{err}\"));\n                return result;"
+new = "return result;"
+
+[[mutation]]
+id = "worth-ignores-left"
+how = "判斷要不要記稽核時漏看 left"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "|| !self.left.is_empty() "
+new = ""
+
+[[mutation]]
+id = "fallback-flag-not-set"
+how = "走了退路卻沒記 fallback 旗標"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "                    result.fallback = true;\n"
+new = ""
+
+[[mutation]]
+id = "gone-not-marked-seen"
+how = "回 Gone 的沒記成看過，每一輪再送"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "Kill::Gone => seen.push((member.pid, member.start)),"
+new = "Kill::Gone => {}"
+
+[[mutation]]
+id = "session-read-from-pgrp"
+how = "stat 的欄位數錯一格，拿行程群組當 session"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "session: fields.get(3)?"
+new = "session: fields.get(2)?"
+
+[[mutation]]
+id = "listing-error-stops-sweep"
+how = "單一行程讀不了就整輪停掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "                    result.error.get_or_insert(error);\n                }\n                members"
+new = "                    result.error.get_or_insert(error);\n                    return result;\n                }\n                members"
+
+[[mutation]]
+id = "open-error-is-gone"
+how = "開把手的其他錯一律當成行程不在了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "Err(libc::ESRCH) => return Kill::Gone,\n        Err(code) => return Kill::Failed(code),"
+new = "Err(libc::ESRCH) => return Kill::Gone,\n        Err(_) => return Kill::Gone,"
+
+[[mutation]]
+id = "threads-wrong-field"
+how = "執行緒數讀到前一欄（nice）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "threads: fields.get(17)?"
+new = "threads: fields.get(16)?"
+
+[[mutation]]
+id = "resignal-seen"
+how = "掃描時沒濾掉送過訊號的，同一個行程一直重送"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "            .filter(|m| !seen.contains(&(m.pid, m.start)))\n"
+new = ""
+
+[[mutation]]
+id = "one-round-too-many"
+how = "輪數上限差一，多跑一輪"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "for _ in 0..MAX_ROUNDS {"
+new = "for _ in 0..=MAX_ROUNDS {"
+
+[[mutation]]
+id = "stat-requires-utf8"
+how = "解 stat 前要求整行是合法 UTF-8"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "let text = text.as_ref();\n"
+new = "let text = std::str::from_utf8(text.as_ref()).ok()?.as_bytes();\n"
+
+[[mutation]]
+id = "still-member-ignores-session"
+how = "送之前再核時不看還在不在這個 session"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "&& now.session == host && !now.dead()"
+new = "&& !now.dead()"
+
+[[mutation]]
+id = "zombie-filter-missing"
+how = "掃描時沒濾掉死透的殭屍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "m.session == host && m.pid != host && !m.dead()"
+new = "m.session == host && m.pid != host"
+
+[[mutation]]
+id = "dead-ignores-threads"
+how = "只看狀態是 Z 就算死，不看群組裡還有沒有執行緒"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "self.exited && self.threads <= 1"
+new = "self.exited"
+
+[[mutation]]
+id = "x-state-not-exited"
+how = "只認 Z 是結束，漏了正在回收的 X"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "matches!(*fields.first()?, \"Z\" | \"X\")"
+new = "matches!(*fields.first()?, \"Z\")"
+
+[[proof]]
+id = "sw-a8-reused"
+test = "rs:src/lib.rs > supervisor::sweep::tests::a8_a_reused_pid_is_not_signalled"
+behavior = "送之前再核：啟動時間不同是別的行程，一個訊號都不送"
+mutation = "still-member-ignores-start"
+why = "重用的 pid 被認成成員，把手照送，回 Sent"
+at = "src/supervisor/sweep.rs:714"
+asserts = 2
+proved = "第 1 個：回 Gone"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:241"
+
+[[proof]]
+id = "sw-a8-fallback"
+test = "rs:src/lib.rs > supervisor::sweep::tests::a8_the_fallback_rechecks_too"
+behavior = "退回單一 pid 送之前也要再核"
+mutation = "fallback-skips-recheck"
+why = "已換 session 的行程照樣被 kill，回 Fallback"
+at = "src/supervisor/sweep.rs:736"
+asserts = 2
+proved = "第 1 個：回 Gone"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:271"
+
+[[proof]]
+id = "sw-confirmed"
+test = "rs:src/lib.rs > supervisor::sweep::tests::a_confirmed_member_is_signalled_through_the_handle_or_the_fallback"
+behavior = "確認是成員就用把手送；把手送不能用（ENOSYS）才退回單一 pid"
+mutation = "send-enosys-no-fallback"
+why = "send 回 ENOSYS 變成 Failed 而不是退路"
+at = "src/supervisor/sweep.rs:766"
+asserts = 2
+proved = "第 2 個：退回 Fallback"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:271"
+
+[[proof]]
+id = "sw-retry"
+test = "rs:src/lib.rs > supervisor::sweep::tests::a_failed_kill_is_retried_and_ends_up_in_left"
+behavior = "送不成的下一輪再試，到上限還在就留在 left"
+mutation = "failed-marked-seen"
+why = "只試一次就停，也不會出現在 left"
+at = "src/supervisor/sweep.rs:567"
+asserts = 5
+proved = "第 1 個：試滿 8 次"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:164"
+
+[[proof]]
+id = "sw-later"
+test = "rs:src/lib.rs > supervisor::sweep::tests::a_failed_kill_that_later_succeeds_is_not_left"
+behavior = "left 只放到最後還沒送成的；後來送成的不算剩下"
+mutation = "failed-listed-left-at-once"
+why = "前兩次失敗留在 left，第三次送成後掃乾淨提早回，left 沒清"
+at = "src/supervisor/sweep.rs:591"
+asserts = 3
+proved = "第 2 個：left 是空的"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:147"
+
+[[proof]]
+id = "sw-listfail"
+test = "rs:src/lib.rs > supervisor::sweep::tests::a_failed_listing_is_an_error_not_an_empty_list"
+behavior = "列不出成員要記錯，不當成沒有成員"
+mutation = "listing-error-silent"
+why = "error 是 None，看起來跟沒有成員一樣"
+at = "src/supervisor/sweep.rs:603"
+asserts = 3
+proved = "第 1 個：error 記了列不出"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:165"
+
+[[proof]]
+id = "sw-leftover"
+test = "rs:src/lib.rs > supervisor::sweep::tests::a_leftover_alone_is_worth_recording"
+behavior = "只剩下 left 也要記稽核"
+mutation = "worth-ignores-left"
+why = "只有 left 的結果被判成不用記"
+at = "src/supervisor/sweep.rs:415"
+asserts = 3
+proved = "第 1 個：只有 left"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:156"
+
+[[proof]]
+id = "sw-fbflag"
+test = "rs:src/lib.rs > supervisor::sweep::tests::fallback_is_remembered"
+behavior = "任何一個走了退路就記 fallback"
+mutation = "fallback-flag-not-set"
+why = "稽核看不出走過退路"
+at = "src/supervisor/sweep.rs:612"
+asserts = 2
+proved = "第 1 個：fallback 為真"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:149"
+
+[[proof]]
+id = "sw-gone"
+test = "rs:src/lib.rs > supervisor::sweep::tests::gone_members_are_not_counted_or_retried"
+behavior = "回 Gone 的不算送過，也不再試"
+mutation = "gone-not-marked-seen"
+why = "下一輪又列到同一個，kill 被叫 8 次"
+at = "src/supervisor/sweep.rs:551"
+asserts = 4
+proved = "第 3 個：只叫一次"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:164"
+
+[[proof]]
+id = "sw-real"
+test = "rs:src/lib.rs > supervisor::sweep::tests::kills_members_of_a_session_including_one_that_changed_group"
+behavior = "掃同一個 session 的全部行程，換了行程群組的也收得到"
+mutation = "session-read-from-pgrp"
+why = "換組的成員 pgrp 是它自己，不等於領頭 pid，掃不到"
+at = "src/supervisor/sweep.rs:958"
+asserts = 7
+proved = "迴圈裡的 contains：換組的那個也被送到"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:5"
+
+[[proof]]
+id = "sw-unreadable"
+test = "rs:src/lib.rs > supervisor::sweep::tests::one_unreadable_process_does_not_stop_the_sweep"
+behavior = "單一行程讀不了只記錯，其餘照掃照送"
+mutation = "listing-error-stops-sweep"
+why = "清單帶 error 就提早回，成員沒被送"
+at = "src/supervisor/sweep.rs:666"
+asserts = 4
+proved = "第 1 個：7、8 都送到"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:96"
+
+[[proof]]
+id = "sw-esrch"
+test = "rs:src/lib.rs > supervisor::sweep::tests::only_esrch_means_gone_everything_else_failed"
+behavior = "只有 ESRCH 與再核不是成員是 Gone，其他錯是 Failed"
+mutation = "open-error-is-gone"
+why = "fd 用完開不了把手被當成行程不在"
+at = "src/supervisor/sweep.rs:786"
+asserts = 9
+proved = "第 2 個：EMFILE 是 Failed"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:272"
+
+[[proof]]
+id = "sw-proc"
+test = "rs:src/lib.rs > supervisor::sweep::tests::reads_the_real_proc_for_this_process"
+behavior = "從真的 /proc 讀出自己的 pid、session 與執行緒數"
+mutation = "threads-wrong-field"
+why = "讀到的是 nice（一般是 0），不是執行緒數"
+at = "src/supervisor/sweep.rs:1011"
+asserts = 6
+proved = "第 3 個：執行緒數至少 2"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:34"
+
+[[proof]]
+id = "sw-stops"
+test = "rs:src/lib.rs > supervisor::sweep::tests::stops_when_nothing_new_and_never_signals_twice"
+behavior = "沒有新的成員就停；送過訊號的不再送"
+mutation = "resignal-seen"
+why = "清單上一直有 7、8，每一輪重送"
+at = "src/supervisor/sweep.rs:443"
+asserts = 3
+proved = "第 1 個：各送一次"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:163"
+
+[[proof]]
+id = "sw-u1"
+test = "rs:src/lib.rs > supervisor::sweep::tests::u1_stops_after_the_round_limit_and_reports_what_is_left"
+behavior = "最多 MAX_ROUNDS 輪，到上限就停"
+mutation = "one-round-too-many"
+why = "多送一輪，rounds 是 9"
+at = "src/supervisor/sweep.rs:400"
+asserts = 5
+proved = "第 1 個：輪數等於上限"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:163"
+
+[[proof]]
+id = "sw-utf8"
+test = "rs:src/lib.rs > supervisor::sweep::tests::u2_parses_stat_with_a_name_that_is_not_utf8"
+behavior = "行程名不是合法 UTF-8 也解得出來"
+mutation = "stat-requires-utf8"
+why = "名字裡的 0xff 讓整行解不開"
+at = "src/supervisor/sweep.rs:641"
+asserts = 2
+proved = "parse_stat 後的 unwrap"
+at_note = "這行是 unwrap：解不出來就在這裡 panic，正是名稱要驗的「不是 UTF-8 也解得出」"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:46"
+
+[[proof]]
+id = "sw-u3"
+test = "rs:src/lib.rs > supervisor::sweep::tests::u3_still_member_checks_every_field"
+behavior = "再核要比 pid、啟動時間、session、是否還活著"
+mutation = "still-member-ignores-session"
+why = "換了 session 的仍被認成成員"
+at = "src/supervisor/sweep.rs:683"
+asserts = 6
+proved = "第 4 個：換 session 不算"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:241"
+
+[[proof]]
+id = "sw-zombies"
+test = "rs:src/lib.rs > supervisor::sweep::tests::zombies_are_neither_signalled_nor_left"
+behavior = "死透的殭屍不送也不算剩下"
+mutation = "zombie-filter-missing"
+why = "殭屍進了清單，kill 被呼叫就 panic"
+at = "src/supervisor/sweep.rs:453"
+asserts = 2
+proved = "kill 不該被叫到（closure 裡的 panic）"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:39"
+
+[[proof]]
+id = "sw-zu2"
+test = "rs:src/lib.rs > supervisor::sweep::tests::zu2_a_zombie_with_live_threads_is_signalled"
+behavior = "Z 但還有執行緒的行程沒死，要送"
+mutation = "dead-ignores-threads"
+why = "被當成死的濾掉，一個都沒送"
+at = "src/supervisor/sweep.rs:512"
+asserts = 2
+proved = "第 1 個：送到 7"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:39"
+
+[[proof]]
+id = "sw-zu3"
+test = "rs:src/lib.rs > supervisor::sweep::tests::zu3_a_zombie_with_live_threads_that_cannot_be_killed_is_left"
+behavior = "Z 但還有執行緒、送不成的要出現在 left"
+mutation = "dead-ignores-threads"
+why = "被濾掉，left 是空的，稽核看不出它還在"
+at = "src/supervisor/sweep.rs:524"
+asserts = 2
+proved = "第 1 個：left 有 7"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:39"
+
+[[proof]]
+id = "sw-zu4"
+test = "rs:src/lib.rs > supervisor::sweep::tests::zu4_still_member_keeps_a_zombie_with_live_threads"
+behavior = "再核時 Z 但還有執行緒仍是成員"
+mutation = "dead-ignores-threads"
+why = "再核判成不是成員，就不送了"
+at = "src/supervisor/sweep.rs:532"
+asserts = 2
+proved = "第 1 個：仍是成員"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:39"
+
+[[proof]]
+id = "sw-zu5"
+test = "rs:src/lib.rs > supervisor::sweep::tests::zu5_a_process_being_reaped_is_dead"
+behavior = "狀態 X（正在回收）算死"
+mutation = "x-state-not-exited"
+why = "X 不算結束，dead() 是假"
+at = "src/supervisor/sweep.rs:496"
+asserts = 2
+proved = "迴圈第 1 筆（threads=1）的 dead()"
+rows = 2
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:32"
+
+[[proof]]
+id = "sw-zg1"
+test = "rs:src/lib.rs > supervisor::sweep::tests::zg1_a_panic_midway_leaves_no_process_behind"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:821"
+origin_note = "只有測試模組裡的註解寫：這是收尾用的測試輔助 Forked 的行為"
+behavior = "測試中途 panic 時，測試輔助的 Drop 把自己 fork 出來的領頭與成員收乾淨"
+verdict = "uncertain"
+why = "守的是測試模組裡 Forked::drop 的收尾，不是產品行為；要讓它紅只能改測試自己。改產品的 read_member 或 dead() 讓它紅，證明到的是讀 /proc 而不是收尾"
+asserts = 4
+proved = "無：守的是測試輔助"
