@@ -172,3 +172,198 @@ proved = "第 3 個：整串框裡沒有走掉那條的 added"
 [[note]]
 run = "ts-02-0007"
 why = "原本預期紅在 241（t2 沒被開過），實際先紅在 240 的整串框：接上 t2 時 ThreadFeed.attach 廣播了 t2 的 added。240 斷言的就是前台的線只收到 t1 的框，走掉的被接上正是它要抓的，所以改寫預期的行，改壞不變，重跑"
+
+# ── front-forward.test.ts（10 條）──
+
+[[mutation]]
+id = "fwd-cookie-forwarded"
+how = "不往下傳的名單漏了 cookie"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "  'cookie',\n"
+new = ""
+
+[[proof]]
+id = "fwd-1"
+test = "ts:src/front-forward.test.ts > forwardedRequestHeaders > 拿掉憑證、來源與逐跳標頭，Host 換成 localhost，前台加的蓋過客戶端的"
+origin = "harness/apps/harness/src/front-forward.ts:5"
+behavior = "瀏覽器帶來的 cookie 這類憑證不往對話行程傳"
+mutation = "fwd-cookie-forwarded"
+why = "轉出的標頭多了 cookie，整份比對不符"
+at = "src/front-forward.test.ts:62"
+asserts = 1
+proved = "唯一的斷言（cookie 那一項）"
+
+[[mutation]]
+id = "fwd-principal-forwarded"
+how = "客戶端帶來的身分標頭漏了刪"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "  PRINCIPAL_HEADER,\n"
+new = ""
+
+[[proof]]
+id = "fwd-2"
+test = "ts:src/front-forward.test.ts > forwardedRequestHeaders 與內部身分標頭 > 客戶端自己帶的身分標頭，前台沒有要加的時候也刪掉（主機擁有者不帶）"
+origin = "harness/apps/harness/src/front-forward.ts:44"
+behavior = "客戶端自帶的身分標頭一律刪，前台沒有要加時也一樣"
+mutation = "fwd-principal-forwarded"
+why = "沒有 extra 蓋掉它，偽造的身分原樣轉出"
+at = "src/front-forward.test.ts:77"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fwd-set-cookie-returned"
+how = "回應的不往下傳名單漏了 set-cookie"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "  'set-cookie',\n"
+new = ""
+
+[[proof]]
+id = "fwd-3"
+test = "ts:src/front-forward.test.ts > forwardedResponseHeaders > 拿掉逐跳標頭與 set-cookie，多值的照原樣"
+origin = "harness/apps/harness/src/front-forward.ts:8"
+behavior = "回應的 set-cookie 拿掉：登入只在前台"
+mutation = "fwd-set-cookie-returned"
+why = "輸出多了 set-cookie"
+at = "src/front-forward.test.ts:93"
+asserts = 1
+proved = "唯一的斷言（set-cookie 那一項）"
+
+[[mutation]]
+id = "fwd-drops-query"
+how = "轉送的路徑漏了查詢字串"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "path: `${url.pathname}${url.search}`,"
+new = "path: `${url.pathname}`,"
+
+[[proof]]
+id = "fwd-4"
+test = "ts:src/front-forward.test.ts > FrontForwarder > 轉方法、路徑、查詢與本文，回狀態碼、標頭與本文"
+origin = "harness/apps/harness/src/front-forward.ts:3"
+behavior = "wire 請求原樣轉過去，查詢字串也要到"
+mutation = "fwd-drops-query"
+why = "對方收到的 url 少了 ?x=1"
+at = "src/front-forward.test.ts:128"
+asserts = 3
+proved = "第 3 個：對方收到的內容"
+
+[[mutation]]
+id = "fwd-buffers-body"
+how = "下行在前台聚合完才交出去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "          const body = Readable.toWeb(incoming) as globalThis.ReadableStream<Uint8Array>;\n          resolve(new Response(body, { status, headers }));"
+new = "          const chunks: Buffer[] = [];\n          incoming.on('data', (chunk: Buffer) => chunks.push(chunk));\n          incoming.on('end', () => resolve(new Response(Buffer.concat(chunks), { status, headers })));"
+
+[[proof]]
+id = "fwd-5"
+test = "ts:src/front-forward.test.ts > FrontForwarder > 下行一框一框過，不等回應結束"
+origin = "harness/apps/harness/src/front-forward.ts:9"
+behavior = "下行一框一框過，不等回應結束"
+mutation = "fwd-buffers-body"
+why = "聚合的話 forward 要等對方收尾才回，而對方要測試讀到第一框才收尾，互相等到逾時。這條沒有斷言逾時或順序：兩個斷言比的是內容，行為壞掉時走不到它們，只剩整條測試逾時，所以標不確定"
+verdict = "uncertain"
+asserts = 2
+proved = "無：壞掉時是逾時，不是斷言紅"
+
+[[mutation]]
+id = "fwd-abort-not-wired"
+how = "客戶端斷線時漏了切往下的連線（沒掛 abort 監聽）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "        signal.addEventListener('abort', onAbort, { once: true });\n"
+new = ""
+
+[[proof]]
+id = "fwd-6"
+test = "ts:src/front-forward.test.ts > FrontForwarder > 客戶端斷線，往下的連線跟著斷"
+origin = "harness/apps/harness/src/front-forward.ts:9"
+behavior = "客戶端斷線就斷掉往下的那條連線"
+mutation = "fwd-abort-not-wired"
+why = "這條沒有任何斷言，靠 await closed 永遠不回、整條逾時來紅，所以標不確定"
+verdict = "uncertain"
+asserts = 0
+proved = "無：沒有斷言，壞掉時是逾時"
+
+[[mutation]]
+id = "fwd-forget-drops-all"
+how = "forget 一個 socket 時把全部轉送中的都切了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "    this.#agents.get(socketPath)?.destroy();\n    this.#agents.delete(socketPath);"
+new = "    for (const agent of this.#agents.values()) agent.destroy();\n    this.#agents.clear();"
+
+[[proof]]
+id = "fwd-7"
+test = "ts:src/front-forward.test.ts > FrontForwarder > forget 只切掉那個 socket 上轉送中的"
+origin = "harness/apps/harness/src/front-forward.ts:174"
+behavior = "forget 只切掉那個 socket 上的連線，別的 socket 照常"
+mutation = "fwd-forget-drops-all"
+why = "別的 socket 那條也被切，讀第二框會拋；close 那個案例本來就全切，不受影響"
+at = "src/front-forward.test.ts:215"
+asserts = 3
+proved = "第 3 個：別的 socket 照常收到第二框"
+feature = "只切掉那個 socket"
+
+[[mutation]]
+id = "fwd-close-only-first"
+how = "close 只收了第一個 socket 的 agent 就停"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "    for (const agent of this.#agents.values()) agent.destroy();\n    this.#agents.clear();"
+new = "    for (const agent of this.#agents.values()) {\n      agent.destroy();\n      break;\n    }\n    this.#agents.clear();"
+
+[[proof]]
+id = "fwd-8"
+test = "ts:src/front-forward.test.ts > FrontForwarder > close 切掉全部轉送中的"
+origin = "harness/apps/harness/src/front-forward.ts:180"
+behavior = "close 切掉全部 socket 的轉送中連線"
+mutation = "fwd-close-only-first"
+why = "第二個 socket 那條沒切，等它 reject 的 expect 永遠不回。forget 那個案例不叫 close（只有收尾清理會叫），不受影響"
+at = "src/front-forward.test.ts:211"
+asserts = 3
+proved = "第 2 個：別的 socket 也被切"
+feature = "切掉全部"
+
+[[mutation]]
+id = "fwd-agent-default-close"
+how = "往下的請求漏了自己設 connection: keep-alive，讓對方回完就關"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "            connection: 'keep-alive',\n"
+new = ""
+
+[[proof]]
+id = "fwd-9"
+test = "ts:src/front-forward.test.ts > FrontForwarder > 對方收滿本文就回、前台還沒收尾：照樣拿到回應，收完才由前台關掉連線"
+origin = "harness/apps/harness/src/front-forward.ts:136"
+behavior = "前台收完回應才關連線；對方提早回時前台收尾的寫入不能變成錯誤"
+mutation = "fwd-agent-default-close"
+why = "對方回完就關，前台收尾的空寫入打在關掉的連線上，forward 以 EPIPE 拒絕"
+at = "src/front-forward.test.ts:251"
+at_note = "這一行是要驗的動作本身：名稱講的是「照樣拿到回應」，forward 拋就是拿不到"
+asserts = 3
+proved = "照樣拿到回應（forward 不拋）"
+
+[[mutation]]
+id = "fwd-error-becomes-502"
+how = "轉送失敗時回 502 而不是把錯拋給呼叫端"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "      outgoing.once('error', reject);"
+new = "      outgoing.once('error', () => resolve(new Response(null, { status: 502 })));"
+
+[[proof]]
+id = "fwd-10"
+test = "ts:src/front-forward.test.ts > FrontForwarder > 連不上就拋，呼叫端當成行程不在"
+origin = "harness/apps/harness/src/front-forward.ts:117"
+behavior = "連不上就 reject，呼叫端才知道行程不在"
+mutation = "fwd-error-becomes-502"
+why = "拿到 502 回應，沒有拋"
+at = "src/front-forward.test.ts:270"
+asserts = 1
+proved = "唯一的斷言"
