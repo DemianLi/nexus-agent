@@ -575,3 +575,729 @@ why = "舊線沒斷，失敗直接推給舊線而不是留著，新的線收不�
 at = "src/front-turn-failures.test.ts:118"
 asserts = 3
 proved = "第 2 個：下一條線收到"
+
+# ── front-plugin-failures.test.ts（36 條）──
+
+[[mutation]]
+id = "pf-no-resend"
+how = "前台接上時漏了把留著的重送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "        for (const { frame } of this.#pending.values()) controller.enqueue(encodeFrame(frame));\n"
+new = ""
+
+[[proof]]
+id = "pf-1"
+test = "ts:src/front-plugin-failures.test.ts > PluginFailureOutbox＋FrontPluginFailures > 前台接上之前發現的留著，接上時整份送、前台處理完回條，留著的清掉"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:7"
+behavior = "接上之前發現的留著，接上時整份重送"
+mutation = "pf-no-resend"
+why = "接上前的兩筆沒送，回條到不了 2"
+at = "src/front-plugin-failures.test.ts:105"
+asserts = 5
+proved = "第 1 個：兩筆都回條"
+
+[[mutation]]
+id = "pf-seen-before-handle"
+how = "去重的記號在處理之前就記下（順序寫反）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "      await handler(threadId, frame);\n      seen.add(key);"
+new = "      seen.add(key);\n      await handler(threadId, frame);"
+
+[[proof]]
+id = "pf-2"
+test = "ts:src/front-plugin-failures.test.ts > PluginFailureOutbox＋FrontPluginFailures > 前台處理拋了：不回條，斷線重連後對話行程重送；處理成功才回條"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:7"
+behavior = "處理拋了不回條，重送時要再處理"
+mutation = "pf-seen-before-handle"
+why = "第一次拋了卻已記成看過，重送時直接回條，處理只叫一次"
+at = "src/front-plugin-failures.test.ts:127"
+asserts = 3
+proved = "第 2 個：處理叫了兩次"
+
+[[mutation]]
+id = "pf-no-dedupe"
+how = "重送的那一筆漏了去重"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "    if (!seen.has(key)) {\n      await handler"
+new = "    {\n      await handler"
+
+[[proof]]
+id = "pf-3"
+test = "ts:src/front-plugin-failures.test.ts > PluginFailureOutbox＋FrontPluginFailures > 回條掉了（前台處理完、回條送不到）：重送時前台不再處理一次，只補回條"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:9"
+behavior = "前台照行程加序號去重，重送不處理第二次"
+mutation = "pf-no-dedupe"
+why = "回條失敗重送後又處理一次，calls 是 2"
+at = "src/front-plugin-failures.test.ts:142"
+asserts = 2
+proved = "第 2 個：只處理一次"
+
+[[mutation]]
+id = "pf-flush-zero-wait"
+how = "flush 的逾時計時器漏帶等待時間"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "timer = setTimeout(() => resolve('expired'), this.#waitMs);"
+new = "timer = setTimeout(() => resolve('expired'), 0);"
+
+[[proof]]
+id = "pf-4"
+test = "ts:src/front-plugin-failures.test.ts > PluginFailureOutbox＋FrontPluginFailures > flush：前台接著時等回條，回條到了就回；逾時只記一行日誌、不 reject，留著的之後補送"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:10"
+behavior = "前台接著時 flush 要等回條到上限"
+mutation = "pf-flush-zero-wait"
+why = "馬上逾時，經過時間不到 100 毫秒"
+at = "src/front-plugin-failures.test.ts:160"
+asserts = 6
+proved = "第 2 個：等了至少 100 毫秒"
+
+[[mutation]]
+id = "pf-flush-waits-for-front"
+how = "前台沒接著時沒有立刻返回，先等一個重連間隔看它接不接"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "    if (this.#subscriber === undefined || this.#pending.size === 0) return;"
+new = "    if (this.#subscriber === undefined) {\n      await new Promise((resolve) => setTimeout(resolve, RECONNECT_MS));\n    }\n    if (this.#subscriber === undefined || this.#pending.size === 0) return;"
+
+[[proof]]
+id = "pf-5"
+test = "ts:src/front-plugin-failures.test.ts > PluginFailureOutbox＋FrontPluginFailures > flush：前台沒接著就不等（綁定時那次組裝發生在送 bound 之前）"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:11"
+behavior = "前台沒接著時 flush 不等"
+mutation = "pf-flush-waits-for-front"
+why = "沒接著還等了 1 秒，超過 500 毫秒"
+at = "src/front-plugin-failures.test.ts:174"
+asserts = 3
+proved = "第 1 個：不到 500 毫秒就回"
+
+[[mutation]]
+id = "pf-overflow-warns-every-time"
+how = "丟最舊那一筆時漏了記下已經講過"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "        this.#overflowNoted = true;\n"
+new = ""
+
+[[proof]]
+id = "pf-6"
+test = "ts:src/front-plugin-failures.test.ts > PluginFailureOutbox＋FrontPluginFailures > 留著的超過上限就丟最舊的、只講一次"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:38"
+behavior = "超過上限丟最舊的，只講一次"
+mutation = "pf-overflow-warns-every-time"
+why = "丟兩筆講了兩次"
+at = "src/front-plugin-failures.test.ts:190"
+asserts = 2
+proved = "第 1 個：只講一次"
+
+[[mutation]]
+id = "pf-ack-any-boot"
+how = "回條不比對是不是這個行程的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "    if (boot !== this.boot) return false;\n"
+new = ""
+
+[[proof]]
+id = "pf-7"
+test = "ts:src/front-plugin-failures.test.ts > PluginFailureOutbox＋FrontPluginFailures > 別的行程的回條不理；讀不懂的回 400"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:276"
+behavior = "別的行程的回條不理"
+mutation = "pf-ack-any-boot"
+why = "別的行程的回條被收下，回 true"
+at = "src/front-plugin-failures.test.ts:203"
+asserts = 6
+proved = "第 1 個：回 false"
+
+[[mutation]]
+id = "pf-down-not-notified"
+how = "down 時漏了通知補記那一支"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "        this.#onDown?.(threadId, cause);\n"
+new = ""
+
+[[proof]]
+id = "pf-8"
+test = "ts:src/front-plugin-failures.test.ts > PluginFailureOutbox＋FrontPluginFailures > down 時通知補記那一支，帶死因"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:356"
+behavior = "對話行程結束時通知補記那一支並帶死因"
+mutation = "pf-down-not-notified"
+why = "沒通知，downs 是空的"
+at = "src/front-plugin-failures.test.ts:219"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pf-unknown-warned-every-time"
+how = "不在清單上的 id 每次都講"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "    if (!unknown.has(id)) {\n"
+new = "    {\n"
+
+[[proof]]
+id = "pf-9"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 不在前台清單上的列丟掉、同一個 id 只講一次；記進去的模組名取前台那份"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:459"
+behavior = "不在前台清單上的列丟掉，同一個 id 只講一次"
+mutation = "pf-unknown-warned-every-time"
+why = "ghost 報兩次就講兩次"
+at = "src/front-plugin-failures.test.ts:271"
+asserts = 4
+proved = "第 3 個：只講一次"
+
+[[mutation]]
+id = "pf-failed-module-from-leaf"
+how = "failed 記進去的是對話行程送的那一列原樣"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "      recorder.note([{ ...frame.row, module }], frame.at);"
+new = "      recorder.note([frame.row], frame.at);"
+
+[[proof]]
+id = "pf-10"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > failed 記進去的模組名取前台那份，不取對話行程送來的"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:459"
+behavior = "記進紀錄的模組名取前台那份"
+mutation = "pf-failed-module-from-leaf"
+why = "記到偽造的模組名"
+at = "src/front-plugin-failures.test.ts:281"
+asserts = 2
+proved = "第 2 個：記下的內容"
+
+[[mutation]]
+id = "pf-self-disabled-no-dedupe"
+how = "self-disabled 漏了同一行程同一列只收一筆"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "      if (selfDisabled.has(key)) return;\n"
+new = ""
+
+[[proof]]
+id = "pf-11"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > self-disabled 同一個行程同一列只記一筆"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:464"
+behavior = "self-disabled 同一行程同一列只收一筆"
+mutation = "pf-self-disabled-no-dedupe"
+why = "三次全記"
+at = "src/front-plugin-failures.test.ts:292"
+asserts = 2
+proved = "第 2 個：只記一筆"
+
+[[mutation]]
+id = "pf-cut-keyed-by-process"
+how = "圈的去重鍵多帶了行程代號"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "const key = JSON.stringify([cut.service, cut.cycle]);"
+new = "const key = JSON.stringify([frame.boot, cut.service, cut.cycle]);"
+
+[[proof]]
+id = "pf-12"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 選配依賴沒接上：指名列、服務與圈上的列；別條對話再報同一條不重講，不進變更紀錄"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:462"
+behavior = "同一條（服務、圈）不管哪條對話報的只講一次"
+mutation = "pf-cut-keyed-by-process"
+why = "三條對話各講一次"
+at = "src/front-plugin-failures.test.ts:311"
+asserts = 8
+proved = "第 2 個：三條只講一次"
+rows = 3
+
+[[mutation]]
+id = "pf-cut-no-cap"
+how = "圈講到上限後漏了停"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "      if (toldCuts.has(key) || toldCuts.size >= MAX_TOLD_CUTS) return;"
+new = "      if (toldCuts.has(key)) return;"
+
+[[proof]]
+id = "pf-13"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 沒接上的回報：列不在前台清單上的不印那一條；控制字元換掉，日誌不會多出一行；講到上限就停"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:50"
+behavior = "前台講的圈有總上限"
+mutation = "pf-cut-no-cap"
+why = "300 條不同的圈全講了"
+at = "src/front-plugin-failures.test.ts:336"
+asserts = 6
+proved = "第 6 個：講到 256 條為止"
+
+# 沒接上的回報看不懂（7 個案例）
+
+[[mutation]]
+id = "pf-cut-service-empty"
+how = "空的服務名也收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "      isNonEmptyString(frame.service, 512) &&"
+new = "      typeof frame.service === 'string' &&\n      frame.service.length <= 512 &&"
+
+[[proof]]
+id = "pf-cut-1"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 沒接上的回報看不懂（service 是空的）：不印、不回條，後面的照收"
+origin = "none"
+behavior = "圈的回報「service 是空的」時不印、不回條，後面的照收"
+mutation = "pf-cut-service-empty"
+why = "空服務名的那一筆被收下並回條，回條數超過 1"
+at = "src/front-plugin-failures.test.ts:353"
+asserts = 2
+proved = "第 1 個：只有好的那一筆回條"
+feature = "service 是空的"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-cut-cycle-not-array"
+how = "漏了驗 cycle 是陣列"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "      Array.isArray(frame.cycle) &&\n"
+new = ""
+
+[[proof]]
+id = "pf-cut-2"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 沒接上的回報看不懂（cycle 不是陣列）：不印、不回條，後面的照收"
+origin = "none"
+behavior = "圈的回報「cycle 不是陣列」時不印、不回條，後面的照收"
+mutation = "pf-cut-cycle-not-array"
+why = "字串沒有 every，驗框時拋錯、線一直斷線重連，後面那筆永遠收不到"
+at = "src/front-plugin-failures.test.ts:353"
+asserts = 2
+proved = "第 1 個：只有好的那一筆回條"
+feature = "cycle 不是陣列"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-cut-cycle-nonstring"
+how = "cycle 裡不是字串的元素放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "frame.cycle.every((id) => isNonEmptyString(id, 512))"
+new = "frame.cycle.every((id) => typeof id !== 'string' || isNonEmptyString(id, 512))"
+
+[[proof]]
+id = "pf-cut-3"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 沒接上的回報看不懂（cycle 裡不是字串）：不印、不回條，後面的照收"
+origin = "none"
+behavior = "圈的回報「cycle 裡不是字串」時不印、不回條，後面的照收"
+mutation = "pf-cut-cycle-nonstring"
+why = "數字元素的那一筆被收下並回條，回條數超過 1"
+at = "src/front-plugin-failures.test.ts:353"
+asserts = 2
+proved = "第 1 個：只有好的那一筆回條"
+feature = "cycle 裡不是字串"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-cut-cycle-empty-id"
+how = "cycle 裡的 id 漏了驗非空"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "frame.cycle.every((id) => isNonEmptyString(id, 512))"
+new = "frame.cycle.every((id) => typeof id === 'string' && id.length <= 512)"
+
+[[proof]]
+id = "pf-cut-4"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 沒接上的回報看不懂（cycle 裡是空字串）：不印、不回條，後面的照收"
+origin = "none"
+behavior = "圈的回報「cycle 裡是空字串」時不印、不回條，後面的照收"
+mutation = "pf-cut-cycle-empty-id"
+why = "空 id 的那一筆被收下並回條"
+at = "src/front-plugin-failures.test.ts:353"
+asserts = 2
+proved = "第 1 個：只有好的那一筆回條"
+feature = "cycle 裡是空字串"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-cut-cycle-long-id"
+how = "cycle 裡的 id 漏了驗長度"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "frame.cycle.every((id) => isNonEmptyString(id, 512))"
+new = "frame.cycle.every((id) => typeof id === 'string' && id.length > 0)"
+
+[[proof]]
+id = "pf-cut-5"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 沒接上的回報看不懂（cycle 裡的 id 太長）：不印、不回條，後面的照收"
+origin = "none"
+behavior = "圈的回報「cycle 裡的 id 太長」時不印、不回條，後面的照收"
+mutation = "pf-cut-cycle-long-id"
+why = "過長 id 的那一筆被收下並回條"
+at = "src/front-plugin-failures.test.ts:353"
+asserts = 2
+proved = "第 1 個：只有好的那一筆回條"
+feature = "cycle 裡的 id 太長"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-cut-service-long"
+how = "服務名漏了驗長度"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "      isNonEmptyString(frame.service, 512) &&"
+new = "      typeof frame.service === 'string' &&\n      frame.service.length > 0 &&"
+
+[[proof]]
+id = "pf-cut-6"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 沒接上的回報看不懂（service 太長）：不印、不回條，後面的照收"
+origin = "none"
+behavior = "圈的回報「service 太長」時不印、不回條，後面的照收"
+mutation = "pf-cut-service-long"
+why = "過長服務名的那一筆被收下並回條"
+at = "src/front-plugin-failures.test.ts:353"
+asserts = 2
+proved = "第 1 個：只有好的那一筆回條"
+feature = "service 太長"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-cut-cycle-too-long"
+how = "漏了 cycle 的筆數上限"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "      frame.cycle.length <= MAX_CYCLE_ROWS &&\n"
+new = ""
+
+[[proof]]
+id = "pf-cut-7"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 沒接上的回報看不懂（cycle 太長）：不印、不回條，後面的照收"
+origin = "none"
+behavior = "圈的回報「cycle 太長」時不印、不回條，後面的照收"
+mutation = "pf-cut-cycle-too-long"
+why = "513 個的那一筆被收下並回條"
+at = "src/front-plugin-failures.test.ts:353"
+asserts = 2
+proved = "第 1 個：只有好的那一筆回條"
+feature = "cycle 太長"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-gaps-never-forgotten"
+how = "好了的缺口沒從「現在缺著的」拿掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/row-gaps.ts"
+old = "    this.#open = new Set(open);"
+new = "    this.#open = new Set([...before, ...open]);"
+
+[[proof]]
+id = "pf-14"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的列：指名列與每一個服務，連開三條只講一次；好了之後又缺再講；不進變更紀錄"
+origin = "harness/apps/harness/src/row-gaps.ts:4"
+behavior = "好了之後又缺再講"
+mutation = "pf-gaps-never-forgotten"
+why = "t4 回報好了之後，t5 又缺同一個服務不再講"
+at = "src/front-plugin-failures.test.ts:382"
+asserts = 6
+proved = "第 5 個：又缺再講"
+
+[[mutation]]
+id = "pf-gaps-not-shared"
+how = "印缺口時不照 RowGaps 的回答，整份都印"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "      for (const gap of gaps.report(frame.boot, listed)) warn("
+new = "      gaps.report(frame.boot, listed);\n      for (const gap of listed) warn("
+
+[[proof]]
+id = "pf-15"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的列：前台自己重讀講過的不再講，多缺一個服務才講"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:463"
+behavior = "前台自己講過的缺口，對話行程再報不重講"
+mutation = "pf-gaps-not-shared"
+why = "前台認領過的也照印"
+at = "src/front-plugin-failures.test.ts:390"
+asserts = 4
+proved = "第 2 個：不重講"
+
+[[mutation]]
+id = "pf-gaps-always-resent"
+how = "缺口跟上一次一樣也照送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "    if (key === this.#sentGaps) return;\n"
+new = ""
+
+[[proof]]
+id = "pf-16"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的列：同一個行程第一次一定送，之後跟上次一樣就不再送"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:210"
+behavior = "跟上一次一樣就不送"
+mutation = "pf-gaps-always-resent"
+why = "第二個空的也送了，回條 4 筆"
+at = "src/front-plugin-failures.test.ts:407"
+asserts = 2
+proved = "第 1 個：只有 3 筆回條"
+
+[[mutation]]
+id = "pf-gaps-not-truncated"
+how = "送缺口時漏了截到收得下的列數"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "    const sent = rows.slice(0, MAX_GAPS);"
+new = "    const sent = rows;"
+
+[[proof]]
+id = "pf-17"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的列：超過一筆收得下的列數就截掉，不讓前台整筆不收"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:210"
+behavior = "超過上限要截掉，前台才收得下"
+mutation = "pf-gaps-not-truncated"
+why = "600 列的框前台不收、不回條，report 裡等回條那行紅"
+at = "src/front-plugin-failures.test.ts:414"
+asserts = 1
+proved = "等回條（在 report 輔助函式裡）"
+at_note = "這一行呼叫 report 輔助函式，裡面等的就是前台回條；紅在這裡就是「整筆不收」"
+top = "src/front-plugin-failures.test.ts:366"
+
+[[mutation]]
+id = "pf-gaps-unlisted-told"
+how = "不在清單上的缺口列也照講"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "        if ((await listedModule(threadId, gap.id)) !== undefined) listed.push(gap);"
+new = "        await listedModule(threadId, gap.id);\n        listed.push(gap);"
+
+[[proof]]
+id = "pf-18"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的列：不在前台清單上的不講；控制字元換掉；一個行程講到上限就停"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:459"
+behavior = "不在前台清單上的列不講"
+mutation = "pf-gaps-unlisted-told"
+why = "ghost 的缺口也印出來，多一行"
+at = "src/front-plugin-failures.test.ts:424"
+asserts = 5
+proved = "第 1 個：只有兩行"
+
+[[mutation]]
+id = "pf-unknown-never-cleared"
+how = "不在清單上的 id 記滿了漏了清掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "      if (unknown.size >= MAX_UNKNOWN_ROWS) unknown.clear();\n"
+new = ""
+
+[[proof]]
+id = "pf-19"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 不在清單上的列記到上限就清掉重記：不會一直長，清掉之後再報會再講"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:44"
+behavior = "不在清單上的 id 記到上限就清掉重記"
+mutation = "pf-unknown-never-cleared"
+why = "ghost-0 一直記著，第二次報不再講"
+at = "src/front-plugin-failures.test.ts:445"
+asserts = 2
+proved = "第 2 個：清掉後再報會再講"
+origin_note = "上限常數的註解只講擋住反覆重讀，沒有寫清掉重記"
+
+# 缺服務的回報看不懂（9 個案例）
+
+[[mutation]]
+id = "pf-g-rows-not-array"
+how = "漏了驗 rows 是陣列"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "Array.isArray(frame.rows) && "
+new = ""
+
+[[proof]]
+id = "pf-gap-1"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的回報看不懂（rows 不是陣列）：不印、不回條"
+origin = "none"
+behavior = "缺口回報「rows 不是陣列」時不印、不回條"
+mutation = "pf-g-rows-not-array"
+why = "字串沒有 every，驗框時拋錯、一直斷線重連，好的那筆收不到"
+at = "src/front-plugin-failures.test.ts:478"
+asserts = 3
+proved = "第 1 個：只有好的那一筆回條"
+feature = "rows 不是陣列"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-g-null-row"
+how = "列漏了擋 null"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "  if (typeof value !== 'object' || value === null) return false;\n  const { id, services }"
+new = "  if (typeof value !== 'object') return false;\n  const { id, services }"
+
+[[proof]]
+id = "pf-gap-2"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的回報看不懂（列不是物件）：不印、不回條"
+origin = "none"
+behavior = "缺口回報「列不是物件」時不印、不回條"
+mutation = "pf-g-null-row"
+why = "null 解構時拋錯、一直斷線重連"
+at = "src/front-plugin-failures.test.ts:478"
+asserts = 3
+proved = "第 1 個：只有好的那一筆回條"
+feature = "列不是物件"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-g-id-empty"
+how = "列 id 漏了驗非空"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "    isNonEmptyString(id, 512) &&"
+new = "    typeof id === 'string' &&\n    id.length <= 512 &&"
+
+[[proof]]
+id = "pf-gap-3"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的回報看不懂（列 id 是空的）：不印、不回條"
+origin = "none"
+behavior = "缺口回報「列 id 是空的」時不印、不回條"
+mutation = "pf-g-id-empty"
+why = "空 id 的那一筆被收下並回條"
+at = "src/front-plugin-failures.test.ts:478"
+asserts = 3
+proved = "第 1 個：只有好的那一筆回條"
+feature = "列 id 是空的"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-g-id-long"
+how = "列 id 漏了驗長度"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "    isNonEmptyString(id, 512) &&"
+new = "    typeof id === 'string' &&\n    id.length > 0 &&"
+
+[[proof]]
+id = "pf-gap-4"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的回報看不懂（列 id 太長）：不印、不回條"
+origin = "none"
+behavior = "缺口回報「列 id 太長」時不印、不回條"
+mutation = "pf-g-id-long"
+why = "過長 id 的那一筆被收下並回條"
+at = "src/front-plugin-failures.test.ts:478"
+asserts = 3
+proved = "第 1 個：只有好的那一筆回條"
+feature = "列 id 太長"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-g-services-not-array"
+how = "漏了驗 services 是陣列"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "    Array.isArray(services) &&\n"
+new = ""
+
+[[proof]]
+id = "pf-gap-5"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的回報看不懂（services 不是陣列）：不印、不回條"
+origin = "none"
+behavior = "缺口回報「services 不是陣列」時不印、不回條"
+mutation = "pf-g-services-not-array"
+why = "字串沒有 every，驗框時拋錯、一直斷線重連"
+at = "src/front-plugin-failures.test.ts:478"
+asserts = 3
+proved = "第 1 個：只有好的那一筆回條"
+feature = "services 不是陣列"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-g-service-empty"
+how = "服務名漏了驗非空"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "services.every((service) => isNonEmptyString(service, 512))"
+new = "services.every((service) => typeof service === 'string' && service.length <= 512)"
+
+[[proof]]
+id = "pf-gap-6"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的回報看不懂（服務名是空的）：不印、不回條"
+origin = "none"
+behavior = "缺口回報「服務名是空的」時不印、不回條"
+mutation = "pf-g-service-empty"
+why = "空服務名的那一筆被收下並回條"
+at = "src/front-plugin-failures.test.ts:478"
+asserts = 3
+proved = "第 1 個：只有好的那一筆回條"
+feature = "服務名是空的"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-g-service-long"
+how = "服務名漏了驗長度"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "services.every((service) => isNonEmptyString(service, 512))"
+new = "services.every((service) => typeof service === 'string' && service.length > 0)"
+
+[[proof]]
+id = "pf-gap-7"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的回報看不懂（服務名太長）：不印、不回條"
+origin = "none"
+behavior = "缺口回報「服務名太長」時不印、不回條"
+mutation = "pf-g-service-long"
+why = "過長服務名的那一筆被收下並回條"
+at = "src/front-plugin-failures.test.ts:478"
+asserts = 3
+proved = "第 1 個：只有好的那一筆回條"
+feature = "服務名太長"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-g-too-many-services"
+how = "漏了服務數上限"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "    services.length <= MAX_GAPS &&\n"
+new = ""
+
+[[proof]]
+id = "pf-gap-8"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的回報看不懂（服務太多）：不印、不回條"
+origin = "none"
+behavior = "缺口回報「服務太多」時不印、不回條"
+mutation = "pf-g-too-many-services"
+why = "513 個服務的那一筆被收下並回條"
+at = "src/front-plugin-failures.test.ts:478"
+asserts = 3
+proved = "第 1 個：只有好的那一筆回條"
+feature = "服務太多"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-g-too-many-rows"
+how = "漏了列數上限"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "frame.rows.length <= MAX_GAPS && "
+new = ""
+
+[[proof]]
+id = "pf-gap-9"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的回報看不懂（列太多）：不印、不回條"
+origin = "none"
+behavior = "缺口回報「列太多」時不印、不回條"
+mutation = "pf-g-too-many-rows"
+why = "513 列的那一筆被收下並回條"
+at = "src/front-plugin-failures.test.ts:478"
+asserts = 3
+proved = "第 1 個：只有好的那一筆回條"
+feature = "列太多"
+origin_note = "文件與檔頭都沒寫哪些框不收；驗欄位的是同檔的 isFrame"
+
+[[mutation]]
+id = "pf-reread-not-single-flight"
+how = "補記的重讀漏了「已經在讀就不再讀」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugin-failures.ts"
+old = "    if (cause === 'evicted' || cause === 'shutdown' || rereading) return;"
+new = "    if (cause === 'evicted' || cause === 'shutdown') return;"
+
+[[proof]]
+id = "pf-20"
+test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 對話行程結束（非逐出、非停機）時重讀一次清單補記；同時只有一次在跑"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:465"
+behavior = "補記的重讀同時只有一次在跑"
+mutation = "pf-reread-not-single-flight"
+why = "兩次 crash 讀了兩次"
+at = "src/front-plugin-failures.test.ts:490"
+asserts = 3
+proved = "第 2 個：只讀一次"
