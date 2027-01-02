@@ -756,11 +756,11 @@ why = "在 PluginTree.dispose 裡回報，serve 正常關機時這條路沒有�
 
 [[mutation]]
 id = "first-composed-list-reused"
-how = "清單的疊合結果只算一次、之後一直沿用：每個行程停在它啟動時讀到的那一版"
+how = "對話行程的清單疊合結果只算一次、之後一直沿用：停在它啟動時讀到的那一版"
 [[mutation.edits]]
 path = "harness/apps/harness/src/plugin-config.ts"
 old = "  const composed = composeEntriesWithReport(sources);\n  const { report, source, acceptedSeq } = composed;"
-new = "  const composed = (firstComposed ??= composeEntriesWithReport(sources));\n  const { report, source, acceptedSeq } = composed;"
+new = "  const composed =\n    tree?.composition === true\n      ? (firstComposed ??= composeEntriesWithReport(sources))\n      : composeEntriesWithReport(sources);\n  const { report, source, acceptedSeq } = composed;"
 [[mutation.edits]]
 path = "harness/apps/harness/src/plugin-config.ts"
 old = "async function loadPluginConfigOnce("
@@ -895,3 +895,15 @@ why = "沿用啟動那一顆條目：那一顆沒有接到這棵樹上，第一�
 [[note]]
 run = "ts-10-0057"
 why = "同 ts-10-0056，紅在 147"
+
+[[note]]
+run = "ts-10-0060"
+why = "快取不分呼叫端，前台與寫入口拿到別的來源的疊合結果，serve 起不來。縮成只有對話行程（組合模式的樹）快取"
+
+[[note]]
+run = "ts-10-0062"
+why = "同 ts-10-0060：測試行程裡的寫入口也沿用舊的疊合結果，config-set 被拒。縮成只有對話行程快取"
+
+[[note]]
+run = "ts-10-0061"
+why = "結論同前；改壞縮小到只有對話行程快取，重跑"
