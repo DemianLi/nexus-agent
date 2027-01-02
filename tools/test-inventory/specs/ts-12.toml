@@ -964,3 +964,89 @@ why = "重啟後又回到 --sandbox 的 read-only"
 at = "src/sandbox-mode-carry.test.ts:188"
 asserts = 4
 proved = "第 3 個：續接後報 workspace-write"
+
+# ── sandbox-mode.test.ts ──
+
+[[mutation]]
+id = "prompt-uses-initial-mode"
+how = "提示句用起始值，切換後不跟"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts"
+old = "    policySection(resolveMode, {\n"
+new = "    policySection(() => policy.initialMode ?? 'workspace-write', {\n"
+
+[[mutation]]
+id = "attach-skips-initial-record"
+how = "接上日誌時沒寫起始模式"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-mode.ts"
+old = "    log.append('sandbox/mode', { mode: this.#mode });\n    subject.observe"
+new = "    subject.observe"
+
+[[mutation]]
+id = "permission-registers-uncontained"
+how = "沒有圍堵時也照樣掛上 /permission"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-permission-presets/src/index.ts"
+old = "if (signal.aborted || !contained) return provided;"
+new = "if (signal.aborted) return provided;"
+
+[[mutation]]
+id = "permission-choice-process-wide"
+how = "最後一次選的組存在模組層，所有對話共用"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-permission-presets/src/index.ts"
+old = "export const plugin = definePluginV2({"
+new = "let lastChosen: string | undefined;\n\nexport const plugin = definePluginV2({"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-permission-presets/src/index.ts"
+old = "        const current = derivePreset(table, knobs);\n"
+new = "        const current = lastChosen ?? derivePreset(table, knobs);\n"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-permission-presets/src/index.ts"
+old = "        sessionLog.append('permission/preset', { preset: name });\n"
+new = "        lastChosen = name;\n        sessionLog.append('permission/preset', { preset: name });\n"
+
+[[proof]]
+id = "md-1"
+test = "ts:src/sandbox-mode.test.ts > 一次切換搬得動兩個消費者 > `/permission read-only` 之後 `write_file` 被擋，而且下一輪的提示句也換成 read-only"
+origin = "docs/internals/sandbox.md:60"
+behavior = "切換後下一輪告訴模型的政策句跟著換"
+mutation = "prompt-uses-initial-mode"
+why = "fence 已換、提示句還是 workspace-write"
+at = "src/sandbox-mode.test.ts:294"
+asserts = 6
+proved = "第 5 個：提示句換成 read-only"
+
+[[proof]]
+id = "md-2"
+test = "ts:src/sandbox-mode.test.ts > 組裝起來之後 > 掛了 --workspace 的組裝有 `/permission`（沒有 `/sandbox`），日誌上也有那顆起始值與起始組合"
+origin = "docs/internals/sandbox.md:58"
+behavior = "新對話接上日誌時寫起始值"
+mutation = "attach-skips-initial-record"
+why = "日誌上沒有 sandbox/mode"
+at = "src/sandbox-mode.test.ts:322"
+asserts = 4
+proved = "第 3 個：起始模式一筆"
+
+[[proof]]
+id = "md-3"
+test = "ts:src/sandbox-mode.test.ts > 組裝起來之後 > **沒有 --workspace 就沒有 `/permission`，日誌上也一顆都沒有**"
+origin = "docs/reference/permissions.md:44"
+behavior = "沒給 --workspace 時沒有 /permission"
+mutation = "permission-registers-uncontained"
+why = "命令掛上了"
+at = "src/sandbox-mode.test.ts:342"
+asserts = 3
+proved = "第 1 個：找不到 /permission"
+
+[[proof]]
+id = "md-4"
+test = "ts:src/sandbox-mode.test.ts > 組裝起來之後 > 兩次組裝是兩格，一邊切不動另一邊——`serve` 一條 thread 一次組裝"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts:271"
+behavior = "每條 thread 的政策各自一格"
+mutation = "permission-choice-process-wide"
+why = "第一個切了，第二個也報 read-only"
+at = "src/sandbox-mode.test.ts:375"
+asserts = 1
+proved = "唯一的斷言"
