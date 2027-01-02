@@ -22,25 +22,23 @@ asserts = 2
 proved = "第一個：收到的 hello 跟預期相等"
 
 [[mutation]]
-id = "host-connect-failure-is-final"
-how = "connect 失敗當成終局：記一行之後不排重連"
+id = "host-hello-wrong-version-constant"
+how = "認宿主的 hello 時比錯常數：拿監督行程控制通道的協定版本（15），不是宿主協定的版本（5）"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
-old = "                self.retry_later(format!(\"連不上宿主：{err}\"), now);\n                return;"
-new = "                say!(\"連不上宿主：{err}\");\n                self.state = State::Quarantined;\n                return;"
+old = "            Ok(HostMessage::Hello {\n                version: HOST_PROTOCOL_VERSION,\n            }) => {"
+new = "            Ok(HostMessage::Hello {\n                version: nexus_sandbox_spawner::supervisor_protocol::PROTOCOL_VERSION,\n            }) => {"
 
 [[proof]]
 id = "ch-2"
 test = "rs:host/tests/composition_host.rs > it_keeps_serving_while_the_host_is_absent_and_connects_when_it_appears"
-origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:5"
-behavior = "宿主不在只記一行、退避重連；宿主出現後連得上"
-mutation = "host-connect-failure-is-final"
-why = "第一次連不上之後不再連，宿主後來 listen 了也等不到連線；前面的記一行、照常服務、行程還在都不受影響"
-at = "host/tests/composition_host.rs:132"
-top = "host/tests/composition_host.rs:59"
-at_note = "這一行叫 accept_hello，裡面的斷言就是「宿主出現後組合行程要連上來」，是這條名稱的後半"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:1"
+behavior = "宿主出現後組合行程連得上：宿主回同版的 `hello` 就算連上，記一行"
+mutation = "host-hello-wrong-version-constant"
+why = "宿主缺席時照樣服務，出現後客戶端的 hello 也送到了，但宿主回的 hello 被當成版本不合斷掉，永遠沒有「連上宿主（第 1 次）」"
+at = "host/tests/composition_host.rs:135"
 asserts = 4
-proved = "accept_hello 裡的斷言（宿主出現後要連上來）"
+proved = "第四個：連上之後記「連上宿主（第 1 次）」"
 
 [[mutation]]
 id = "host-hangup-is-final"
@@ -103,3 +101,15 @@ why = "沒帶旗標也連到同一層的 host.sock，測試的 listener 接得�
 at = "host/tests/composition_host.rs:273"
 asserts = 2
 proved = "第一個：沒有連線進來"
+
+[[note]]
+run = "rs-03-0001"
+why = "改壞是 connect 失敗當終局。紅在輔助函式 accept_hello（composition_host.rs:59），是要驗的「出現後要連上」，但工具認不出是測試第 132 行走進去的：panic 位置印 `host/tests/…`，回溯的框印 `tests/…`（測試執行檔的工作目錄是套件目錄），`lib.own_line` 比不到。換成紅在測試自己斷言的改壞"
+
+[[note]]
+run = "rs-03-0002"
+why = "紅在 accept_hello（composition_host.rs:59），回溯走進測試第 170 行，就是「掛斷後要再連上」。工具認不出（同 rs-03-0001 的原因：回溯框是 `tests/…`），這條的重連只在 accept_hello 裡驗得到，維持未證明"
+
+[[note]]
+run = "rs-03-0004"
+why = "紅在 stops_once 的「停下之後又連了」（composition_host.rs:241），回溯走進測試第 260 行。工具認不出（同 rs-03-0001 的原因）；這條測試自己沒有任何斷言，換什麼改壞都只會紅在輔助函式，維持未證明"
