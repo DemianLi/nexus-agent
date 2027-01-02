@@ -1122,6 +1122,10 @@ origin_note = "只有拋出的錯誤訊息寫了，沒有註解或文件"
 behavior = "閒置沒有長過批次窗口就拒絕量"
 mutation = "du-idle-boundary"
 why = "idleMs 10 等於窗口 10，放行後量完回結果，rejects 拿到值"
-at = "src/measure/session-log-durability.test.ts:69"
+at = "src/measure/session-log-durability.test.ts:71"
 asserts = 1
 proved = "唯一的斷言"
+
+[[note]]
+run = "ts-07-0079"
+why = "多行的 expect(…).rejects.toThrow，at 該寫 toThrow 那一行（71），第一版寫成敘述開頭的 69；紅的就是同一個斷言，改 at 後重跑"
