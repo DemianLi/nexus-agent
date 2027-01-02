@@ -52,6 +52,7 @@ at = "src/sandbox-backend-conflict.test.ts:66"
 at_note = "測試沒有 expect；它驗的就是 createNexusAgent 不拋，紅在那一行就是它要驗的"
 asserts = 0
 proved = "createNexusAgent 不拋（沒有 expect）"
+top = "../../packages/nexus-core/src/agent-assembly.ts:268"
 
 [[proof]]
 id = "bc-3"
@@ -67,6 +68,8 @@ asserts = 0
 proved = "createNexusAgent 不拋（沒有 expect）"
 
 # ── sandbox-protocol.test.ts ──
+top = "../../packages/nexus-core/src/agent-assembly.ts:268"
+literal_note = "改壞多的 deny 是規則的 mode 值，任何 deny 規則都要這個字，不是認這個案例"
 
 [[mutation]]
 id = "encode-drops-empty-argv"
@@ -248,7 +251,7 @@ proved = "唯一的斷言"
 [[proof]]
 id = "sp-5"
 test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 事件照向量檔解碼（unavailable）"
-origin = "harness/apps/harness/src/sandbox-protocol.ts:177"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:79"
 behavior = "unavailable 事件解出 errno 與說明"
 feature = "unavailable 事件"
 mutation = "decode-unavailable-field-order"
@@ -261,7 +264,7 @@ at_note = "解碼丟錯時紅在同一行的 expect 裡"
 [[proof]]
 id = "sp-6"
 test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 事件照向量檔解碼（ready）"
-origin = "harness/apps/harness/src/sandbox-protocol.ts:177"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:81"
 behavior = "ready 事件解出指令數與 Landlock 版本"
 feature = "ready 事件"
 mutation = "decode-ready-fields-swapped"
@@ -273,7 +276,7 @@ proved = "唯一的斷言"
 [[proof]]
 id = "sp-7"
 test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 事件照向量檔解碼（started）"
-origin = "harness/apps/harness/src/sandbox-protocol.ts:177"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:87"
 behavior = "started 事件解出 id、pid 與 partial"
 feature = "started 事件"
 mutation = "decode-partial-inverted"
@@ -285,7 +288,7 @@ proved = "唯一的斷言"
 [[proof]]
 id = "sp-8"
 test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 事件照向量檔解碼（failed）"
-origin = "harness/native/sandbox-spawner/src/protocol.rs:4"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:52"
 behavior = "failed 事件解出失敗種類 start-dir"
 feature = "第 1 筆 failed：種類 start-dir"
 mutation = "fail-kinds-startdir-exec-swapped"
@@ -297,7 +300,7 @@ proved = "唯一的斷言"
 [[proof]]
 id = "sp-9"
 test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 事件照向量檔解碼（failed） #2"
-origin = "harness/native/sandbox-spawner/src/protocol.rs:4"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:59"
 behavior = "failed 事件解出失敗種類 resource"
 feature = "第 2 筆 failed：種類 resource"
 mutation = "fail-kinds-protocol-resource-swapped"
@@ -340,3 +343,31 @@ why = "第二段剛好收齊第二框，卻留在 rest，frames 是空的"
 at = "src/sandbox-protocol.test.ts:72"
 asserts = 4
 proved = "第 2 個：第二次切出 two!"
+
+[[note]]
+run = "ts-12-0001"
+why = "紅在預期行，但規格沒寫 top（基座拋錯的位置），補上後重跑"
+
+[[note]]
+run = "ts-12-0003"
+why = "同上，補 top 與 literal_note 後重跑"
+
+[[note]]
+run = "ts-12-0007"
+why = "結果不變；出處改到 protocol.rs 講這個事件或種類的那一行，重跑"
+
+[[note]]
+run = "ts-12-0006"
+why = "結果不變；出處改到 protocol.rs 講這個事件或種類的那一行，重跑"
+
+[[note]]
+run = "ts-12-0004"
+why = "結果不變；出處改到 protocol.rs 講這個事件或種類的那一行，重跑"
+
+[[note]]
+run = "ts-12-0008"
+why = "結果不變；出處改到 protocol.rs 講這個事件或種類的那一行，重跑"
+
+[[note]]
+run = "ts-12-0009"
+why = "結果不變；出處改到 protocol.rs 講這個事件或種類的那一行，重跑"
