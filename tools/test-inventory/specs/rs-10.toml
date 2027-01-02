@@ -116,6 +116,178 @@ path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
 old = "        } else {\n            say!(\"停機已經開始"
 new = "        } else {\n            say!(\"停機中又收到停止訊號，所有對話行程與宿主當場 SIGKILL\");\n            self.kill_children();\n            say!(\"停機已經開始"
 
+[[mutation]]
+id = "kill-without-shutdown-cause"
+how = "當場 SIGKILL 對話行程時漏記死因 shutdown"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            conversation.cause.get_or_insert(DeathCause::Shutdown);\n            conversation.proc.kill_now();"
+new = "            conversation.proc.kill_now();"
+
+[[mutation]]
+id = "cause-marked-at-shutdown-start"
+how = "停機一開始就把所有對話行程記成 shutdown，不是決定收的那一刻才記"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        self.shutting_down = true;\n        self.host_restart_at = None;"
+new = "        self.shutting_down = true;\n        for c in &mut self.conversations {\n            c.cause.get_or_insert(DeathCause::Shutdown);\n        }\n        self.host_restart_at = None;"
+
+[[mutation]]
+id = "kill-overwrites-cause"
+how = "當場 SIGKILL 時把原有的死因蓋成 shutdown"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            conversation.cause.get_or_insert(DeathCause::Shutdown);\n            conversation.proc.kill_now();"
+new = "            conversation.cause = Some(DeathCause::Shutdown);\n            conversation.proc.kill_now();"
+
+[[mutation]]
+id = "ensure-in-shutdown-says-evicted"
+how = "停機中的 ensure 回錯死因（evicted）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if self.shutting_down {\n            self.tell_front(&FrontEvent::Down {\n                thread_id: thread,\n                cause: DeathCause::Shutdown,"
+new = "        if self.shutting_down {\n            self.tell_front(&FrontEvent::Down {\n                thread_id: thread,\n                cause: DeathCause::Evicted,"
+
+[[mutation]]
+id = "pdeathsig-term"
+how = "PR_SET_PDEATHSIG 設成 SIGTERM：擋掉 SIGTERM 的子行程在監督行程死後活下來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0"
+new = "libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0"
+
+[[mutation]]
+id = "resend-up-wrong-thread"
+how = "重送 up 時 thread 取錯：永遠拿清單第一個行程的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    let Some(thread) = &conversation.thread else {\n                        continue;\n                    };\n                    front.chan.send"
+new = "                    let Some(thread) = &self.conversations[0].thread else {\n                        continue;\n                    };\n                    front.chan.send"
+
+[[mutation]]
+id = "front-start-exits-4"
+how = "前台起動就失敗時停機的結束碼用錯成宿主失敗的 4"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                self.begin_shutdown(EXIT_FRONT_START);\n                return;\n            }\n            self.front_exited_otherwise"
+new = "                self.begin_shutdown(EXIT_HOST_FAILED);\n                return;\n            }\n            self.front_exited_otherwise"
+
+[[mutation]]
+id = "only-signal-deaths-count-as-otherwise"
+how = "只有以 0 結束的算「別的方式結束過」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "self.front_exited_otherwise |= !start_failed;"
+new = "self.front_exited_otherwise |= !start_failed && exit.code == Some(0);"
+
+[[mutation]]
+id = "clean-exit-not-otherwise"
+how = "以 0 結束的不算「別的方式結束過」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "self.front_exited_otherwise |= !start_failed;"
+new = "self.front_exited_otherwise |= !start_failed && exit.code != Some(0);"
+
+[[mutation]]
+id = "front-limit-four"
+how = "起好之前的失敗上限少一次（5 寫成 4）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "const FRONT_START_FAILURES: u32 = 5;"
+new = "const FRONT_START_FAILURES: u32 = 4;"
+
+[[mutation]]
+id = "every-start-failed-stops"
+how = "以 78 結束就停機，忘了「第一個結束的前台」這個條件"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if start_failed && !self.front_exited_otherwise && !self.shutting_down {"
+new = "if start_failed && !self.shutting_down {"
+
+[[mutation]]
+id = "spawn-failure-stops-at-once"
+how = "前台沒起成時當成起動就失敗，一次就停機"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                if !self.count_front_start_failure() {\n                    self.front_restart_at"
+new = "                if !self.front_exited_otherwise {\n                    self.begin_shutdown(EXIT_FRONT_START);\n                } else if !self.count_front_start_failure() {\n                    self.front_restart_at"
+
+[[mutation]]
+id = "forget-conversation-stage"
+how = "停機梯度漏掉收對話行程那一步"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                !self.conversations.is_empty()\n            }\n            ShutdownStage::Composition"
+new = "                false\n            }\n            ShutdownStage::Composition"
+
+[[mutation]]
+id = "forget-conversation-stage-no-pdeathsig"
+how = "停機漏掉收對話行程，子行程也沒設 PDEATHSIG"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                !self.conversations.is_empty()\n            }\n            ShutdownStage::Composition"
+new = "                false\n            }\n            ShutdownStage::Composition"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0"
+new = "libc::prctl(libc::PR_SET_PDEATHSIG, 0) != 0"
+
+[[mutation]]
+id = "limit-ignores-ready"
+how = "起好過之後仍照上限數前台的失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if self.front_ever_ready || self.shutting_down {"
+new = "if self.shutting_down {"
+
+[[mutation]]
+id = "limit-counts-during-shutdown"
+how = "停機中前台結束也算一次起好之前的失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if self.front_ever_ready || self.shutting_down {"
+new = "if self.front_ever_ready {"
+
+[[mutation]]
+id = "eof-keeps-read-open"
+how = "讀到 EOF 沒關讀端就回去，poll 一直醒"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "                return (frames, None);\n            }\n            self.close_read();"
+new = "                return (frames, None);\n            }\n            return (frames, None);"
+
+[[mutation]]
+id = "audit-falls-back"
+how = "稽核檔開不起來時改寫到 run 目錄裡，照樣起"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let audit = Audit::open(&args.audit)\n"
+new = "let audit = Audit::open(&args.audit)\n        .or_else(|_| Audit::open(&args.run_dir.join(\"audit.jsonl\")))\n"
+
+[[mutation]]
+id = "bad-args-exit-1"
+how = "參數錯回 1（跟起不來混在一起）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "say!(\"{err}\\n用法：{}\", args::USAGE);\n            return 2;"
+new = "say!(\"{err}\\n用法：{}\", args::USAGE);\n            return 1;"
+
+[[mutation]]
+id = "read-without-budget"
+how = "一次讀到 EAGAIN 為止，沒有每次的讀取上限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "match self.receive_up_to(READ_BUDGET) {"
+new = "match self.receive_up_to(usize::MAX) {"
+
+[[mutation]]
+id = "audit-mode-unchecked"
+how = "稽核檔不核權限是不是 0600"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
+old = "meta.uid() != me || meta.mode() & 0o777 != 0o600 {"
+new = "meta.uid() != me {"
+
 [[proof]]
 id = "rs10-001"
 test = "rs:tests/supervisor.rs > ensure_binds_and_reports_the_socket_in_a_private_run_dir"
@@ -237,7 +409,7 @@ why = "它要等 60 秒才收到 SIGTERM，監督行程在 20 秒內沒結束"
 at = "tests/supervisor.rs:728"
 asserts = 4
 proved = "監督行程在期限內結束（不等 60 秒的 eof-grace）"
-top = "tests/supervisor.rs:532"
+top = "tests/supervisor.rs:490"
 
 [[proof]]
 id = "rs10-012"
@@ -285,3 +457,241 @@ at = "tests/supervisor.rs:846"
 asserts = 5
 proved = "stderr 沒有「當場 SIGKILL」"
 
+[[proof]]
+id = "rs10-016"
+test = "rs:tests/supervisor.rs > a_second_stop_signal_before_the_front_answers_is_down_shutdown"
+origin = "harness/native/sandbox-spawner/README.md:71"
+behavior = "停機還在等前台回答時被當場殺掉的，死因是 shutdown"
+mutation = "kill-without-shutdown-cause"
+why = "被 SIGKILL 又沒有死因，判成 crash"
+at = "tests/supervisor.rs:864"
+asserts = 4
+proved = "down 的死因是 Shutdown"
+
+[[proof]]
+id = "rs10-017"
+test = "rs:tests/supervisor.rs > a_conversation_that_dies_by_itself_before_the_front_answers_is_a_crash"
+origin = "harness/native/sandbox-spawner/README.md:87"
+behavior = "死因在決定收的那一刻才記：等前台那段自己結束的是 crash"
+mutation = "cause-marked-at-shutdown-start"
+why = "自己結束的被記成 shutdown"
+at = "tests/supervisor.rs:888"
+asserts = 3
+proved = "down 的死因是 Crash"
+
+[[proof]]
+id = "rs10-018"
+test = "rs:tests/supervisor.rs > a_second_stop_signal_keeps_the_cause_of_a_conversation_already_being_collected"
+origin = "harness/native/sandbox-spawner/README.md:71"
+behavior = "被殺時已經有死因的不蓋掉"
+mutation = "kill-overwrites-cause"
+why = "已經在逐出的被蓋成 shutdown"
+at = "tests/supervisor.rs:928"
+asserts = 4
+proved = "最後一則是 down(evicted)"
+
+[[proof]]
+id = "rs10-019"
+test = "rs:tests/supervisor.rs > ensure_during_shutdown_is_answered_with_shutdown"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:12"
+behavior = "停機中的 ensure 一律回 down(thread, shutdown)"
+mutation = "ensure-in-shutdown-says-evicted"
+why = "回的是 down(evicted)"
+at = "tests/supervisor.rs:956"
+asserts = 2
+proved = "回 down(shutdown)"
+
+[[proof]]
+id = "rs10-020"
+test = "rs:tests/supervisor.rs > sigkilled_supervisor_leaves_no_orphan_conversations"
+origin = "harness/native/sandbox-spawner/README.md:63"
+behavior = "監督行程被 SIGKILL，對話行程跟著死"
+mutation = "pdeathsig-term"
+why = "忽略 SIGTERM 的那一個留下來"
+at = "tests/supervisor.rs:966"
+asserts = 2
+proved = "兩個對話行程都不在"
+
+[[proof]]
+id = "rs10-021"
+test = "rs:tests/supervisor.rs > restarted_front_hears_up_for_every_live_conversation"
+origin = "harness/native/sandbox-spawner/README.md:65"
+behavior = "重起的前台對每條已經 up 的對話行程收到一次 up"
+mutation = "resend-up-wrong-thread"
+why = "兩則 up 的 thread 都是同一個，跟 a、b 各一則不同"
+at = "tests/supervisor.rs:985"
+asserts = 3
+proved = "ups 是 a、b 各自的 up"
+
+[[proof]]
+id = "rs10-022"
+test = "rs:tests/supervisor.rs > a_front_that_fails_to_start_stops_everything_with_6_without_restarting_it"
+origin = "harness/native/sandbox-spawner/README.md:65"
+behavior = "第一個前台以 78 結束就整台停機、回 6，不重起"
+mutation = "front-start-exits-4"
+why = "結束碼是 4"
+at = "tests/supervisor.rs:1019"
+asserts = 4
+proved = "結束碼是 6"
+
+[[proof]]
+id = "rs10-023"
+test = "rs:tests/supervisor.rs > a_front_start_failure_after_another_exit_restarts_it"
+origin = "harness/native/sandbox-spawner/README.md:65"
+behavior = "有前台以別的方式結束過之後，以 78 結束的照舊重起"
+mutation = "only-signal-deaths-count-as-otherwise"
+why = "以 1 結束的不算「別的方式」，下一個 78 就停機，新前台不會連進來"
+at = "tests/supervisor.rs:1040"
+asserts = 4
+proved = "重起之後前台連得進來"
+top = "tests/supervisor.rs:333"
+at_note = "`accept_front` 裡等不到前台就 panic；這條要驗的「重起」只看得到它有沒有連進來"
+
+[[proof]]
+id = "rs10-024"
+test = "rs:tests/supervisor.rs > a_front_start_failure_after_the_front_was_up_restarts_it"
+origin = "harness/native/sandbox-spawner/README.md:65"
+behavior = "起好過的前台結束之後，下一個以 78 結束的照舊重起"
+mutation = "clean-exit-not-otherwise"
+why = "起好過的那一個以 0 結束、不算「別的方式」，下一個 78 就停機"
+at = "tests/supervisor.rs:1057"
+asserts = 3
+proved = "重起之後前台連得進來"
+top = "tests/supervisor.rs:333"
+at_note = "`accept_front` 裡等不到前台就 panic；這條要驗的「重起」只看得到它有沒有連進來"
+
+[[proof]]
+id = "rs10-025"
+test = "rs:tests/supervisor.rs > a_front_that_keeps_crashing_before_it_is_ready_stops_everything"
+origin = "harness/native/sandbox-spawner/README.md:65"
+behavior = "ready 之前前台失敗累到 5 次就停機"
+mutation = "front-limit-four"
+why = "第 4 次就停，稽核只有 4 行前台"
+at = "tests/supervisor.rs:1089"
+asserts = 0
+proved = "輔助函式裡前台行數是 5"
+top = "tests/supervisor.rs:1075"
+at_note = "斷言全在 `assert_gave_up_starting_the_front` 裡"
+
+[[proof]]
+id = "rs10-026"
+test = "rs:tests/supervisor.rs > a_front_that_cannot_start_after_one_crash_stops_everything"
+origin = "harness/native/sandbox-spawner/README.md:65"
+behavior = "crash 一次之後起不來的 78 照樣一次次重起、累到上限"
+mutation = "every-start-failed-stops"
+why = "第二個前台的 78 就停機，稽核只有 2 行"
+at = "tests/supervisor.rs:1104"
+asserts = 0
+proved = "輔助函式裡前台行數是 5"
+top = "tests/supervisor.rs:1075"
+at_note = "斷言全在 `assert_gave_up_starting_the_front` 裡"
+
+[[proof]]
+id = "rs10-027"
+test = "rs:tests/supervisor.rs > a_front_that_cannot_be_spawned_stops_everything"
+origin = "harness/native/sandbox-spawner/README.md:65"
+behavior = "沒起成的前台也算一次，累到 5 次停機"
+mutation = "spawn-failure-stops-at-once"
+why = "第一次沒起成就停，稽核只有 1 行"
+at = "tests/supervisor.rs:1113"
+asserts = 0
+proved = "輔助函式裡前台行數是 5"
+top = "tests/supervisor.rs:1075"
+at_note = "斷言全在 `assert_gave_up_starting_the_front` 裡"
+
+[[proof]]
+id = "rs10-028"
+test = "rs:tests/supervisor.rs > a_front_that_dies_after_hello_but_before_ready_leaves_no_orphan"
+origin = "harness/native/sandbox-spawner/README.md:65"
+behavior = "起好之前連續失敗而停機時，對話行程收乾淨"
+mutation = "forget-conversation-stage"
+why = "停機不收對話行程就結束，結束時它還活著"
+at = "tests/supervisor.rs:1130"
+asserts = 1
+proved = "對話行程不在了"
+
+[[proof]]
+id = "rs10-029"
+test = "rs:tests/supervisor.rs > a_front_that_has_been_ready_keeps_restarting_past_the_limit"
+origin = "harness/native/sandbox-spawner/README.md:65"
+behavior = "起好過一次之後前台的失敗不再算上限"
+mutation = "limit-ignores-ready"
+why = "第 5 次就停機，第 5 次之後的前台不會連進來"
+at = "tests/supervisor.rs:1138"
+asserts = 1
+proved = "六次重起都連得進來"
+rows = 6
+top = "tests/supervisor.rs:333"
+at_note = "`accept_front` 裡等不到前台就 panic；「照舊重起」只看得到它有沒有連進來"
+
+[[proof]]
+id = "rs10-030"
+test = "rs:tests/supervisor.rs > a_stop_during_startup_exits_0_even_at_the_failure_limit"
+origin = "harness/native/sandbox-spawner/README.md:65"
+behavior = "停機中的前台結束不算失敗，結束碼照外部訊號的 0"
+mutation = "limit-counts-during-shutdown"
+why = "停機時結束的前台是第 5 次失敗，結束碼變 6"
+at = "tests/supervisor.rs:1152"
+asserts = 1
+proved = "結束碼是 0"
+
+[[proof]]
+id = "rs10-031"
+test = "rs:tests/supervisor.rs > closed_conversation_stdout_does_not_spin"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:390"
+behavior = "讀到 EOF 就關讀端，不讓它一直被 poll 叫醒"
+mutation = "eof-keeps-read-open"
+why = "EOF 的 fd 一直在 poll 裡，兩秒吃掉上百 tick"
+at = "tests/supervisor.rs:1165"
+asserts = 2
+proved = "兩秒內 CPU 少於 20 tick"
+
+[[proof]]
+id = "rs10-032"
+test = "rs:tests/supervisor.rs > unusable_audit_path_refuses_to_start"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:7"
+behavior = "稽核開不起來就結束、回 1"
+mutation = "audit-falls-back"
+why = "照樣起，/bin/true 前台失敗 5 次後回 6"
+at = "tests/supervisor.rs:1182"
+asserts = 1
+proved = "結束碼是 1"
+
+[[proof]]
+id = "rs10-033"
+test = "rs:tests/supervisor.rs > bad_arguments_exit_2"
+origin = "harness/native/sandbox-spawner/README.md:105"
+behavior = "參數錯回 2"
+mutation = "bad-args-exit-1"
+why = "回 1"
+at = "tests/supervisor.rs:1192"
+asserts = 1
+proved = "結束碼是 2"
+
+[[proof]]
+id = "rs10-034"
+test = "rs:tests/supervisor.rs > flooding_conversation_does_not_starve_the_others"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:13"
+behavior = "一次最多讀 READ_BUDGET，一直寫的對話行程不讓別的餓死"
+mutation = "read-without-budget"
+why = "狂寫的那條讀不完，下一條的 up 一直出不來。餓死只能由期限內收不收得到看出來"
+at = "tests/supervisor.rs:1200"
+asserts = 4
+proved = "狂寫中別的對話照樣起得來"
+top = "tests/supervisor.rs:417"
+at_note = "這一行是 `h.up(\"b\")`，等不到 up 就是餓死；沒有別的斷言能表達"
+
+[[proof]]
+id = "rs10-035"
+test = "rs:tests/supervisor.rs > audit_file_must_be_own_private_regular_file"
+origin = "harness/native/sandbox-spawner/README.md:103"
+behavior = "稽核檔要是自己擁有、0600 的一般檔，不然不起"
+mutation = "audit-mode-unchecked"
+why = "0644 的檔照收，監督行程起來後回 6 而不是 1"
+at = "tests/supervisor.rs:1263"
+asserts = 4
+proved = "0644 的稽核檔讓它回 1"
+
+[[note]]
+run = "rs-10-0009"
+why = "紅在預期的那一行（728），只是跑之前寫的 top 抄錯行號：`wait_exit` 裡的斷言在第 490 行，不是 532。改 top 重跑"
