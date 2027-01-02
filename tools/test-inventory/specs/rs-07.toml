@@ -928,3 +928,389 @@ proved = "第 2 個：被訊號殺掉"
 [[note]]
 run = "rs-07-0037"
 why = "紅的就是唯一的斷言；規格把多行 assert_eq! 寫成參數那一行，敘述開頭是 443"
+
+# ── src/supervisor/cpu.rs ──
+
+[[mutation]]
+id = "cpu-silent-m"
+how = "沉默要超過 after 才算（滿了不算）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "now.saturating_duration_since(heard_at) >= config.after;"
+new = "now.saturating_duration_since(heard_at) > config.after;"
+
+[[proof]]
+id = "cpu-silent"
+test = "rs:src/lib.rs > supervisor::cpu::tests::a_silent_leader_that_keeps_wanting_the_cpu_is_stopped"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:1"
+behavior = "沉默滿 after 而且一直要 CPU 的 leader 被停"
+mutation = "cpu-silent-m"
+why = "剛好沉默 2000ms 時沒停"
+at = "src/supervisor/cpu.rs:214"
+asserts = 2
+proved = "第 1 個：回 Stop"
+
+[[mutation]]
+id = "cpu-wait-dropped-m"
+how = "要 CPU 的量只讀在 CPU 上的時間，漏了等待時間"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "    Some(fields.next()??.saturating_add(fields.next()??))\n"
+new = "    Some(fields.next()??)\n"
+
+[[proof]]
+id = "cpu-wait-dropped"
+test = "rs:src/lib.rs > supervisor::cpu::tests::waiting_on_the_cpu_counts_as_wanting_it"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:4"
+behavior = "在佇列上等 CPU 的時間也算「要 CPU」"
+mutation = "cpu-wait-dropped-m"
+why = "名稱講兩件事：等待時間算進去、合計夠就停。這一份改壞前者：測試直接把合計值餵給 Guard，不經過 demand_ns，看不見。後者看得見（cpu-wait-threshold）。名稱講的只證明得到一半，所以不確定"
+at = "src/supervisor/cpu.rs:224"
+asserts = 1
+proved = "無：這個改壞後仍綠"
+
+[[mutation]]
+id = "cpu-wait-threshold-m"
+how = "忙的門檻寫成整整 1 秒"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "pub const BUSY: f64 = 0.9;"
+new = "pub const BUSY: f64 = 1.0;"
+
+[[proof]]
+id = "cpu-wait-threshold"
+test = "rs:src/lib.rs > supervisor::cpu::tests::waiting_on_the_cpu_counts_as_wanting_it"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:15"
+behavior = "合計每秒 0.95 秒（含等待）超過門檻 0.9，要停"
+mutation = "cpu-wait-threshold-m"
+why = "0.95 不到門檻，沒停。這是名稱裡看得見的那一半；等待時間有沒有被算進去看不見（cpu-wait-dropped），所以不確定"
+at = "src/supervisor/cpu.rs:224"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cpu-sleeps-m"
+how = "只要量得到要 CPU 的量就壓，沒比門檻"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = ".is_some_and(|demand| demand >= BUSY)"
+new = ".is_some()"
+
+[[proof]]
+id = "cpu-sleeps"
+test = "rs:src/lib.rs > supervisor::cpu::tests::a_silent_leader_that_sleeps_is_not_stopped"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:5"
+behavior = "睡著的 leader 沉默再久也不壓"
+mutation = "cpu-sleeps-m"
+why = "要 0 CPU 的也被停"
+at = "src/supervisor/cpu.rs:233"
+asserts = 2
+proved = "第 1 個：回 None"
+
+[[mutation]]
+id = "cpu-under-m"
+how = "忙的門檻抄成 0.8"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "pub const BUSY: f64 = 0.9;"
+new = "pub const BUSY: f64 = 0.8;"
+
+[[proof]]
+id = "cpu-under"
+test = "rs:src/lib.rs > supervisor::cpu::tests::a_leader_just_under_the_threshold_is_not_stopped"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:14"
+behavior = "平均每秒不到 0.9 秒不算一直要 CPU"
+mutation = "cpu-under-m"
+why = "0.85 超過改壞的門檻，被停"
+at = "src/supervisor/cpu.rs:242"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cpu-not-silent-m"
+how = "沉默門檻用了一半的 after"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "now.saturating_duration_since(heard_at) >= config.after;"
+new = "now.saturating_duration_since(heard_at) >= config.after / 2;"
+
+[[proof]]
+id = "cpu-not-silent"
+test = "rs:src/lib.rs > supervisor::cpu::tests::busy_but_not_yet_silent_long_enough_is_not_stopped"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:19"
+behavior = "沉默還沒滿 after 不壓"
+mutation = "cpu-not-silent-m"
+why = "沉默 1999ms 就被停"
+at = "src/supervisor/cpu.rs:250"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cpu-short-span-m"
+how = "漏了取樣跨度要夠長的條件"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "(span >= after / 2 && !span.is_zero())"
+new = "(!span.is_zero())"
+
+[[proof]]
+id = "cpu-short-span"
+test = "rs:src/lib.rs > supervisor::cpu::tests::too_short_a_sample_span_is_not_judged"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:103"
+behavior = "兩筆取樣隔不到 after 的一半不判"
+mutation = "cpu-short-span-m"
+why = "0.4 秒裡要了 0.4 秒就被停"
+at = "src/supervisor/cpu.rs:260"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cpu-unreadable-m"
+how = "量不到要 CPU 的量時當成忙"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = ".is_some_and(|demand| demand >= BUSY)"
+new = ".is_none_or(|demand| demand >= BUSY)"
+
+[[proof]]
+id = "cpu-unreadable"
+test = "rs:src/lib.rs > supervisor::cpu::tests::unreadable_schedstat_never_stops"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:5"
+behavior = "讀不到 schedstat（沒有取樣）就不壓"
+mutation = "cpu-unreadable-m"
+why = "沒有任何取樣也被停"
+at = "src/supervisor/cpu.rs:267"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cpu-alternate-m"
+how = "放它跑的那一段用了 stop 的長度"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "                    until: now + config.run,\n"
+new = "                    until: now + config.stop,\n"
+
+[[proof]]
+id = "cpu-alternate"
+test = "rs:src/lib.rs > supervisor::cpu::tests::stop_and_cont_alternate_on_schedule"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:2"
+behavior = "每一輪停 stop、放 run"
+mutation = "cpu-alternate-m"
+why = "放行期限是 s+150ms 不是 s+100ms"
+at = "src/supervisor/cpu.rs:281"
+asserts = 9
+proved = "第 6 個：放行的期限"
+
+[[mutation]]
+id = "cpu-holding-sample-m"
+how = "取樣時漏了「壓制中不記」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "        if self.hold.is_some() {\n            return;\n        }\n"
+new = ""
+
+[[proof]]
+id = "cpu-holding-sample"
+test = "rs:src/lib.rs > supervisor::cpu::tests::samples_while_holding_are_ignored"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:94"
+behavior = "壓制中不記取樣"
+mutation = "cpu-holding-sample-m"
+why = "last 被停住期間的取樣蓋掉"
+at = "src/supervisor/cpu.rs:295"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cpu-heard-stopped-m"
+how = "聽到它時只解除壓制，取樣沒清"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "        *self = Guard::default();\n"
+new = "        self.hold = None;\n"
+
+[[proof]]
+id = "cpu-heard-stopped"
+test = "rs:src/lib.rs > supervisor::cpu::tests::hearing_it_while_stopped_asks_for_cont_and_clears_everything"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:63"
+behavior = "聽到它就解除壓制、沉默與取樣重新起算"
+mutation = "cpu-heard-stopped-m"
+why = "first 還留著"
+at = "src/supervisor/cpu.rs:306"
+asserts = 5
+proved = "第 3 個：取樣清掉"
+
+[[mutation]]
+id = "cpu-heard-running-m"
+how = "只要在壓制中就回要送 SIGCONT"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "        let stopped = self.stopped();\n        *self"
+new = "        let stopped = self.holding();\n        *self"
+
+[[proof]]
+id = "cpu-heard-running"
+test = "rs:src/lib.rs > supervisor::cpu::tests::hearing_it_while_running_needs_no_signal"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:63"
+behavior = "只有正停著時才要送 SIGCONT"
+mutation = "cpu-heard-running-m"
+why = "放行中聽到它也回 true"
+at = "src/supervisor/cpu.rs:318"
+asserts = 2
+proved = "第 1 個：不用送訊號"
+
+[[mutation]]
+id = "cpu-release-m"
+how = "不是停著的情形也回要送 SIGCONT"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "            _ => false,\n"
+new = "            _ => true,\n"
+
+[[proof]]
+id = "cpu-release"
+test = "rs:src/lib.rs > supervisor::cpu::tests::release_conts_only_when_stopped"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:81"
+behavior = "解除壓制時只有正停著才要送 SIGCONT"
+mutation = "cpu-release-m"
+why = "沒在壓時 release 回 true"
+at = "src/supervisor/cpu.rs:326"
+asserts = 6
+proved = "第 1 個：沒在壓回 false"
+
+[[mutation]]
+id = "cpu-silence-m"
+how = "只扣已結束的停住時間，正在停的那段漏扣"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = ".saturating_sub(self.paused + ongoing)"
+new = ".saturating_sub(self.paused)"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "        let ongoing = match"
+new = "        let _ongoing = match"
+
+[[proof]]
+id = "cpu-silence"
+test = "rs:src/lib.rs > supervisor::cpu::tests::silence_only_counts_time_it_was_let_run"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:111"
+behavior = "停住的時間不算沉默，正在停的那一段也是"
+mutation = "cpu-silence-m"
+why = "停了 50ms 時沉默讀成 2050ms"
+at = "src/supervisor/cpu.rs:347"
+asserts = 4
+proved = "第 1 個：正在停的不算"
+
+[[mutation]]
+id = "cpu-stall-at-m"
+how = "算期限時漏了加上停住的時間"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "(!self.stopped()).then(|| heard_at + stall + self.paused)"
+new = "(!self.stopped()).then(|| heard_at + stall)"
+
+[[proof]]
+id = "cpu-stall-at"
+test = "rs:src/lib.rs > supervisor::cpu::tests::stall_deadline_moves_out_by_the_paused_time"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:121"
+behavior = "stall 的期限往後移停住的時間"
+mutation = "cpu-stall-at-m"
+why = "期限沒往後移 75ms"
+at = "src/supervisor/cpu.rs:367"
+asserts = 3
+proved = "第 3 個：期限加上停住時間"
+
+[[mutation]]
+id = "cpu-stuck-m"
+how = "每次放行把停住時間覆蓋掉而不是累加"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "            Some(Hold::Stopped { since, until }) if until <= now => {\n                self.paused += now"
+new = "            Some(Hold::Stopped { since, until }) if until <= now => {\n                self.paused = now"
+
+[[proof]]
+id = "cpu-stuck"
+test = "rs:src/lib.rs > supervisor::cpu::tests::a_stuck_leader_is_stalled_after_stall_of_run_time"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:7"
+behavior = "stalled 只算放它跑的時間，累計滿 stall 才算"
+mutation = "cpu-stuck-m"
+why = "只扣得到最後一段停住時間，提早滿 stall"
+at = "src/supervisor/cpu.rs:388"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cpu-restart-paused-m"
+how = "重新起算時漏了把累計停住時間歸零"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "        self.paused = Duration::ZERO;\n        if let"
+new = "        if let"
+
+[[proof]]
+id = "cpu-restart-paused"
+test = "rs:src/lib.rs > supervisor::cpu::tests::restart_drops_samples_and_paused_time_but_keeps_holding"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:70"
+behavior = "重新起算時停住時間歸零"
+mutation = "cpu-restart-paused-m"
+why = "名稱講三件事：丟取樣、丟停住時間、照舊壓著。這一份改壞第二件：兩個斷言裡 heard_at 就是 r，沉默最多 25ms，扣得多只會飽和在 0，看不見。其他兩件看得見（cpu-restart-samples）。只證明得到一部分，所以不確定"
+at = "src/supervisor/cpu.rs:402"
+asserts = 4
+proved = "無：這個改壞後仍綠"
+
+[[mutation]]
+id = "cpu-restart-samples-m"
+how = "重新起算時第一筆取樣沒清"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "        self.first = None;\n        self.last = None;\n        self.paused = Duration::ZERO;\n"
+new = "        self.last = None;\n        self.paused = Duration::ZERO;\n"
+
+[[proof]]
+id = "cpu-restart-samples"
+test = "rs:src/lib.rs > supervisor::cpu::tests::restart_drops_samples_and_paused_time_but_keeps_holding"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:70"
+behavior = "重新起算時取樣丟掉"
+mutation = "cpu-restart-samples-m"
+why = "first 還留著。停住時間歸零那一件看不見（cpu-restart-paused），所以不確定"
+at = "src/supervisor/cpu.rs:402"
+asserts = 4
+proved = "第 2 個：first 清掉"
+
+[[mutation]]
+id = "cpu-sum-dropped-m"
+how = "只回在 CPU 上的時間"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "    Some(fields.next()??.saturating_add(fields.next()??))\n"
+new = "    Some(fields.next()??)\n"
+
+[[proof]]
+id = "cpu-sum-dropped"
+test = "rs:src/lib.rs > supervisor::cpu::tests::schedstat_sums_run_and_wait"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:170"
+behavior = "回的是在 CPU 上加上等 CPU 的時間"
+mutation = "cpu-sum-dropped-m"
+why = "名稱講的是相加，兩個斷言只看讀不讀得到（None／is_some），不看數值，看不見。所以不確定"
+at = "src/supervisor/cpu.rs:412"
+asserts = 2
+proved = "無：這個改壞後仍綠"
+
+[[mutation]]
+id = "cpu-sum-path-m"
+how = "讀錯檔：讀 /proc/<pid>/sched"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "format!(\"/proc/{pid}/schedstat\")"
+new = "format!(\"/proc/{pid}/sched\")"
+
+[[proof]]
+id = "cpu-sum-path"
+test = "rs:src/lib.rs > supervisor::cpu::tests::schedstat_sums_run_and_wait"
+origin = "harness/native/sandbox-spawner/src/supervisor/cpu.rs:170"
+behavior = "活著的行程讀得到 schedstat"
+mutation = "cpu-sum-path-m"
+why = "自己的行程也回 None。這只證明「讀得到」；相加那件沒有斷言（cpu-sum-dropped），所以不確定"
+at = "src/supervisor/cpu.rs:412"
+asserts = 2
+proved = "第 2 個：讀得到"
