@@ -2025,19 +2025,19 @@ proved = "迴圈裡帶 `.` 的向量"
 rows = 14
 
 [[mutation]]
-id = "uc-16-m"
+id = "uc-16-m2"
 how = "有日誌沒讀到時照樣拿核准抵掉重進的行數"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
 old = "            true => 0,"
-new = "            true => asks.iter().map(|ask| ask.reentries()).sum(),"
+new = "            true => asks.iter().map(|ask| ask.reentries()).sum::<u64>(),"
 
 [[proof]]
 id = "uc-16"
 test = "rs:host/src/lib.rs > composition::unknown_calls::tests::an_unreadable_sibling_cannot_vouch_for_the_reentries"
 origin = "docs/internals/mcp-host.md:294"
 behavior = "有子代理日誌沒讀到時，被拒絕的呼叫也可能列"
-mutation = "uc-16-m"
+mutation = "uc-16-m2"
 why = "被拒絕那一筆沒列，第 3 行不存在"
 at = "host/src/composition/unknown_calls.rs:2058"
 asserts = 2
@@ -2198,3 +2198,7 @@ at = "host/src/composition/unknown_calls.rs:2851"
 asserts = 1
 proved = "唯一的斷言（1500 個種子）"
 rows = 1500
+
+[[note]]
+run = "rs-01-0109"
+why = "改壞編不過（`sum()` 推不出型別），補上 `sum::<u64>()`"
