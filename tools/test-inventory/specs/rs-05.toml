@@ -2508,7 +2508,7 @@ origin = "docs/internals/kernel-semantics.md:74"
 behavior = "委派只能縮小，超出就整個拒絕"
 mutation = "covers-any-path"
 why = "data 加 etc 被接受"
-at = "host/tests/kernel_grant.rs:519"
+at = "host/tests/kernel_grant.rs:518"
 asserts = 6
 proved = "迴圈裡「路徑跳出去」那一筆"
 rows = 6
@@ -2837,3 +2837,7 @@ at = "host/tests/kernel_grant.rs:858"
 asserts = 4
 proved = "第 1 個：p 是 Sealed"
 
+
+[[note]]
+run = "rs-05-0136"
+why = "紅的就是預期那一個斷言（迴圈裡「路徑跳出去」那一筆），規格把行號寫成 519；assert_eq! 起頭是 518，README 規定 Rust 寫 assert 開頭那一行。改掉重跑"
