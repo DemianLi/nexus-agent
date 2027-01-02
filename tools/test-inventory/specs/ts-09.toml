@@ -318,7 +318,7 @@ new = "export const MCP_SERVER_STATE_MARKER = 'nexus_mcp_state';"
 [[proof]]
 id = "lt-marker"
 test = "ts:src/per-thread.integration.mcp-late-tools.test.ts > 狀態記號 > 鍵是畫面讀的那一個"
-origin = "harness/packages/nexus-tools/src/mcp-server-state.ts:6"
+origin = "harness/packages/nexus-tools/src/mcp-server-state.ts:5"
 behavior = "訊息上放狀態記號的鍵是 `nexus_mcp_server_state`（資料格式，畫面只讀它）"
 mutation = "lt-marker-key-renamed"
 literal_note = "改壞是換一個錯的鍵名，期望值在測試裡，改壞沒有用到它"
@@ -349,20 +349,20 @@ asserts = 9
 proved = "啟動後恰好一行那一個（expect.poll）"
 
 [[mutation]]
-id = "mh-only-new-drops-logged"
-how = "對話組裝時只記「這一次才掉」的列，啟動時已知掉的列不記"
+id = "mh-drop-logged-twice"
+how = "對話組裝時掉列的那一行記了兩次"
 [[mutation.edits]]
 path = "harness/apps/harness/src/serve-run.ts"
 old = "      for (const drop of assemblyDropsOf(threadList.loaded, built.dropped)) {\n        warn(`[組裝]"
-new = "      for (const drop of assemblyDropsOf(threadList.loaded, built.dropped)) {\n        if (!newlyDropped.has(drop.id)) continue;\n        warn(`[組裝]"
+new = "      const drops = assemblyDropsOf(threadList.loaded, built.dropped);\n      for (const drop of [...drops, ...drops]) {\n        warn(`[組裝]"
 
 [[proof]]
 id = "mh-must"
 test = "ts:src/per-thread.integration.mcp-host.test.ts > per-thread：MCP 經宿主連 > failOnStartupError 的列連不上（宣告的偏差）：serve 照常起來，起動報一次掉列，每條 thread 組裝時各試一次、各記一行"
 origin = "docs/internals/process-model.md:318"
 behavior = "`failOnStartupError: true` 的列連不上時，每條 thread 組裝時記一行「這一條沒掛上」"
-mutation = "mh-only-new-drops-logged"
-why = "啟動時已經掉過，組裝時不算新掉，那一行不記，第一條 thread 的行數是 0"
+mutation = "mh-drop-logged-twice"
+why = "第一條 thread 記了兩行，期望恰好一行"
 at = "src/per-thread.integration.mcp-host.test.ts:259"
 asserts = 8
 proved = "第一條 thread 恰好記一行"
@@ -410,8 +410,8 @@ id = "mh-approval-rule-allows"
 how = "要問的工具登記的規則寫成放行"
 [[mutation.edits]]
 path = "harness/packages/nexus-plugin-mcp/src/approval.ts"
-old = "        decision: 'ask',"
-new = "        decision: 'allow',"
+old = "        decision: 'ask',\n        reason: [approvalReason(serverName, rawName)],"
+new = "        decision: 'allow',\n        reason: [approvalReason(serverName, rawName)],"
 
 [[proof]]
 id = "mh-ask"
@@ -444,3 +444,11 @@ at = "src/per-thread.integration.mcp-host.test.ts:784"
 asserts = 19
 proved = "買方管理員的查詢回 403（兩個角色的迴圈裡第二筆）"
 rows = 2
+
+[[note]]
+run = "ts-09-0021"
+why = "「只記這一次才掉的列」仍綠：對話行程裡這一列在那一次組裝仍算新掉的，照樣記一行。換成記兩次"
+
+[[note]]
+run = "ts-09-0026"
+why = "出處行號寫錯（指到下一行），改正後重跑"
