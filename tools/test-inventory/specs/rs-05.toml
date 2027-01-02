@@ -19,7 +19,7 @@ mutation = "declared-name-cap-off-by-one"
 why = "滿 1024 個之後還收下第 1025 個，unwrap_err 拿到 Ok 而恐慌"
 at = "host/tests/kernel_provides_cap.rs:22"
 at_note = "`unwrap_err` 就是在驗第 1025 個名字要被拒，紅在這裡即行為本身"
-asserts = 1
+asserts = 2
 proved = "第 22 行的 unwrap_err（第 1025 個名字要被拒）"
 
 # ── kernel_optional.rs ──
@@ -140,7 +140,7 @@ mutation = "policy-last-rule-wins"
 why = "兩列都符合的表，准的方法反了，跟模型對不上的題數大於 0"
 at = "host/tests/kernel_policy_table.rs:483"
 asserts = 6
-rows = 5
+rows = 108480
 proved = "第 4 個：跟正確模型零差異"
 
 [[mutation]]
@@ -181,7 +181,28 @@ mutation = "bound-not-logged"
 why = "綁定發生了，紀錄裡沒有 Bound"
 at = "host/tests/kernel_graph_log.rs:109"
 asserts = 8
-proved = "第 2 個：紀錄裡有綁定那一筆（重放比對寫在輔助函式，工具認不出位置，沒用它證明）"
+proved = "第 2 個：紀錄裡有綁定那一筆（重放比對那一半見 gl-1-2）"
+
+[[mutation]]
+id = "unwire-not-logged"
+how = "unwire 拿掉接線卻沒記一筆 Unwired"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        if removed {\n            self.graph_log.append(GraphChange::Unwired {\n                consumer,\n                service: service.to_string(),\n            });\n"
+new = "        if removed {\n"
+
+[[proof]]
+id = "gl-1-2"
+test = "rs:host/tests/kernel_graph_log.rs > every_graph_change_is_one_entry_and_replay_rebuilds_the_graph"
+origin = "docs/internals/kernel-semantics.md:62"
+behavior = "接線的每次變動都追加一筆，重放紀錄等於當下的圖"
+mutation = "unwire-not-logged"
+why = "unwire 後紀錄裡沒有 Unwired，重放出來多一條接線"
+at = "host/tests/kernel_graph_log.rs:132"
+top = "host/tests/kernel_graph_log.rs:88"
+at_note = "第 132 行呼叫 assert_replay_matches，第 88 行的斷言就是「重放等於當下的圖」"
+asserts = 8
+proved = "最後一次重放比對（unwire 之後）"
 
 [[mutation]]
 id = "unsubscribe-not-logged"
@@ -238,7 +259,28 @@ mutation = "unbound-not-logged-on-unload"
 why = "綁定從圖上消失，紀錄裡沒有任何 Unbound"
 at = "host/tests/kernel_graph_log.rs:190"
 asserts = 3
-proved = "第 3 個：紀錄裡有 Unbound（接線那一半只有重放比對看得到，斷言在輔助函式，工具認不出位置）"
+proved = "第 3 個：紀錄裡有 Unbound（接線那一半見 gl-4-2）"
+
+[[mutation]]
+id = "released-wires-not-logged"
+how = "fiber 收掉時一起清掉的接線沒記 Unwired"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        for w in gone {\n            self.graph_log.append(GraphChange::Unwired {\n                consumer: w.consumer,\n                service: w.service,\n            });\n        }"
+new = "        drop(gone);"
+
+[[proof]]
+id = "gl-4-2"
+test = "rs:host/tests/kernel_graph_log.rs > unbinding_and_released_wires_are_logged_so_replay_stays_equal"
+origin = "docs/internals/kernel-semantics.md:62"
+behavior = "消費者收掉時清掉的接線也記進紀錄，重放仍等於當下的圖"
+mutation = "released-wires-not-logged"
+why = "圖上接線清掉了，重放出來還在"
+at = "host/tests/kernel_graph_log.rs:194"
+top = "host/tests/kernel_graph_log.rs:88"
+at_note = "第 194 行呼叫 assert_replay_matches，第 88 行的斷言就是「重放等於當下的圖」"
+asserts = 3
+proved = "重放比對（清掉的接線也記了）"
 
 [[mutation]]
 id = "log-compacts-removed-edges"
@@ -267,10 +309,29 @@ origin = "docs/internals/kernel-semantics.md:62"
 behavior = "紀錄只增不減，早先的筆原樣留著"
 mutation = "log-compacts-removed-edges"
 verdict = "uncertain"
-why = "名稱講兩件事，只證明得到一半。「只增」看得見：刪舊筆讓最後的長度變短（第 209 行紅）。「早先的筆不改」沒有守住：first 在只掛提供者時取，那時紀錄是空的，第 205 行比的是兩個空切片；改成往前面插（rs-05-0016）整條仍綠"
+why = "名稱講兩件事，只證明得到一半。「只增」看得見：刪舊筆讓最後的長度變短（第 209 行紅，gl-5）。「早先的筆不改」沒有守住：第 201 行取 first 時只掛了提供者，紀錄是空的，第 205 行比兩個空切片，恆成立；往前面插（rs-05-0016），或解除綁定時就地把舊的 Bound 改寫成 Unbound、不追加（gl-5-2），整條都仍綠"
 at = "host/tests/kernel_graph_log.rs:209"
 asserts = 3
 proved = "第 3 個：紀錄沒變短"
+
+[[mutation]]
+id = "unbind-rewrites-bound"
+how = "解除綁定時就地把舊的 Bound 改寫成 Unbound，不追加"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/graph.rs"
+old = "        let seq = self.entries.len() as u64 + 1;\n"
+new = "        if let GraphChange::Unbound { consumer: c, service: s } = &change {\n            if let Some(old) = self.entries.iter_mut().rev().find(|e| matches!(&e.change, GraphChange::Bound { consumer, service, .. } if consumer == c && service == s)) {\n                old.change = change;\n                return;\n            }\n        }\n        let seq = self.entries.len() as u64 + 1;\n"
+
+[[proof]]
+id = "gl-5-2"
+test = "rs:host/tests/kernel_graph_log.rs > the_log_only_grows_and_earlier_entries_never_change"
+origin = "docs/internals/kernel-semantics.md:62"
+behavior = "早先的筆原樣留著，改不到"
+mutation = "unbind-rewrites-bound"
+verdict = "uncertain"
+why = "整條仍綠：第 201 行的 first 是空的，第 205 行恆成立，第 209 行也沒紅。「早先的筆不改」沒有守住"
+asserts = 3
+proved = "無：早先的筆被改寫看不見"
 
 [[mutation]]
 id = "subscribed-logged-twice"
@@ -463,9 +524,9 @@ new = """        if !f.alive"""
 id = "sim-1-1"
 test = "rs:host/tests/kernel_permission_sim.rs > delegations_never_widen_while_the_tree_changes"
 origin = "docs/internals/kernel-semantics.md:254"
-behavior = "樹一直在變時，委派仍只縮小"
+behavior = "樹一直在變時，超出上一層範圍的委派整個拒絕"
 mutation = "wider-delegation-accepted"
-why = "模擬的 I6 檢查在某個種子抓到違反"
+why = "模擬抓到 I6：多要了方法 c 的委派成功了，子拿得到上一層沒有的方法"
 at = "host/tests/kernel_permission_sim.rs:1149"
 top = "host/tests/kernel_permission_sim.rs:1142"
 at_note = "違反不變量是在輔助函式 simulate_all 第 1142 行恐慌，由第 1149 行呼叫"
@@ -476,9 +537,9 @@ proved = "模擬裡的 I6 檢查"
 id = "sim-1-2"
 test = "rs:host/tests/kernel_permission_sim.rs > delegations_never_widen_while_the_tree_changes"
 origin = "docs/internals/kernel-semantics.md:254"
-behavior = "樹一直在變時，委派仍只縮小"
+behavior = "樹一直在變時，配額超過上一層的委派整個拒絕"
 mutation = "covers-ignores-limits"
-why = "模擬的 I6 檢查在某個種子抓到違反"
+why = "模擬抓到 I6：上一層配額 4，要不限次數的委派成功了"
 at = "host/tests/kernel_permission_sim.rs:1149"
 top = "host/tests/kernel_permission_sim.rs:1142"
 at_note = "違反不變量是在輔助函式 simulate_all 第 1142 行恐慌，由第 1149 行呼叫"
@@ -489,9 +550,9 @@ proved = "模擬裡的 I6 檢查"
 id = "sim-1-3"
 test = "rs:host/tests/kernel_permission_sim.rs > delegations_never_widen_while_the_tree_changes"
 origin = "docs/internals/kernel-semantics.md:254"
-behavior = "樹一直在變時，委派仍只縮小"
+behavior = "樹一直在變時，失效的委派不會自己復活"
 mutation = "revoked-delegation-still-grants"
-why = "模擬的 I6 檢查在某個種子抓到違反"
+why = "模擬抓到 I6：b 第 3 層該沒有授權，失效的委派卻讓它還能用，超過上一層當下的授權"
 at = "host/tests/kernel_permission_sim.rs:1149"
 top = "host/tests/kernel_permission_sim.rs:1142"
 at_note = "違反不變量是在輔助函式 simulate_all 第 1142 行恐慌，由第 1149 行呼叫"
@@ -502,9 +563,9 @@ proved = "模擬裡的 I6 檢查"
 id = "sim-2-1"
 test = "rs:host/tests/kernel_permission_sim.rs > nothing_under_a_sealed_prefix_becomes_usable_again"
 origin = "docs/internals/kernel-semantics.md:255"
-behavior = "封住的前綴底下不會再變得可用"
+behavior = "自己被封住的列，授權不再可用"
 mutation = "sealed-consumer-keeps-grant"
-why = "模擬的 I7 檢查在某個種子抓到違反"
+why = "模擬抓到 I7：ca 自己封住了，authorize 還通過"
 at = "host/tests/kernel_permission_sim.rs:1164"
 top = "host/tests/kernel_permission_sim.rs:1142"
 at_note = "違反不變量是在輔助函式 simulate_all 第 1142 行恐慌，由第 1164 行呼叫"
@@ -515,9 +576,9 @@ proved = "模擬裡的 I7 檢查"
 id = "sim-2-2"
 test = "rs:host/tests/kernel_permission_sim.rs > nothing_under_a_sealed_prefix_becomes_usable_again"
 origin = "docs/internals/kernel-semantics.md:255"
-behavior = "封住的前綴底下不會再變得可用"
+behavior = "指向封住的提供者的授權不再可用"
 mutation = "sealed-provider-keeps-grant"
-why = "模擬的 I7 檢查在某個種子抓到違反"
+why = "模擬抓到 I7：cl 沒有被封，封的是它的提供者，它的方法卻還能用"
 at = "host/tests/kernel_permission_sim.rs:1164"
 top = "host/tests/kernel_permission_sim.rs:1142"
 at_note = "違反不變量是在輔助函式 simulate_all 第 1142 行恐慌，由第 1164 行呼叫"
@@ -527,10 +588,10 @@ proved = "模擬裡的 I7 檢查"
 [[proof]]
 id = "sim-2-3"
 test = "rs:host/tests/kernel_permission_sim.rs > nothing_under_a_sealed_prefix_becomes_usable_again"
-origin = "docs/internals/kernel-semantics.md:255"
-behavior = "封住的前綴底下不會再變得可用"
+origin = "docs/internals/kernel-semantics.md:76"
+behavior = "封住的列不能再掛新的列"
 mutation = "sealed-can-still-register"
-why = "模擬的 I7 檢查在某個種子抓到違反"
+why = "模擬抓到 I7：封住的列還掛得上新的列"
 at = "host/tests/kernel_permission_sim.rs:1164"
 top = "host/tests/kernel_permission_sim.rs:1142"
 at_note = "違反不變量是在輔助函式 simulate_all 第 1142 行恐慌，由第 1164 行呼叫"
@@ -632,24 +693,26 @@ why = "往下失效照 HashSet 順序只走一遍仍綠：漏掉的孫輩委派�
 # ── kernel_cycles.rs ──
 
 [[mutation]]
-id = "waiting-candidates-all-healthy"
-how = "缺服務的候選一律放行，必要依賴繞成一圈的也切換"
+id = "cuts-never-cut"
+how = "找到會繞成圈的選配依賴也不切"
 [[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
-old = "            .filter(|m| !orphaned.iter().any(|(id, _)| id == *m))\n"
-new = "            .filter(|_| false)\n"
+path = "harness/native/sandbox-spawner/host/src/kernel/cuts.rs"
+old = "match path_to(&edges, &providers, at) {"
+new = "match path_to(&edges, &providers, at).filter(|_| false) {"
 
 [[proof]]
 id = "cy-1"
 test = "rs:host/tests/kernel_cycles.rs > every_small_tree_settles_from_a_cold_start_whatever_finishes_first"
 origin = "docs/internals/kernel-semantics.md:47"
-behavior = "每一棵小樹冷啟動都收斂；只有必要依賴繞成一圈的整份退回"
-mutation = "waiting-candidates-all-healthy"
-why = "必要依賴繞成一圈的樹也切換成功，應該整份退回"
-at = "host/tests/kernel_cycles.rs:387"
+behavior = "每一棵小樹冷啟動都停得下來：會繞成圈的選配依賴切掉，不管誰先完成"
+mutation = "cuts-never-cut"
+why = "a、b 互相選配的樹沒切邊，提供者一接上就互相重載，啟動停不下來"
+at = "host/tests/kernel_cycles.rs:374"
 asserts = 5
-proved = "第 4 個：切換與否跟「必要依賴沒繞圈」一致"
+proved = "啟動停得下來（輔助函式 loaded 裡）"
 rows = 738
+top = "host/tests/kernel_cycles.rs:258"
+at_note = "第 374 行呼叫 loaded，第 258 行的斷言「啟動停不下來」就是這條名稱講的「停得下來」"
 
 [[mutation]]
 id = "switch-keeps-old-cuts"
@@ -658,14 +721,6 @@ how = "提交切換後沒換成新樹的切邊清單"
 path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
 old = "            self.cuts = commit.cuts;"
 new = "            let _ = commit.cuts;"
-
-[[mutation]]
-id = "bound-dependents-not-rebuilt"
-how = "綁著換掉的提供者的列不在同一次提交重建"
-[[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
-old = "                        && self\n                            .fiber(kept.id)\n                            .is_some_and(|f| f.committed.iter().any(|(_, uid)| moved.contains(uid)))"
-new = "                        && false"
 
 [[mutation]]
 id = "cut-change-not-rebuilt"
@@ -678,71 +733,58 @@ new = "            f.spec.as_ref().is_some_and(|s| {\n                let mut sa
 [[proof]]
 id = "cy-2-1"
 test = "rs:host/tests/kernel_cycles.rs > every_swap_between_two_row_trees_ends_like_a_cold_start"
-origin = "docs/internals/kernel-semantics.md:105"
-behavior = "任兩棵兩列樹互換，結果跟直接冷啟動後一棵一樣"
+origin = "docs/internals/kernel-semantics.md:46"
+behavior = "換樹後切邊清單是照新樹算的，跟直接冷啟動後一棵一樣"
 mutation = "switch-keeps-old-cuts"
-why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
-at = "host/tests/kernel_cycles.rs:458"
+why = "只有 cut_edges 清單跟冷啟動後一棵不同（沿用舊樹的），樹的樣子一樣"
+at = "host/tests/kernel_cycles.rs:453"
 asserts = 2
-proved = "swap 裡的比對"
+proved = "swap 裡切邊清單的比對"
 top = "host/tests/kernel_cycles.rs:428"
-at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
-rows = 2500
-
-[[proof]]
-id = "cy-2-2"
-test = "rs:host/tests/kernel_cycles.rs > every_swap_between_two_row_trees_ends_like_a_cold_start"
-origin = "docs/internals/kernel-semantics.md:103"
-behavior = "任兩棵兩列樹互換，結果跟直接冷啟動後一棵一樣"
-mutation = "bound-dependents-not-rebuilt"
-why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
-at = "host/tests/kernel_cycles.rs:458"
-asserts = 2
-proved = "swap 裡的比對"
-top = "host/tests/kernel_cycles.rs:428"
-at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
+at_note = "比對寫在輔助函式 swap 裡，由第 453 行呼叫"
 rows = 2500
 
 [[proof]]
 id = "cy-2-3"
 test = "rs:host/tests/kernel_cycles.rs > every_swap_between_two_row_trees_ends_like_a_cold_start"
 origin = "docs/internals/kernel-semantics.md:105"
-behavior = "任兩棵兩列樹互換，結果跟直接冷啟動後一棵一樣"
+behavior = "要切的依賴換了一條的列在同一次提交重建，換樹才停得下來"
 mutation = "cut-change-not-rebuilt"
-why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
-at = "host/tests/kernel_cycles.rs:458"
+why = "只有切邊變了的列沒重建，舊的圈留著，提交停不下來；紅在 commit 裡，還沒走到 swap 的比對"
+at = "host/tests/kernel_cycles.rs:453"
 asserts = 2
-proved = "swap 裡的比對"
-top = "host/tests/kernel_cycles.rs:428"
-at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
+proved = "提交停得下來"
+top = "host/tests/kernel_cycles.rs:265"
+at_note = "第 453 行呼叫 swap，它呼叫的 commit 在第 265 行斷言「提交停不下來」"
 rows = 2500
+
+[[proof]]
+id = "cy-2-5"
+test = "rs:host/tests/kernel_cycles.rs > every_swap_between_two_row_trees_ends_like_a_cold_start"
+origin = "harness/native/sandbox-spawner/host/tests/kernel_cycles.rs:418"
+origin_note = "文件沒寫「熱換後的樣子跟直接冷啟動一樣」，只有測試檔的這行註解寫了"
+behavior = "任兩棵兩列樹互換，停下來的樣子跟直接冷啟動後一棵一樣"
+mutation = "published-names-not-notified"
+why = "提交切換後沒通知依賴這個名字的列，該綁上的沒綁上，樣子跟冷啟動不同"
+at = "host/tests/kernel_cycles.rs:453"
+top = "host/tests/kernel_cycles.rs:427"
+at_note = "比對寫在輔助函式 swap 裡，由第 453 行呼叫"
+asserts = 2
+rows = 2500
+proved = "swap 裡樣子的比對"
 
 [[proof]]
 id = "cy-3-1"
 test = "rs:host/tests/kernel_cycles.rs > sampled_swaps_between_three_row_trees_end_like_a_cold_start"
-origin = "docs/internals/kernel-semantics.md:105"
-behavior = "抽樣的三列樹互換，結果跟直接冷啟動後一棵一樣"
+origin = "docs/internals/kernel-semantics.md:46"
+behavior = "換樹後切邊清單是照新樹算的，跟直接冷啟動後一棵一樣"
 mutation = "switch-keeps-old-cuts"
-why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
-at = "host/tests/kernel_cycles.rs:506"
+why = "只有 cut_edges 清單跟冷啟動後一棵不同（沿用舊樹的），樹的樣子一樣"
+at = "host/tests/kernel_cycles.rs:504"
 asserts = 1
-proved = "swap 裡的比對"
+proved = "swap 裡切邊清單的比對"
 top = "host/tests/kernel_cycles.rs:428"
-at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
-rows = 20000
-
-[[proof]]
-id = "cy-3-2"
-test = "rs:host/tests/kernel_cycles.rs > sampled_swaps_between_three_row_trees_end_like_a_cold_start"
-origin = "docs/internals/kernel-semantics.md:103"
-behavior = "抽樣的三列樹互換，結果跟直接冷啟動後一棵一樣"
-mutation = "bound-dependents-not-rebuilt"
-why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
-at = "host/tests/kernel_cycles.rs:506"
-asserts = 1
-proved = "swap 裡的比對"
-top = "host/tests/kernel_cycles.rs:428"
-at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
+at_note = "比對寫在輔助函式 swap 裡，由第 504 行呼叫"
 rows = 20000
 
 [[proof]]
@@ -751,13 +793,28 @@ test = "rs:host/tests/kernel_cycles.rs > sampled_swaps_between_three_row_trees_e
 origin = "docs/internals/kernel-semantics.md:105"
 behavior = "抽樣的三列樹互換，結果跟直接冷啟動後一棵一樣"
 mutation = "cut-change-not-rebuilt"
-why = "換樹後跟冷啟動後一棵不同，swap 裡的比對抓到"
-at = "host/tests/kernel_cycles.rs:506"
+why = "換樹後跟冷啟動後一棵的樣子真的不同（b、c 綁到的依賴不一樣），swap 裡的比對抓到"
+at = "host/tests/kernel_cycles.rs:504"
 asserts = 1
-proved = "swap 裡的比對"
+proved = "swap 裡樣子的比對"
 top = "host/tests/kernel_cycles.rs:428"
-at_note = "比對寫在輔助函式 swap 裡，由這一行之前的迴圈呼叫"
+at_note = "比對寫在輔助函式 swap 裡，由第 504 行呼叫"
 rows = 20000
+
+[[proof]]
+id = "cy-3-5"
+test = "rs:host/tests/kernel_cycles.rs > sampled_swaps_between_three_row_trees_end_like_a_cold_start"
+origin = "harness/native/sandbox-spawner/host/tests/kernel_cycles.rs:418"
+origin_note = "文件沒寫「熱換後的樣子跟直接冷啟動一樣」，只有測試檔的這行註解寫了"
+behavior = "抽樣的三列樹互換，停下來的樣子跟直接冷啟動後一棵一樣"
+mutation = "published-names-not-notified"
+why = "提交切換後沒通知依賴這個名字的列，該綁上的沒綁上，樣子跟冷啟動不同"
+at = "host/tests/kernel_cycles.rs:504"
+top = "host/tests/kernel_cycles.rs:427"
+at_note = "比對寫在輔助函式 swap 裡，由第 504 行呼叫"
+asserts = 1
+rows = 20000
+proved = "swap 裡樣子的比對"
 
 [[mutation]]
 id = "rebuild-every-kept-row"
@@ -833,7 +890,7 @@ mutation = "cut-change-treated-as-config-change"
 why = "停在等待的候選被當成不健康，整份退回"
 at = "host/tests/kernel_cycles.rs:626"
 asserts = 11
-proved = "換版本又調順序那一次提交成功（第一次切邊真的換了的地方）"
+proved = "換版本又調順序那一次提交成功（有 b 但版本不合，靠這條規則才放行）"
 
 [[mutation]]
 id = "cut-counts-as-awaited"
@@ -951,42 +1008,9 @@ asserts = 5
 proved = "第 3 個：同一列兩條照宣告順序"
 
 
-[[mutation]]
-id = "missing-service-candidates-fail"
-how = "只缺服務的候選也算不健康，整份退回"
-[[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
-old = "            .filter(|m| !orphaned.iter().any(|(id, _)| id == *m))\n"
-new = "            .filter(|_| true)\n"
-
-[[proof]]
-id = "cy-2-4"
-test = "rs:host/tests/kernel_cycles.rs > every_swap_between_two_row_trees_ends_like_a_cold_start"
-origin = "docs/internals/kernel-semantics.md:107"
-behavior = "換樹要換得成：大多數熱換不該被退回、停在舊樹上"
-mutation = "missing-service-candidates-fail"
-why = "許多應該切換的熱換被退回，沒有變成後一棵冷啟動的樣子"
-at = "host/tests/kernel_cycles.rs:458"
-asserts = 2
-proved = "換得成的次數下限（逐次比對寫在輔助函式 swap 裡，工具認不出位置）"
-rows = 2500
-
-[[proof]]
-id = "cy-3-4"
-test = "rs:host/tests/kernel_cycles.rs > sampled_swaps_between_three_row_trees_end_like_a_cold_start"
-origin = "docs/internals/kernel-semantics.md:107"
-behavior = "抽樣的熱換要換得成：超過四分之一切換成功"
-mutation = "missing-service-candidates-fail"
-why = "許多應該切換的熱換被退回，沒有變成後一棵冷啟動的樣子"
-at = "host/tests/kernel_cycles.rs:506"
-asserts = 1
-proved = "換得成的次數下限（逐次比對寫在輔助函式 swap 裡，工具認不出位置）"
-rows = 20000
-
-
 [[note]]
 run = "rs-05-0035"
-why = "預期 617（拿掉 b）那一步就退回，實際前三步照過：那幾步 a 的切邊沒有變，第一次切邊真的換了是 626 的「換版本又調順序」，紅在它的 commit 斷言"
+why = "預期 617（拿掉 b）那一步就退回，實際前三步照過。a 的切邊在 619（拿掉 c）那一步就變了（覆核在 only_cuts_changed 成立時插 panic 量到的），那一步沒紅是因為當時 b 已經沒有人提供，a 只是缺服務，本來就放行；626 有 b 但版本不合，才靠這條規則，紅在它的 commit 斷言"
 
 [[note]]
 run = "rs-05-0036"
@@ -1697,7 +1721,7 @@ behavior = "葉子列 apply 逾時時請求殺葉子"
 mutation = "apply-timeout-no-kill"
 why = "時限到了沒有殺葉子的請求"
 at = "host/tests/kernel_leaf.rs:344"
-asserts = 4
+asserts = 5
 proved = "到了時限要有 kill 請求"
 at_note = "`.expect` 就是驗「到了時限要殺葉子」，紅在這裡即行為本身"
 
@@ -1778,23 +1802,23 @@ asserts = 6
 proved = "第 1 個：沒有違反"
 
 [[mutation]]
-id = "stale-hook-ignored"
-how = "關掉「丟棄過時回報」的突變開關沒作用"
+id = "accept-records-current-era"
+how = "收下 applied 回報時記當下的世代，而不是回報帶的世代"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
-old = "let strict = x.mutation.drop_stale;"
-new = "let strict = true;"
+old = "Outcome::Applied => Slot::Active { era: report.era },"
+new = "Outcome::Applied => Slot::Active { era: x.era },"
 
 [[proof]]
 id = "lf-12"
 test = "rs:host/tests/kernel_leaf.rs > mutations::not_dropping_stale_reports_breaks_i1"
 origin = "docs/internals/kernel-semantics.md:249"
 behavior = "不丟過時回報時模擬抓得到 I1"
-mutation = "stale-hook-ignored"
-why = "開關沒作用，沒有任何種子違反"
-at = "host/tests/kernel_leaf.rs:453"
+mutation = "accept-records-current-era"
+why = "不丟過時回報時，舊世代的 applied 被記成當下世代，模擬看不出指向舊世代，第一個違反不再是 I1"
+at = "host/tests/kernel_leaf.rs:454"
 asserts = 2
-proved = "第 1 個：有種子違反"
+proved = "第 2 個：第一個違反是 I1"
 
 [[mutation]]
 id = "atomic-hook-ignored"
@@ -1815,15 +1839,24 @@ at = "host/tests/kernel_leaf.rs:468"
 asserts = 2
 proved = "第 1 個：有種子違反"
 
+[[mutation]]
+id = "applying-counts-as-done"
+how = "LeafRow::poll 把還在途的 apply 也當成好了，不等葉子回報"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "Slot::Active { .. } => {\n                if let Some(provide)"
+new = "Slot::Active { .. } | Slot::Applying(_) => {\n                if let Some(provide)"
+
 [[proof]]
 id = "lf-14"
 test = "rs:host/tests/kernel_leaf.rs > mutations::ordering_by_the_leafs_reports_instead_of_the_kernel_breaks_i3_or_i4"
 origin = "docs/internals/kernel-semantics.md:251"
 behavior = "依賴順序不由內核排時，模擬抓得到 I3 或 I4"
-verdict = "uncertain"
-why = "這條驗的是模擬本身的辨別力。「內核不排順序」這個突變寫在測試的輔助程式裡（不給 inject），產品在那時看不到任何依賴；沒有哪一行產品程式的像樣錯誤會決定它抓不抓得到。能讓它紅的只有讓模擬什麼都不做之類的改法，不像真的錯"
+why = "指令一發出去就當 apply 成功，葉子的回報不再決定先後；模擬的第一個違反不是 I3 或 I4"
 asserts = 2
-proved = "無：做不到像真的改壞"
+proved = "第 2 個：第一個違反是 I3 或 I4"
+mutation = "applying-counts-as-done"
+at = "host/tests/kernel_leaf.rs:479"
 
 [[mutation]]
 id = "leaf-bound-reports-own-row"
@@ -1882,6 +1915,7 @@ at = "host/tests/kernel_leaf.rs:591"
 asserts = 2
 proved = "多欄位那一筆要被拒"
 rows = 8
+at_note = "這一行是 `panic!`：該被拒的宣告被收下時走到這裡，紅在這裡就是「要被拒絕」本身"
 
 
 # ── kernel_event.rs ──
@@ -2190,6 +2224,7 @@ at = "host/tests/kernel_event.rs:822"
 asserts = 2
 proved = "多欄位那一筆要被拒"
 rows = 8
+at_note = "這一行是 `panic!`：該被拒的宣告被收下時走到這裡，紅在這裡就是「要被拒絕」本身"
 
 [[proof]]
 id = "ev-17-1"
@@ -2197,12 +2232,12 @@ test = "rs:host/tests/kernel_event.rs > simulated_trees_dispatch_in_tree_order_a
 origin = "docs/internals/kernel-semantics.md:127"
 behavior = "隨機的樹經重起與提交，派發仍照樹的順序"
 mutation = "listeners-in-registration-order"
-why = "check_dispatch 裡比對呼叫順序時紅"
+why = "check_dispatch 裡 waterfall 的輸出順序比對紅：各 listener 接力的順序變了"
 at = "host/tests/kernel_event.rs:995"
 asserts = 1
-proved = "check_dispatch 裡的順序比對"
-top = "host/tests/kernel_event.rs:953"
-at_note = "順序比對寫在輔助函式 check_dispatch 第 953 行，由這一行呼叫"
+proved = "check_dispatch 裡 waterfall 的輸出順序比對"
+top = "host/tests/kernel_event.rs:950"
+at_note = "waterfall 的輸出順序比對寫在輔助函式 check_dispatch 第 950 行，由第 995 行呼叫"
 rows = 300
 
 [[proof]]
@@ -2225,12 +2260,12 @@ test = "rs:host/tests/kernel_event.rs > simulated_trees_dispatch_in_tree_order_a
 origin = "docs/internals/kernel-semantics.md:127"
 behavior = "隨機的樹經重起與提交，派發仍照樹的順序"
 mutation = "restart-moves-to-end"
-why = "check_dispatch 裡比對呼叫順序時紅"
+why = "check_dispatch 裡 waterfall 的輸出順序比對紅：各 listener 接力的順序變了"
 at = "host/tests/kernel_event.rs:995"
 asserts = 1
-proved = "check_dispatch 裡的順序比對"
-top = "host/tests/kernel_event.rs:953"
-at_note = "順序比對寫在輔助函式 check_dispatch 第 953 行，由這一行呼叫"
+proved = "check_dispatch 裡 waterfall 的輸出順序比對"
+top = "host/tests/kernel_event.rs:950"
+at_note = "waterfall 的輸出順序比對寫在輔助函式 check_dispatch 第 950 行，由第 995 行呼叫"
 rows = 300
 
 
@@ -2651,23 +2686,23 @@ asserts = 1
 proved = "唯一的斷言"
 
 [[mutation]]
-id = "host-read-ignores-seal"
-how = "宿主讀服務不查主體是不是被封住"
+id = "seal-waits-for-unload"
+how = "封住要等 fiber 卸載才算數，還掛著的不算封住"
 [[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
-old = "        if self.grants.subject_sealed(subject) {\n            return Err(KernelError::Expired);\n        }\n        let uid"
-new = "        let uid"
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = ".is_some_and(|f| self.grants.subject_sealed(&f.subject))\n    }\n\n    pub(crate) fn serving"
+new = ".is_some_and(|f| f.state != State::Active && self.grants.subject_sealed(&f.subject))\n    }\n\n    pub(crate) fn serving"
 
 [[proof]]
 id = "gr-22"
 test = "rs:host/tests/kernel_grant.rs > revoking_a_prefix_expires_existing_bindings_at_once"
 origin = "docs/internals/kernel-semantics.md:76"
 behavior = "封住前綴後授權當下回 Expired，不等 run"
-mutation = "host-read-ignores-seal"
-why = "宿主讀封住主體回的不是 Expired"
-at = "host/tests/kernel_grant.rs:681"
+mutation = "seal-waits-for-unload"
+why = "ca 已經綁著、還沒卸載，封住後讀服務仍回 Ok(())，該回 Expired"
+at = "host/tests/kernel_grant.rs:678"
 asserts = 21
-proved = "宿主 service_for 回 Expired 那一個"
+proved = "已經綁著的 ca 讀服務當下回 Expired"
 
 [[mutation]]
 id = "delegated-seal-ignored"
@@ -2868,3 +2903,27 @@ why = "紅在預期的行；之後why 寫得含糊，改成照實得值寫，規
 [[note]]
 run = "rs-05-0101"
 why = "紅在預期的行；之後why 寫得不通，改成照實得值寫，規格變了所以重跑"
+
+[[note]]
+run = "rs-05-0020"
+why = "紅在預期的行；之後照覆核量到的結果改寫 why，規格變了所以重跑"
+
+[[note]]
+run = "rs-05-0086"
+why = "紅在預期的行；之後補 at_note，規格變了所以重跑"
+
+[[note]]
+run = "rs-05-0103"
+why = "紅在預期的行；之後補 at_note，規格變了所以重跑"
+
+[[note]]
+run = "rs-05-0094"
+why = "紅在預期的行；覆核指出可以不靠測試開關，改成產品裡像真的錯（accept-records-current-era），重跑"
+
+[[note]]
+run = "rs-05-0141"
+why = "紅在預期的行，但改壞弄壞的是宿主不經綁定讀服務，不是名稱講的「已經綁著的當下失效」（覆核退回）；改用 seal-waits-for-unload"
+
+[[note]]
+run = "rs-05-0152"
+why = "紅在預期的行，但改壞弄壞的是「必要依賴繞成一圈要整份退回」，不是名稱講的「都停得下來」（覆核退回）；改用 cuts-never-cut"
