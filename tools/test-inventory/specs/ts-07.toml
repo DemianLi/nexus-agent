@@ -2648,3 +2648,120 @@ why = "紅在預期的那一行，拋錯的位置在測試檔的輔助函式（a
 [[note]]
 run = "ts-07-0138"
 why = "紅在預期的那一行，拋錯的位置在測試檔的輔助函式（active／droppedMessage／dropped），第一版沒寫 top；補上後重跑"
+
+# ── kernel-tree-commit.integration.test.ts ──
+
+[[mutation]]
+id = "kc-config-empty"
+how = "送進內核時設定寫死成 {}"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "config: config ?? {},"
+new = "config: {},"
+
+[[proof]]
+id = "p-kc-config"
+test = "ts:src/kernel-tree-commit.integration.test.ts > 組合模式：清單上 v2 的列經內核 commit 組裝，不經 Cordis（#3027） > 清單的設定照樣帶進內核，列掛起來、工具登進樹，Loader 裡沒有這一列"
+origin = "docs/internals/process-model.md:151"
+behavior = "清單上這一列的設定帶進內核，掛起來的就是那份設定"
+mutation = "kc-config-empty"
+why = "插件拿到預設值，apply 記下的後綴不是「？」"
+at = "src/kernel-tree-commit.integration.test.ts:125"
+asserts = 3
+proved = "第 3 個：apply 用清單的設定"
+
+[[mutation]]
+id = "kc-no-abort"
+how = "收掉一列時沒中止它的 signal"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = "    scope.controller.abort();\n"
+new = ""
+
+[[proof]]
+id = "p-kc-swap"
+test = "ts:src/kernel-tree-commit.integration.test.ts > 組合模式：清單上 v2 的列經內核 commit 組裝，不經 Cordis（#3027） > 改設定：先掛新的、再收舊的，換掉之後工具還在、那一列仍然起著"
+origin = "docs/internals/process-model.md:151"
+behavior = "改設定後舊的那一份被收掉（abort）"
+mutation = "kc-no-abort"
+why = "舊的那份沒收到 abort，poll 等到逾時"
+at = "src/kernel-tree-commit.integration.test.ts:136"
+asserts = 7
+proved = "第 4 個：poll 到 abort:？"
+
+[[mutation]]
+id = "kc-tool-release-noop"
+how = "工具的收回函式什麼都不做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return this.#provider.adopt(treeId(rowId), tool, options);"
+new = "this.#provider.adopt(treeId(rowId), tool, options);\n    return () => {};"
+
+[[proof]]
+id = "p-kc-disable"
+test = "ts:src/kernel-tree-commit.integration.test.ts > 組合模式：清單上 v2 的列經內核 commit 組裝，不經 Cordis（#3027） > 停用：那一列被收掉，工具撤回；再啟用又掛上"
+origin = "docs/internals/plugin-contract.md:130"
+behavior = "停用那一列後它的工具撤回"
+mutation = "kc-tool-release-noop"
+why = "停用後工具還在"
+at = "src/kernel-tree-commit.integration.test.ts:148"
+asserts = 6
+proved = "第 3 個：工具撤回"
+
+[[mutation]]
+id = "kc-lose-reason"
+how = "提交被拒時丟掉內核給的原因"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "reject(error instanceof Error ? error.message : String(error));"
+new = "reject('提交被拒');"
+
+[[proof]]
+id = "p-kc-refuse"
+test = "ts:src/kernel-tree-commit.integration.test.ts > 組合模式：清單上 v2 的列經內核 commit 組裝，不經 Cordis（#3027） > 葉子拒掛：提交被拒，原因進 dropped，舊的那一列沒動"
+origin = "docs/internals/process-model.md:151"
+behavior = "葉子拒掛時整份提交被拒，原因進 dropped"
+mutation = "kc-lose-reason"
+why = "訊息裡沒有「照設定拒絕掛上」"
+at = "src/kernel-tree-commit.integration.test.ts:160"
+asserts = 6
+proved = "第 4 個：原因進 dropped 訊息"
+
+[[mutation]]
+id = "kc-no-fs-handle"
+how = "可從樹上取的宿主服務清單漏了 fs"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "  fsToken.name,\n  approvalChannelToken.name,"
+new = "  approvalChannelToken.name,"
+
+[[proof]]
+id = "p-kc-host"
+test = "ts:src/kernel-tree-commit.integration.test.ts > 組合模式：清單上 v2 的列經內核 commit 組裝，不經 Cordis（#3027） > 宿主服務：v2 的列要的 agentLoop、fs、approvalChannel、sessionLookup 從樹上取，列起得來"
+origin = "harness/apps/harness/src/kernel-tree.ts:84"
+behavior = "宿主服務的 handle 從葉子的樹上取，要它的列起得來"
+mutation = "kc-no-fs-handle"
+why = "fs 的 handle 沒給，那一列掛不起來，dropped 不是空的"
+at = "src/kernel-tree-commit.integration.test.ts:170"
+rows = 4
+asserts = 4
+proved = "第 1 個：列起得來"
+
+[[mutation]]
+id = "kc-snapshot-disabled"
+how = "快照漏看停用旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-snapshot.ts"
+old = ": declared.disabled === true || entry?.disabled === true"
+new = ": false"
+
+[[proof]]
+id = "p-kc-snapshot"
+test = "ts:src/kernel-tree-commit.integration.test.ts > 組合模式：清單上 v2 的列經內核 commit 組裝，不經 Cordis（#3027） > 對照快照：內核那一側的列掛起來是 mounted、被拒是 dropped（apply）、停用是 disabled"
+origin = "harness/apps/harness/src/plugin-snapshot.ts:69"
+behavior = "停用的列在快照上是 disabled"
+mutation = "kc-snapshot-disabled"
+why = "停用的列顯示成 mounted"
+at = "src/kernel-tree-commit.integration.test.ts:205"
+asserts = 4
+proved = "第 4 個：停用是 disabled"
