@@ -1,0 +1,136 @@
+# rs-09（#4854）：sandbox-spawner 的 supervisor 與整合測試 92 條。格式見 ../README.md。
+
+# ── src/supervisor/process.rs（7 條）──
+
+[[mutation]]
+id = "oom-constant-changed-bytes-not"
+how = "把 oom_score_adj 的常數調成 900，忘了一起改寫進檔的位元組"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "pub const KILL_FIRST_OOM_SCORE_ADJ: i32 = 800;"
+new = "pub const KILL_FIRST_OOM_SCORE_ADJ: i32 = 900;"
+
+[[proof]]
+id = "proc-1"
+test = "rs:src/lib.rs > supervisor::process::tests::the_written_bytes_are_the_constant"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:50"
+behavior = "寫進 oom_score_adj 檔的位元組要跟常數是同一個數字"
+mutation = "oom-constant-changed-bytes-not"
+why = "常數變了、寫進檔的位元組還是舊的，實際調到的值就跟比較用的門檻不一樣"
+at = "src/supervisor/process.rs:591"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "oom-parse-drops-sign"
+how = "讀繼承的 oom_score_adj 時丟了負號"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "Some(if negative { -value } else { value })"
+new = "Some(if negative { value } else { value })"
+
+[[proof]]
+id = "proc-2"
+test = "rs:src/lib.rs > supervisor::process::tests::oom_score_adj_parses_what_proc_gives"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:88"
+behavior = "照 /proc 給的格式讀出繼承的 oom_score_adj（含負數），讀不懂回 None"
+mutation = "oom-parse-drops-sign"
+why = "-1000 會讀成 1000，繼承了負值的行程就被當成已經到門檻而不寫"
+at = "src/supervisor/process.rs:602"
+asserts = 8
+proved = "第 3 個：-1000 讀成負數"
+
+[[mutation]]
+id = "finish-closes-at-once"
+how = "finish 寫一次就當場關寫端，沒等排著的寫完"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "        self.finishing = true;\n        self.flush();"
+new = "        self.flush();\n        self.close_write();"
+
+[[proof]]
+id = "proc-3"
+test = "rs:src/lib.rs > supervisor::process::tests::finish_writes_what_is_queued_before_eof"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:378"
+behavior = "finish 是排著的寫完才關寫端，對方先讀完整框再讀到 EOF"
+mutation = "finish-closes-at-once"
+why = "pipe 滿了還有排著的，當場關掉就丟掉剩下的"
+at = "src/supervisor/process.rs:629"
+asserts = 4
+proved = "第 2 個：finish 之後寫端還開著"
+
+[[mutation]]
+id = "tap-line-reset-per-chunk"
+how = "每讀到一塊 stderr 就重設行緩衝，跨兩次讀的那一行接不起來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "    fn scan(&mut self, mut chunk: &[u8]) {\n"
+new = "    fn scan(&mut self, mut chunk: &[u8]) {\n        self.line.clear();\n"
+
+[[proof]]
+id = "proc-4"
+test = "rs:src/lib.rs > supervisor::process::tests::stderr_tap_finds_the_heap_line_split_across_reads"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:453"
+behavior = "V8 的 heap 訊息一行跨兩次讀也找得到"
+mutation = "tap-line-reset-per-chunk"
+why = "第二塊進來時前半行被清掉，剩下的後半不是以 FATAL ERROR 開頭"
+at = "src/supervisor/process.rs:652"
+asserts = 2
+proved = "第 1 個：切成兩塊的那一行"
+
+[[mutation]]
+id = "heap-prefix-anywhere"
+how = "heap 訊息的開頭改成「行裡任何地方有就算」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "            && line.starts_with(HEAP_LINE_PREFIX)"
+new = "            && line.windows(HEAP_LINE_PREFIX.len()).any(|window| window == HEAP_LINE_PREFIX)"
+
+[[proof]]
+id = "proc-5"
+test = "rs:src/lib.rs > supervisor::process::tests::heap_words_in_the_middle_of_a_line_or_long_ago_do_not_count"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:483"
+behavior = "只有以 heap 訊息開頭、夠短、又在 stderr 尾端的行才算"
+mutation = "heap-prefix-anywhere"
+why = "工具轉印出來、夾在行中間的那句話會被當成行程自己的 heap 訊息"
+at = "src/supervisor/process.rs:671"
+asserts = 5
+proved = "第 1 個：那句話夾在行中間"
+
+[[mutation]]
+id = "receive-error-drops-frames"
+how = "框太大回錯時，沒把前面已經切出來的框一起交回"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "return (frames, Some(err));"
+new = "return (Vec::new(), Some(err));"
+
+[[proof]]
+id = "proc-6"
+test = "rs:src/lib.rs > supervisor::process::tests::receive_all_returns_the_frames_cut_before_an_oversized_one"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:399"
+behavior = "receive_all 出錯時連出錯之前切好的框一起回"
+mutation = "receive-error-drops-frames"
+why = "壞框之前對方好好送出的兩框會整批不見"
+at = "src/supervisor/process.rs:721"
+asserts = 3
+proved = "第 1 個：前兩框還在"
+
+[[mutation]]
+id = "receive-swallows-error"
+how = "receive 遇到錯誤只交出切好的框，忘了回錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "(_, Some(err)) => Err(err),"
+new = "(frames, Some(_)) => Ok(frames),"
+
+[[proof]]
+id = "proc-7"
+test = "rs:src/lib.rs > supervisor::process::tests::receive_reports_an_oversized_frame_as_an_error"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:391"
+behavior = "框太大要回錯，讀端關掉"
+mutation = "receive-swallows-error"
+why = "呼叫的一方看不到錯，之後的位元組已經對不上卻當成正常"
+at = "src/supervisor/process.rs:741"
+asserts = 2
+proved = "第 1 個：receive 回錯"
