@@ -915,3 +915,145 @@ at = "host/tests/session_log.rs:542"
 asserts = 3
 proved = "第 3 個（迴圈）：別種事件不算"
 rows = 8
+
+# ── pair_leaf.rs（8 條）──
+
+[[mutation]]
+id = "pl-finish-drops-value"
+how = "回葉子的成功結果時丟掉值，回 null"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "        self.reply(their.wire, outcome);\n        Ok(())"
+new = "        self.reply(their.wire, outcome.map(|_| Value::Null));\n        Ok(())"
+
+[[proof]]
+id = "pl-roundtrip"
+test = "rs:host/tests/pair_leaf.rs > 握手之後兩個方向各一來一回"
+origin = "harness/native/sandbox-spawner/README.md:271"
+behavior = "葉子叫組合行程，回來的結果就是組合行程回的值"
+mutation = "pl-finish-drops-value"
+why = "葉子收到的是 null"
+at = "host/tests/pair_leaf.rs:234"
+asserts = 5
+proved = "第 1 個：葉子收到的結果"
+
+[[mutation]]
+id = "pl-pid-timeout-silent-close"
+how = "等不到葉子 pid 逾時時默默關掉，不回 retry_later"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "            (Some(_), None) if expired => {\n                Verdict::Refuse(RejectCode::RetryLater, \"還沒有葉子的 pid\")\n            }"
+new = "            (Some(_), None) if expired => Verdict::Gone,"
+
+[[proof]]
+id = "pl-early"
+test = "rs:host/tests/pair_leaf.rs > 葉子比_pid_早到_被要求稍後再試_pid_到了就進去"
+origin = "harness/native/sandbox-spawner/README.md:270"
+behavior = "比葉子 pid 早到的連線等不到 pid 就回 retry_later，葉子退避重連"
+mutation = "pl-pid-timeout-silent-close"
+why = "葉子看到的是沒收到任何框就斷（dropped），不是 retry_later"
+at = "host/tests/pair_leaf.rs:259"
+asserts = 5
+proved = "第 2 個：葉子這一次的結局是 retry_later"
+
+[[mutation]]
+id = "pl-wrong-pid-identity"
+how = "pid 不對回成 identity（葉子不重試）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "Some((RejectCode::RetryLater, \"pid 不對\"))"
+new = "Some((RejectCode::Identity, \"pid 不對\"))"
+
+[[proof]]
+id = "pl-unread-hello"
+test = "rs:host/tests/pair_leaf.rs > 組合行程沒讀_hello_就回_rejected_並關_葉子照_retry_later_判"
+origin = "harness/native/sandbox-spawner/README.md:269"
+behavior = "pid 不是手上那一個時回 retry_later，葉子退避重連而不是放棄"
+mutation = "pl-wrong-pid-identity"
+why = "葉子第一次被拒就放棄，印了 failed"
+at = "host/tests/pair_leaf.rs:282"
+asserts = 3
+proved = "第 1 個：葉子沒有放棄"
+
+[[mutation]]
+id = "pl-second-retryable"
+how = "同一個 pid 的第二條連線回成可重試"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "Verdict::Refuse(RejectCode::Protocol, \"已經有連線\")"
+new = "Verdict::Refuse(RejectCode::RetryLater, \"已經有連線\")"
+
+[[proof]]
+id = "pl-second"
+test = "rs:host/tests/pair_leaf.rs > 同一個_pid_再連一條被拒_不重試_原來那條不動"
+origin = "harness/native/sandbox-spawner/README.md:269"
+behavior = "同一個 pid 在已有驗過的連線時再連一條，以 protocol 拒絕、不重試，原來那條照用"
+mutation = "pl-second-retryable"
+why = "第二條一直重試到啟動時限，結局是 retry_later 不是 rejected"
+at = "host/tests/pair_leaf.rs:307"
+asserts = 8
+proved = "第 1 個：第二條的結局是 rejected"
+
+[[mutation]]
+id = "pl-peer-gone-wrong-error"
+how = "斷線時還沒回的呼叫用一般的 Error 結算"
+[[mutation.edits]]
+path = "harness/packages/nexus-host-bridge/src/pair-client.ts"
+old = "        error: new PairPeerGoneError(`呼叫送出之後連線斷了（${reason.detail}），結果不明`),"
+new = "        error: new Error(`呼叫送出之後連線斷了（${reason.detail}），結果不明`),"
+
+[[proof]]
+id = "pl-drop"
+test = "rs:host/tests/pair_leaf.rs > 驗過之後組合行程關連線_葉子的呼叫收成對方不在_不重連"
+origin = "harness/packages/nexus-host-bridge/src/pair-client.ts:31"
+behavior = "連線斷了，葉子還沒回的呼叫以 PairPeerGoneError 結算，不重連"
+mutation = "pl-peer-gone-wrong-error"
+why = "葉子收到的錯名是 Error"
+at = "host/tests/pair_leaf.rs:341"
+asserts = 5
+proved = "第 1 個：錯的種類是對方不在"
+
+[[mutation]]
+id = "pl-reject-closes-at-once"
+how = "排了 rejected 就整條關掉，不留著讓對方讀"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "        closing.flush();\n        if !closing.open() {\n            return;\n        }"
+new = "        closing.flush();\n        if closing.open() {\n            return;\n        }"
+
+[[proof]]
+id = "pl-reject-race"
+test = "rs:host/tests/pair_leaf.rs > 收下就拒絕_葉子不讀就寫_hello_每一條都讀得到_rejected"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:16"
+behavior = "收下連線就拒絕時，葉子不讀就寫也每一條都讀得到 rejected"
+mutation = "pl-reject-closes-at-once"
+why = "葉子寫 hello 時連線已關，讀不到 rejected"
+at = "host/tests/pair_leaf.rs:370"
+at_note = "斷言寫在 assert_every_connection_read_the_rejection 裡，這一行是本條走進它的呼叫"
+top = "host/tests/pair_leaf.rs:415"
+asserts = 0
+proved = "輔助函式：全部讀到 rejected"
+
+[[proof]]
+id = "pl-reject-oversized"
+test = "rs:host/tests/pair_leaf.rs > 框太大被拒_葉子不讀就寫_每一條都讀得到_rejected"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:19"
+behavior = "框太大被拒時（通道讀端已關），每一條仍讀得到 rejected"
+mutation = "pl-reject-closes-at-once"
+why = "拒絕後整條關掉，葉子讀不到 rejected"
+at = "host/tests/pair_leaf.rs:384"
+at_note = "斷言寫在 assert_every_connection_read_the_rejection 裡，這一行是本條走進它的呼叫"
+top = "host/tests/pair_leaf.rs:415"
+asserts = 0
+proved = "輔助函式：全部讀到 rejected"
+
+[[proof]]
+id = "pl-probe-usage"
+test = "rs:host/tests/pair_leaf.rs > 拒絕探針的第三個參數打錯就以_2_退出"
+origin = "none"
+origin_note = "文件沒寫：守的是測試用的探針 pair-reject-probe.ts 自己的參數檢查，不是產品行為"
+behavior = "測試探針的第三個參數打錯就以 2 退出"
+verdict = "uncertain"
+why = "被驗的 pair-reject-probe.ts 只給 pair_leaf.rs 起（檔頭如此寫），是測試的一部分；沒有一行產品程式被走到，改它等於改測試"
+asserts = 1
+proved = "無：沒有產品程式可改壞"
