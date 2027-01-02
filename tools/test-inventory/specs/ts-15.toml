@@ -46,6 +46,7 @@ test = "ts:src/supervisor-request-gate.test.ts > SupervisorRequestGate > 上限 
 origin = "harness/apps/harness/src/supervisor-request-gate.ts:5"
 behavior = "監督行程給的上限是 0 時，`acquire` 當場給、不送任何框"
 mutation = "gate-zero-still-sends"
+literal_note = "新值的 'acquire' 是這條通道上唯一的取名額框種類，產品別處本來就送它；改壞只看「上限是 0 或沒有 send」，不看測試資料"
 why = "名額照樣當場給、limit 照樣是 0，只有送出的框多了一筆 acquire，所以紅在 sent 是空陣列那一行"
 at = "src/supervisor-request-gate.test.ts:31"
 asserts = 2
