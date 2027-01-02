@@ -3150,8 +3150,8 @@ id = "child-provisions-count-undeclared"
 how = "子插件提供的服務一律當成沒宣告"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
-old = "                    let undeclared = !row\\n"
-new = "                    let undeclared = f.key.is_none() || !row\\n"
+old = "                    let undeclared = !row\n"
+new = "                    let undeclared = f.key.is_none() || !row\n"
 
 [[note]]
 run = "rs-04-0143"
@@ -3163,7 +3163,7 @@ how = "要收掉的提供者只有宣告過服務的才不給候選綁"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
 old = "        if candidate && self.under_doomed(provider) {"
-new = "        if candidate\\n            && self.under_doomed(provider)\\n            && self\\n                .fiber(provider)\\n                .is_some_and(|f| f.spec.as_ref().is_some_and(|s| !s.provides.is_empty()))\\n        {"
+new = "        if candidate\n            && self.under_doomed(provider)\n            && self\n                .fiber(provider)\n                .is_some_and(|f| f.spec.as_ref().is_some_and(|s| !s.provides.is_empty()))\n        {"
 
 [[note]]
 run = "rs-04-0175"
@@ -3174,7 +3174,7 @@ id = "wires-not-moved-at-switch"
 how = "切換時沒把指向被換掉列的接線移到替代"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
-old = "        for (consumer, service, provider) in self.wires() {\\n            if let Some(&successor) = commit.successors.get(&provider) {\\n                let _ = self.wire(consumer, &service, successor);\\n            }\\n        }\\n"
+old = "        for (consumer, service, provider) in self.wires() {\n            if let Some(&successor) = commit.successors.get(&provider) {\n                let _ = self.wire(consumer, &service, successor);\n            }\n        }\n"
 new = ""
 
 [[note]]
