@@ -269,6 +269,7 @@ why = "聚合的話 forward 要等對方收尾才回，而對方要測試讀到�
 verdict = "uncertain"
 asserts = 2
 proved = "無：壞掉時是逾時，不是斷言紅"
+literal_note = "data、end 是 Node 串流的事件名，改壞靠它們收整份本文，跟這個案例的資料無關"
 
 [[mutation]]
 id = "fwd-abort-not-wired"
@@ -360,8 +361,8 @@ origin = "harness/apps/harness/src/front-forward.ts:136"
 behavior = "前台收完回應才關連線；對方提早回時前台收尾的寫入不能變成錯誤"
 mutation = "fwd-agent-default-close"
 why = "對方回完就關，前台收尾的空寫入打在關掉的連線上，forward 以 EPIPE 拒絕"
-at = "src/front-forward.test.ts:251"
-at_note = "這一行是要驗的動作本身：名稱講的是「照樣拿到回應」，forward 拋就是拿不到"
+at = "src/front-forward.test.ts:245"
+at_note = "245 是測試自己包住 socket 寫入的那個 done(error)：收尾的空寫入失敗（EPIPE）從這裡傳回去，forward 因此拒絕。這就是名稱講的「照樣拿到回應」沒做到，錯誤堆疊裡唯一的測試行就是它"
 asserts = 3
 proved = "照樣拿到回應（forward 不拋）"
 
@@ -391,3 +392,7 @@ why = "改壞是 forget 把別的 socket 也切掉。測試紅了，但拋的是
 [[note]]
 run = "ts-02-0012"
 why = "改壞是 close 只收第一個 socket。另一條沒切，await expect(...).rejects 永遠不回，整條逾時，報在 it.each 那一行（183），不是斷言紅，不算。換一種改壞"
+
+[[note]]
+run = "ts-02-0015"
+why = "預期紅在 251（await forward 那一行），實際堆疊裡唯一的測試行是 245：錯是 EPIPE，在測試包住的寫入回呼 done(error) 傳出，forward 以它拒絕。是同一件要驗的事（拿不到回應），不是別的斷言，改寫預期的行，改壞不變，重跑"
