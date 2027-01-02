@@ -723,3 +723,1033 @@ why = "紅了，但預期寫錯：at 寫成外層迴圈的 1700 行，實際最�
 [[note]]
 run = "rs-09-0034"
 why = "紅在預期那一行，但出處寫到空行（28），改成常數的檔案註解 29 行後重跑"
+
+# ── tests/spawner.rs（54 條）──
+
+[[mutation]]
+id = "panic-hook-chains-default"
+how = "裝 panic hook 時順手保留預設 hook，訊息照印"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/child.rs"
+old = "    std::panic::set_hook(Box::new(on_panic));\n"
+new = "    let previous = std::panic::take_hook();\n    std::panic::set_hook(Box::new(move |info| {\n        previous(info);\n        on_panic(info)\n    }));\n"
+
+[[mutation]]
+id = "status-now-not-updated"
+how = "狀態 fd 搬到 fd 3 之後忘了更新 hook 要寫的 fd"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/child.rs"
+old = "    STATUS_NOW.store(STATUS_FD, Ordering::Relaxed);\n"
+new = ""
+
+[[mutation]]
+id = "status-now-not-set-first"
+how = "裝 hook 之前忘了先設好要寫的狀態 fd"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/child.rs"
+old = "    STATUS_NOW.store(p.status, Ordering::Relaxed);\n"
+new = ""
+
+[[mutation]]
+id = "chdir-failure-as-sandbox"
+how = "起點進不去被報成沙箱不可用"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/child.rs"
+old = "fail(STATUS_FD, FailKind::StartDir, errno(), \"chdir\");"
+new = "fail(STATUS_FD, FailKind::SandboxUnavailable, errno(), \"chdir\");"
+
+[[mutation]]
+id = "emit-failure-ignored"
+how = "事件寫不出去時沒記下來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "            self.lost = true;\n"
+new = ""
+
+[[mutation]]
+id = "shutdown-forgets-pending"
+how = "關機時還在等 stdio 的要求沒回結局"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        for id in waiting {\n            self.fail(id, FailKind::Resource, 0, \"spawner 結束\");\n        }\n"
+new = "        drop(waiting);\n"
+
+[[mutation]]
+id = "launching-signal-dropped"
+how = "fork 了但還沒 exec 時收到的訊號直接丟掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "Phase::Launching => child.queued.push(signo),"
+new = "Phase::Launching => {}"
+
+[[mutation]]
+id = "pending-signal-dropped"
+how = "還沒 fork（在等 stdio）時收到的訊號沒排進去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "                    p.queued.push(signo);\n"
+new = "                    let _ = (p, signo);\n"
+
+[[mutation]]
+id = "unix-socket-allowed"
+how = "放寬 seccomp：不擋 AF_UNIX，連自我檢查那一項一起拿掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/seccomp.rs"
+old = "    p.deny_arg0_eq(libc::SYS_socket, libc::AF_UNIX as u32, eperm);\n"
+new = ""
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "[(libc::AF_INET, libc::EACCES), (libc::AF_UNIX, libc::EPERM)]"
+new = "[(libc::AF_INET, libc::EACCES)]"
+
+[[mutation]]
+id = "signal-scope-off"
+how = "訊號 scope 的版本門檻寫成大於 6"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/landlock.rs"
+old = "if abi >= ABI::V6 {"
+new = "if abi > ABI::V6 {"
+
+[[mutation]]
+id = "bad-request-ignored"
+how = "看不懂的要求只印一行就繼續"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "eprintln!(\"nexus-sandbox-spawner: 看不懂的要求：{}\", e.0);\n                                s.shutdown(&cpath);\n"
+new = "eprintln!(\"nexus-sandbox-spawner: 看不懂的要求：{}\", e.0);\n"
+
+[[mutation]]
+id = "unopenable-writable-skipped"
+how = "打不開的寫根默默跳過"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/landlock.rs"
+old = "        rules.push(rule(path, AccessFs::from_all(abi), abi)?);\n"
+new = "        if let Ok(found) = rule(path, AccessFs::from_all(abi), abi) {\n            rules.push(found);\n        }\n"
+
+[[mutation]]
+id = "group-never-killed"
+how = "收尾只殺 leader，不殺整個群組"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        unsafe {\n            libc::kill(-child.pid, libc::SIGKILL);\n            libc::waitpid"
+new = "        unsafe {\n            libc::kill(child.pid, libc::SIGKILL);\n            libc::waitpid"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "                libc::kill(-pid, libc::SIGKILL);\n"
+new = ""
+
+[[mutation]]
+id = "peer-pid-unchecked"
+how = "接連線時只核 uid，沒核 pid"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "if !ok || cred.pid != self.parent || cred.uid != self.uid {"
+new = "if !ok || cred.uid != self.uid {"
+
+[[mutation]]
+id = "say-uses-eprintln"
+how = "單次模式的訊息改用 eprintln!"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "    write_all(2, format!(\"{line}\\n\").as_bytes());"
+new = "    eprintln!(\"{line}\");"
+
+[[mutation]]
+id = "exec-errno-collapsed"
+how = "exec 全部候選失敗時一律回 ENOENT"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/child.rs"
+old = "        if saw_eacces { libc::EACCES } else { last },\n"
+new = "        libc::ENOENT,\n"
+
+[[mutation]]
+id = "exec-sigpipe-left-ignored"
+how = "--exec 忘了把 SIGPIPE 還原"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        libc::signal(libc::SIGPIPE, libc::SIG_DFL);\n        if libc::syscall(libc::SYS_close_range"
+new = "        if libc::syscall(libc::SYS_close_range"
+
+[[mutation]]
+id = "exec-drops-writable"
+how = "--exec 上 Landlock 時漏傳寫根"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "landlock::restrict_self(abi, &request.readable, &request.writable)"
+new = "landlock::restrict_self(abi, &request.readable, &[])"
+
+[[mutation]]
+id = "exec-unknown-flag-skipped"
+how = "--exec 遇到不認得的旗標就跳過"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "_ => return Err(format!(\"不認得 {}\", flag.to_string_lossy())),"
+new = "_ => continue,"
+
+[[mutation]]
+id = "exec-root-not-canonical"
+how = "--exec 只查根存在，沒查是不是 realpath"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "if std::fs::canonicalize(path).ok().as_deref() != Some(path) {"
+new = "if !path.exists() {"
+
+[[mutation]]
+id = "exec-no-landlock-runs-anyway"
+how = "沒有 Landlock 時 --exec 只講一聲就照跑"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "die(\"這台主機沒有 Landlock\".to_string());"
+new = "say(format_args!(\"這台主機沒有 Landlock\"));"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "if let Err(e) = landlock::restrict_self(abi, &request.readable, &request.writable) {\n        die"
+new = "if abi < 1 {\n    } else if let Err(e) = landlock::restrict_self(abi, &request.readable, &request.writable) {\n        die"
+
+[[mutation]]
+id = "exec-seccomp-failure-tolerated"
+how = "--exec 裝不上 seccomp 只講一聲就照跑"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "die(format!(\"seccomp：{e}\"));"
+new = "say(format_args!(\"seccomp：{e}\"));"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        die(e);\n    }"
+new = "        say(format_args!(\"{e}\"));\n    }"
+
+[[mutation]]
+id = "exec-closes-stdio"
+how = "--exec 關 fd 從 0 開始，把 stdio 也關了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "if libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32) != 0 {"
+new = "if libc::syscall(libc::SYS_close_range, 0u32, u32::MAX, 0u32) != 0 {"
+
+[[mutation]]
+id = "exec-partial-silent"
+how = "部分強制時不講"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "if abi < landlock::WANTED_ABI {\n        say("
+new = "if abi < 1 {\n        say("
+
+[[mutation]]
+id = "flock-releases-on-exit"
+how = "拿到鎖之後結束前又放掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "if unsafe { libc::flock(3, operation) } == 0 {\n"
+new = "if unsafe { libc::flock(3, operation) } == 0 {\n        unsafe { libc::flock(3, libc::LOCK_UN) };\n"
+
+[[mutation]]
+id = "flock-any-error-is-contended"
+how = "任何失敗都回「別人握著」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "if code == libc::EWOULDBLOCK {"
+new = "if code != 0 {"
+
+[[mutation]]
+id = "funlock-relocks"
+how = "--funlock 傳成上鎖的操作"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "flock_inherited(libc::LOCK_UN);"
+new = "flock_inherited(libc::LOCK_EX | libc::LOCK_NB);"
+
+[[mutation]]
+id = "lock-errno-not-printed"
+how = "失敗時沒把 errno 印到 stdout"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "    println!(\"{code}\");\n    std::process::exit(FLOCK_FAILED);"
+new = "    std::process::exit(FLOCK_FAILED);"
+
+[[mutation]]
+id = "full-access-still-landlocked"
+how = "全權模式也上 Landlock"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "landlock: (r.mode != Mode::FullAccess).then_some(self.abi),"
+new = "landlock: Some(self.abi),"
+
+[[mutation]]
+id = "guard-no-pdeathsig"
+how = "--guard 忘了設 PDEATHSIG"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);\n        if libc::getppid() != caller {\n            die(\"呼叫端已經不在\");"
+new = "        if libc::getppid() != caller {\n            die(\"呼叫端已經不在\");"
+
+[[mutation]]
+id = "guard-new-session"
+how = "--guard 也像 --exec 一樣開新 session"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);\n        if libc::getppid() != caller {\n            die(\"呼叫端已經不在\");"
+new = "        libc::setsid();\n        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);\n        if libc::getppid() != caller {\n            die(\"呼叫端已經不在\");"
+
+[[mutation]]
+id = "guard-exit-codes-swapped"
+how = "--guard 的 127 與 126 寫反"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "unsafe { libc::execvp(pointers[0], pointers.as_ptr()) };\n    let err = std::io::Error::last_os_error();\n    say(format_args!(\"nexus-sandbox-spawner: exec：{err}\"));\n    std::process::exit(if err.raw_os_error() == Some(libc::ENOENT) {\n        127\n    } else {\n        126"
+new = "unsafe { libc::execvp(pointers[0], pointers.as_ptr()) };\n    let err = std::io::Error::last_os_error();\n    say(format_args!(\"nexus-sandbox-spawner: exec：{err}\"));\n    std::process::exit(if err.raw_os_error() == Some(libc::ENOENT) {\n        126\n    } else {\n        127"
+
+[[mutation]]
+id = "missing-pidfd-tolerated"
+how = "啟動時不把缺 pidfd_open 當成不可用"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "return errno() == libc::ENOSYS;"
+new = "return false;"
+
+[[mutation]]
+id = "any-pidfd-error-unavailable"
+how = "pidfd_open 任何錯都當成核心不支援"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "return errno() == libc::ENOSYS;"
+new = "return true;"
+
+[[mutation]]
+id = "spawner-starts-thread"
+how = "spawner 主迴圈前起了一條背景執行緒"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "    let mut input: Vec<u8> = Vec::new();\n\n    loop {\n        if s.lost {"
+new = "    let mut input: Vec<u8> = Vec::new();\n    std::thread::spawn(|| loop {\n        std::thread::park();\n    });\n\n    loop {\n        if s.lost {"
+
+[[mutation]]
+id = "partial-never-reported"
+how = "Started 一律報完整強制"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "partial: r.mode != Mode::FullAccess && self.abi < landlock::WANTED_ABI,"
+new = "partial: false,"
+
+[[mutation]]
+id = "group-leader-leaves-session"
+how = "為了脫離終端，先回父行程的組再 setsid"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        if libc::setsid() < 0 && libc::getsid(0) != libc::getpid() {"
+new = "        libc::setpgid(0, libc::getppid());\n        if libc::setsid() < 0 && libc::getsid(0) != libc::getpid() {"
+
+[[mutation]]
+id = "controlling-tty-accepted"
+how = "有控制終端也放行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "                Ok(0) => {}\n"
+new = "                Ok(_) => {}\n"
+
+[[mutation]]
+id = "setsid-eperm-fatal"
+how = "setsid 失敗一律當錯，沒考慮已經是 session 長"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        if libc::setsid() < 0 && libc::getsid(0) != libc::getpid() {"
+new = "        if libc::setsid() < 0 {"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "if err.raw_os_error() != Some(libc::EPERM) {"
+new = "if err.raw_os_error().is_some() {"
+
+[[mutation]]
+id = "duplicate-id-only-pending"
+how = "查 id 重複時漏了正在跑的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "                if self.children.contains_key(&id)\n                    || self.pending"
+new = "                if self.pending"
+
+[[mutation]]
+id = "readonly-gets-writable"
+how = "唯讀模式也拿到寫根"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "writable: if r.mode == Mode::WorkspaceWrite {"
+new = "writable: if r.mode != Mode::FullAccess {"
+
+[[mutation]]
+id = "stdio-fds-not-closed"
+how = "spawn 之後沒關這筆的 fd"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        // 先關再送事件：對方收到 `Failed` 時，這筆的 fd 已經還了。\n        p.close_all();\n"
+new = "        // 先關再送事件：對方收到 `Failed` 時，這筆的 fd 已經還了。\n"
+
+[[mutation]]
+id = "clone3-not-denied"
+how = "漏了把 clone3 回 ENOSYS"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/seccomp.rs"
+old = "    p.deny(libc::SYS_clone3, errno(libc::ENOSYS));\n"
+new = ""
+
+[[mutation]]
+id = "workspace-write-unsandboxed"
+how = "只有唯讀模式才上 Landlock"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "landlock: (r.mode != Mode::FullAccess).then_some(self.abi),"
+new = "landlock: (r.mode == Mode::ReadOnly).then_some(self.abi),"
+
+[[mutation]]
+id = "seccomp-failure-tolerated"
+how = "裝不上過濾器或自我檢查不過只印一行就繼續"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = ".unwrap_or_else(|e| unavailable(e.raw_os_error().unwrap_or(0), &format!(\"seccomp: {e}\")));"
+new = ".unwrap_or(0);"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        unavailable(0, &e);\n"
+new = "        eprintln!(\"{e}\");\n"
+
+[[mutation]]
+id = "signal-only-leader"
+how = "訊號只送給 leader"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "Phase::Running => unsafe {\n                            libc::kill(-child.pid, signo);"
+new = "Phase::Running => unsafe {\n                            libc::kill(child.pid, signo);"
+
+[[mutation]]
+id = "exit-code-dropped"
+how = "正常結束時忘了取結束碼"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "(libc::WEXITSTATUS(st), 0)"
+new = "(0, 0)"
+
+[[mutation]]
+id = "no-landlock-check-only-readonly"
+how = "沒有 Landlock 時只擋唯讀模式"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "if r.mode != Mode::FullAccess && self.abi < 1 {"
+new = "if r.mode == Mode::ReadOnly && self.abi < 1 {"
+
+[[mutation]]
+id = "x32-not-killed"
+how = "漏了擋 x32"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/seccomp.rs"
+old = "        p.0.push(insn(JSET_K, 0, 1, X32_SYSCALL_BIT));\n        p.0.push(insn(RET_K, 0, 0, KILL_PROCESS));\n"
+new = ""
+
+[[proof]]
+id = "sp-panic-msg"
+test = "rs:tests/spawner.rs > a_child_panic_message_does_not_reach_the_tools_stderr"
+origin = "harness/native/sandbox-spawner/src/child.rs:46"
+behavior = "子行程 panic 的訊息不印進工具的 stderr"
+mutation = "panic-hook-chains-default"
+why = "預設 hook 寫 fd 2，late 那一點 fd 2 已經是工具的 stderr"
+at = "tests/spawner.rs:1275"
+asserts = 1
+proved = "唯一自己寫的斷言：stderr 是空的"
+
+[[proof]]
+id = "sp-panic-late"
+test = "rs:tests/spawner.rs > a_child_panicking_after_the_status_fd_moved_is_a_failed_start"
+origin = "harness/native/sandbox-spawner/src/child.rs:41"
+behavior = "狀態 fd 搬走之後的 panic 仍報成 Failed"
+mutation = "status-now-not-updated"
+why = "紀錄寫到已經被 close_range 關掉的舊 fd，父行程讀到 EOF 就報 Started"
+at = "tests/spawner.rs:1257"
+asserts = 0
+proved = "輔助函式裡：事件是 Failed"
+at_note = "斷言都在輔助函式裡（top）；at 是這條測試唯一的一行呼叫"
+top = "tests/spawner.rs:1220"
+
+[[proof]]
+id = "sp-panic-early"
+test = "rs:tests/spawner.rs > a_child_panicking_before_setsid_is_a_failed_start"
+origin = "harness/native/sandbox-spawner/src/child.rs:85"
+behavior = "最早的步驟 panic 也報成 Failed"
+mutation = "status-now-not-set-first"
+why = "紀錄寫到 -1，父行程讀到 EOF 就報 Started"
+at = "tests/spawner.rs:1252"
+asserts = 0
+proved = "輔助函式裡：事件是 Failed"
+at_note = "斷言都在輔助函式裡（top）；at 是這條測試唯一的一行呼叫"
+top = "tests/spawner.rs:1220"
+
+[[proof]]
+id = "sp-startdir"
+test = "rs:tests/spawner.rs > a_missing_start_dir_is_not_reported_as_sandbox_unavailable"
+origin = "harness/native/sandbox-spawner/src/child.rs:128"
+behavior = "起點不存在要報成起點的問題"
+mutation = "chdir-failure-as-sandbox"
+why = "kind 變成 SandboxUnavailable，Node 端會以為沙箱壞了"
+at = "tests/spawner.rs:590"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-reader-outlives"
+test = "rs:tests/spawner.rs > a_reader_that_outlives_the_first_events_still_ends_the_spawner"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:35"
+behavior = "前幾筆事件寫得出去、之後讀者才走，spawner 一樣要結束"
+mutation = "emit-failure-ignored"
+why = "讀者走了之後寫事件失敗沒人理，spawner 一直活著"
+at = "tests/spawner.rs:1391"
+asserts = 2
+proved = "第 1 個：結束碼 0"
+
+[[proof]]
+id = "sp-lost-channel"
+test = "rs:tests/spawner.rs > losing_the_event_channel_ends_the_spawner"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:35"
+behavior = "事件寫不出去就收尾結束"
+mutation = "emit-failure-ignored"
+why = "一開始就沒有讀者，寫失敗沒人理，spawner 不結束"
+at = "tests/spawner.rs:1369"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-pending-fails"
+test = "rs:tests/spawner.rs > a_request_still_waiting_for_stdio_fails_when_the_spawner_stops"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:30"
+behavior = "關機時還在等 stdio 的要求收到 Failed"
+mutation = "shutdown-forgets-pending"
+why = "spawner 不送任何結局就結束，讀事件讀到 EOF"
+at = "tests/spawner.rs:1438"
+asserts = 4
+proved = "等 id 1 結局的那一個"
+at_note = "沒有事件可讀時在輔助函式 next_event 的 expect 拋出（top）；at 是測試要 id 1 結局的那一行"
+top = "tests/spawner.rs:229"
+
+[[proof]]
+id = "sp-sig-before-start"
+test = "rs:tests/spawner.rs > a_signal_sent_before_start_arrives_after_start"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:256"
+behavior = "exec 之前收到的訊號，起來之後要送到"
+mutation = "launching-signal-dropped"
+why = "訊號不見，sleep 5 自己正常結束"
+at = "tests/spawner.rs:1192"
+asserts = 3
+proved = "Exited 帶 SIGTERM"
+
+[[proof]]
+id = "sp-sig-waiting"
+test = "rs:tests/spawner.rs > a_signal_sent_while_waiting_for_stdio_arrives_after_start"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:218"
+behavior = "等 stdio 時收到的訊號，fork 之後要送到"
+mutation = "pending-signal-dropped"
+why = "訊號不見，sleep 5 自己正常結束"
+at = "tests/spawner.rs:1410"
+asserts = 2
+proved = "Exited 帶 SIGTERM"
+
+[[proof]]
+id = "sp-tempexists"
+test = "rs:tests/spawner.rs > a_temp_dir_that_already_exists_is_an_error"
+origin = "harness/native/sandbox-spawner/tests/spawner.rs:117"
+origin_note = "文件沒寫：守的是測試檔自己的輔助函式"
+behavior = "測試輔助 fresh_dir 遇到已存在的目錄要 panic"
+verdict = "uncertain"
+why = "只呼叫測試檔自己的 temp_dir 與 fresh_dir，一行產品程式都沒走到；要讓它紅只能改測試自己"
+asserts = 0
+proved = "無：守的是測試輔助"
+
+[[proof]]
+id = "sp-tempnames"
+test = "rs:tests/spawner.rs > temp_names_are_counted_and_never_repeat"
+origin = "harness/native/sandbox-spawner/tests/spawner.rs:112"
+origin_note = "文件沒寫：守的是測試檔自己的輔助函式"
+behavior = "測試輔助 temp_name 取號不重複"
+verdict = "uncertain"
+why = "只呼叫測試檔自己的 temp_name 與 NEXT_TEMP，沒走到產品程式"
+asserts = 4
+proved = "無：守的是測試輔助"
+
+[[proof]]
+id = "sp-stderrlimit"
+test = "rs:tests/spawner.rs > the_stderr_reader_ends_a_hung_child_at_the_limit"
+origin = "harness/native/sandbox-spawner/tests/spawner.rs:1796"
+origin_note = "文件沒寫：守的是測試檔自己的輔助函式"
+behavior = "測試輔助 stderr_writes 到期限要殺掉卡住的子行程"
+verdict = "uncertain"
+why = "起的是系統的 sleep，走的只有測試檔自己的 stderr_writes，沒走到產品程式"
+asserts = 2
+proved = "無：守的是測試輔助"
+
+[[proof]]
+id = "sp-host-socket"
+test = "rs:tests/spawner.rs > a_tool_cannot_reach_a_live_host_socket"
+origin = "harness/native/sandbox-spawner/src/seccomp.rs:6"
+behavior = "工具建不出 AF_UNIX socket，連不到活著的宿主"
+mutation = "unix-socket-allowed"
+why = "Landlock 管不到 pathname socket 的 connect，少了 seccomp 就連得上"
+at = "tests/spawner.rs:530"
+asserts = 4
+proved = "第 2 個：輸出是 EPERM"
+
+[[proof]]
+id = "sp-abi6"
+test = "rs:tests/spawner.rs > abi_6_keeps_signals_inside_the_tool"
+origin = "harness/native/sandbox-spawner/src/landlock.rs:5"
+behavior = "ABI 6 起工具送不了訊號給 domain 外的行程"
+mutation = "signal-scope-off"
+why = "scope 沒上，kill 探針對 spawner 成功"
+at = "tests/spawner.rs:1013"
+asserts = 5
+proved = "迴圈第 1 筆：送給 spawner 回 EPERM"
+rows = 2
+
+[[proof]]
+id = "sp-undecodable"
+test = "rs:tests/spawner.rs > an_undecodable_frame_ends_the_spawner_and_its_tools"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:36"
+behavior = "解不開的框要收尾結束，不能猜"
+mutation = "bad-request-ignored"
+why = "spawner 繼續跑，5 秒內不結束"
+at = "tests/spawner.rs:1322"
+asserts = 2
+proved = "第 1 個：結束碼 0"
+
+[[proof]]
+id = "sp-unopenable"
+test = "rs:tests/spawner.rs > an_unopenable_grant_fails_closed_instead_of_shrinking"
+origin = "harness/native/sandbox-spawner/src/landlock.rs:82"
+behavior = "授權路徑打不開整個失敗，不縮小授權"
+mutation = "unopenable-writable-skipped"
+why = "少一條寫根照樣起得來，回 Started"
+at = "tests/spawner.rs:611"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-close-kills"
+test = "rs:tests/spawner.rs > closing_stdin_or_sigterm_kills_every_running_tool"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:35"
+behavior = "stdin 關掉或 SIGTERM 時，工具連背景成員一起殺掉"
+mutation = "group-never-killed"
+why = "背景的 sleep 沒人殺"
+at = "tests/spawner.rs:1159"
+asserts = 3
+proved = "迴圈第 1 筆（eof）的背景成員已死"
+rows = 2
+
+[[proof]]
+id = "sp-intruder"
+test = "rs:tests/spawner.rs > connections_from_another_process_are_rejected_and_the_request_times_out"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:27"
+behavior = "別的行程替某個 id 接 stdio 會被關掉，要求等到期限失敗"
+mutation = "peer-pid-unchecked"
+why = "入侵者的連線被收下，要求湊齊就 Started"
+at = "tests/spawner.rs:781"
+asserts = 2
+proved = "第 1 個：事件是 Failed"
+
+[[proof]]
+id = "sp-onewrite"
+test = "rs:tests/spawner.rs > every_exec_and_guard_message_is_one_write"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:73"
+behavior = "--exec、--guard 的每一行訊息一次寫完"
+mutation = "say-uses-eprintln"
+why = "eprintln! 分好幾次寫，別的行程的行會插在中間"
+at = "tests/spawner.rs:1856"
+asserts = 2
+proved = "迴圈第 1 筆的寫入次數"
+rows = 4
+
+[[proof]]
+id = "sp-execerrno"
+test = "rs:tests/spawner.rs > exec_failures_carry_the_execvp_errno"
+origin = "harness/native/sandbox-spawner/src/child.rs:142"
+behavior = "exec 失敗帶真正的 errno"
+mutation = "exec-errno-collapsed"
+why = "不可執行的檔回成找不到"
+at = "tests/spawner.rs:639"
+asserts = 2
+proved = "迴圈第 2 筆：EACCES"
+rows = 2
+
+[[proof]]
+id = "sp-detach"
+test = "rs:tests/spawner.rs > exec_mode_detaches_like_a_daemon_child"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:798"
+behavior = "--exec 起的程式 SIGPIPE 是預設處置"
+mutation = "exec-sigpipe-left-ignored"
+why = "Rust 忽略 SIGPIPE 的設定跟著 exec 帶過去"
+at = "tests/spawner.rs:1653"
+asserts = 4
+proved = "SigIgn 裡沒有 SIGPIPE"
+
+[[proof]]
+id = "sp-samerules"
+test = "rs:tests/spawner.rs > exec_mode_enforces_the_same_rules_as_the_daemon"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:769"
+behavior = "--exec 的規則跟常駐模式一樣"
+mutation = "exec-drops-writable"
+why = "工作區在 --exec 下讀寫不了，常駐模式可以"
+at = "tests/spawner.rs:1519"
+asserts = 3
+proved = "迴圈裡讀工作區內檔案那一筆"
+rows = 14
+
+[[proof]]
+id = "sp-usage"
+test = "rs:tests/spawner.rs > exec_mode_refuses_a_root_it_cannot_open_and_bad_usage"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:729"
+behavior = "打不開的根與錯的用法都回 125 不跑"
+mutation = "exec-unknown-flag-skipped"
+why = "--bogus 被吞掉，程式照跑"
+at = "tests/spawner.rs:1584"
+asserts = 4
+proved = "第 2 個：不認得的旗標"
+
+[[proof]]
+id = "sp-realpath"
+test = "rs:tests/spawner.rs > exec_mode_refuses_a_root_that_is_not_a_realpath"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:771"
+behavior = "讀根寫根是連結就拒絕"
+mutation = "exec-root-not-canonical"
+why = "連結指到的地方被授權，程式照跑"
+at = "tests/spawner.rs:1620"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-nolandlock"
+test = "rs:tests/spawner.rs > exec_mode_refuses_to_run_without_landlock"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:769"
+behavior = "沒有 Landlock 時 --exec 不跑"
+mutation = "exec-no-landlock-runs-anyway"
+why = "程式在沒有檔案系統沙箱下跑起來"
+at = "tests/spawner.rs:1529"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-noseccomp"
+test = "rs:tests/spawner.rs > exec_mode_refuses_to_run_without_seccomp"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:769"
+behavior = "裝不上 seccomp 時 --exec 不跑"
+mutation = "exec-seccomp-failure-tolerated"
+why = "程式在沒有過濾器下跑起來，有輸出、結束碼 0"
+at = "tests/spawner.rs:1563"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-keepstdio"
+test = "rs:tests/spawner.rs > exec_mode_replaces_itself_and_keeps_stdio"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:768"
+behavior = "--exec 起的程式用呼叫端接好的 stdio"
+mutation = "exec-closes-stdio"
+why = "cat 拿不到 stdin 與 stdout"
+at = "tests/spawner.rs:1600"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-saypartial"
+test = "rs:tests/spawner.rs > exec_mode_says_so_when_landlock_is_partial"
+origin = "harness/native/sandbox-spawner/src/landlock.rs:3"
+behavior = "--exec 部分強制時在 stderr 講"
+mutation = "exec-partial-silent"
+why = "ABI 3 照跑但沒有任何提示"
+at = "tests/spawner.rs:1793"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-flockkeeps"
+test = "rs:tests/spawner.rs > flock_mode_leaves_the_lock_with_the_caller"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:901"
+behavior = "--flock 結束後鎖留在呼叫端的把手上"
+mutation = "flock-releases-on-exit"
+why = "別的開檔馬上拿得到鎖"
+at = "tests/spawner.rs:2042"
+asserts = 4
+proved = "第 2 個：別人拿不到（10）"
+
+[[proof]]
+id = "sp-flockerr"
+test = "rs:tests/spawner.rs > flock_mode_reports_other_errors_as_errno"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:897"
+behavior = "EWOULDBLOCK 以外的錯回 11 並印 errno"
+mutation = "flock-any-error-is-contended"
+why = "EBADF 被當成鎖被佔"
+at = "tests/spawner.rs:2079"
+asserts = 2
+proved = "第 1 個：結束碼 11"
+
+[[proof]]
+id = "sp-funlock"
+test = "rs:tests/spawner.rs > funlock_mode_releases_while_the_fd_stays_open"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:900"
+behavior = "--funlock 在把手還開著時放鎖"
+mutation = "funlock-relocks"
+why = "鎖沒放，別人仍拿不到"
+at = "tests/spawner.rs:2062"
+asserts = 4
+proved = "第 4 個：放掉後別人拿得到"
+
+[[proof]]
+id = "sp-funlockerr"
+test = "rs:tests/spawner.rs > funlock_mode_reports_errors_as_errno"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:897"
+behavior = "--funlock 失敗時把 errno 印在 stdout"
+mutation = "lock-errno-not-printed"
+why = "呼叫端拿不到是哪個錯"
+at = "tests/spawner.rs:2070"
+asserts = 2
+proved = "第 2 個：stdout 是 errno"
+
+[[proof]]
+id = "sp-fullaccess"
+test = "rs:tests/spawner.rs > full_access_skips_landlock_but_keeps_seccomp"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:534"
+behavior = "全權模式不上 Landlock、seccomp 照擋"
+mutation = "full-access-still-landlocked"
+why = "工作區外寫不進去"
+at = "tests/spawner.rs:945"
+asserts = 0
+proved = "輔助函式裡：寫工作區外得到 ok"
+at_note = "斷言在輔助函式裡（top）；at 是這條測試呼叫它的那一行"
+top = "tests/spawner.rs:904"
+
+[[proof]]
+id = "sp-guarddies"
+test = "rs:tests/spawner.rs > guard_mode_dies_with_a_killed_caller"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:852"
+behavior = "呼叫端被 SIGKILL 時 guard 起的程式跟著死"
+mutation = "guard-no-pdeathsig"
+why = "sleep 30 沒人收，5 秒後還活著"
+at = "tests/spawner.rs:1943"
+asserts = 3
+proved = "呼叫端死後行程消失"
+
+[[proof]]
+id = "sp-guardsig"
+test = "rs:tests/spawner.rs > guard_mode_sets_pdeathsig"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:852"
+behavior = "--guard 起的程式 PDEATHSIG 是 SIGKILL"
+mutation = "guard-no-pdeathsig"
+why = "探針讀到 sig=0"
+at = "tests/spawner.rs:1912"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-guardsame"
+test = "rs:tests/spawner.rs > guard_mode_replaces_itself_and_keeps_stdio_path_and_session"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:854"
+behavior = "--guard 不開新 session，行為跟直接起一樣"
+mutation = "guard-new-session"
+why = "session 變成新的"
+at = "tests/spawner.rs:1894"
+asserts = 4
+proved = "第 2 個：session 跟呼叫端一樣"
+
+[[proof]]
+id = "sp-guardcodes"
+test = "rs:tests/spawner.rs > guard_mode_reports_exec_failures_and_bad_usage"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:855"
+behavior = "exec 失敗回 127／126、用法錯回 125"
+mutation = "guard-exit-codes-swapped"
+why = "找不到的程式回 126"
+at = "tests/spawner.rs:1958"
+asserts = 4
+proved = "第 1 個：127"
+
+[[proof]]
+id = "sp-nopidfd"
+test = "rs:tests/spawner.rs > kernel_without_pidfd_open_means_unavailable_at_startup"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:167"
+behavior = "核心沒有 pidfd_open 時啟動就回 Unavailable"
+mutation = "missing-pidfd-tolerated"
+why = "照樣送 Ready"
+at = "tests/spawner.rs:1091"
+asserts = 2
+proved = "第 1 個：Unavailable"
+
+[[proof]]
+id = "sp-pidfdother"
+test = "rs:tests/spawner.rs > pidfd_open_failing_for_other_reasons_is_not_unavailable_at_startup"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:168"
+behavior = "ENOSYS 以外的錯不判定主機不支援"
+mutation = "any-pidfd-error-unavailable"
+why = "EMFILE 也回 Unavailable"
+at = "tests/spawner.rs:1102"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-many"
+test = "rs:tests/spawner.rs > many_concurrent_spawns_all_finish"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:13"
+behavior = "跑很多筆之後 spawner 仍是單執行緒"
+mutation = "spawner-starts-thread"
+why = "多一條執行緒，fork 之後配置記憶體就不安全"
+at = "tests/spawner.rs:823"
+asserts = 4
+proved = "最後一個：Threads 是 1"
+rows = 32
+
+[[proof]]
+id = "sp-partial"
+test = "rs:tests/spawner.rs > partial_landlock_still_runs_and_says_so"
+origin = "harness/native/sandbox-spawner/src/landlock.rs:3"
+behavior = "ABI 不足時照跑，Started 帶 partial"
+mutation = "partial-never-reported"
+why = "呼叫端以為是完整強制"
+at = "tests/spawner.rs:849"
+asserts = 5
+proved = "第 3 個：Started 帶 partial true"
+
+[[proof]]
+id = "sp-p1"
+test = "rs:tests/spawner.rs > p1_exec_stays_in_the_callers_session_when_it_is_only_a_group_leader"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:801"
+behavior = "只是組長時留在呼叫端的 session"
+mutation = "group-leader-leaves-session"
+why = "它開了自己的 session，監督行程掃宿主的 session 掃不到"
+at = "tests/spawner.rs:1742"
+asserts = 2
+proved = "第 2 個：session 是外層的"
+
+[[proof]]
+id = "sp-p2"
+test = "rs:tests/spawner.rs > p2_exec_refuses_a_group_leader_whose_session_has_a_controlling_terminal"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:802"
+behavior = "session 有控制終端時拒絕"
+mutation = "controlling-tty-accepted"
+why = "server 能讀寫使用者的終端"
+at = "tests/spawner.rs:1749"
+asserts = 3
+proved = "第 1 個：125"
+
+[[proof]]
+id = "sp-p3"
+test = "rs:tests/spawner.rs > p3_exec_accepts_a_caller_that_already_made_it_session_leader"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:800"
+behavior = "呼叫端已讓它當 session 長時放行"
+mutation = "setsid-eperm-fatal"
+why = "直接 125 結束"
+at = "tests/spawner.rs:1776"
+asserts = 2
+proved = "第 1 個：結束碼 0"
+
+[[proof]]
+id = "sp-protocol"
+test = "rs:tests/spawner.rs > protocol_errors_get_a_failed_event"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:30"
+behavior = "壞要求（含 id 重複）回 Failed(Protocol)"
+mutation = "duplicate-id-only-pending"
+why = "同一個 id 起了第二支"
+at = "tests/spawner.rs:754"
+asserts = 5
+proved = "最後一個：重複 id"
+rows = 4
+
+[[proof]]
+id = "sp-readonly"
+test = "rs:tests/spawner.rs > read_only_mode_ignores_the_writable_roots"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:536"
+behavior = "唯讀模式不理寫根"
+mutation = "readonly-gets-writable"
+why = "工作區寫得進去"
+at = "tests/spawner.rs:439"
+asserts = 2
+proved = "第 1 個：EACCES"
+
+[[proof]]
+id = "sp-nofd"
+test = "rs:tests/spawner.rs > running_out_of_fds_for_dev_null_fails_with_resource_and_leaks_nothing"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:478"
+behavior = "fd 用完回 Resource，已開的不漏"
+mutation = "stdio-fds-not-closed"
+why = "開成的兩個 /dev/null 留在 spawner 裡"
+at = "tests/spawner.rs:1084"
+asserts = 4
+proved = "最後一個：fd 數不變"
+
+[[proof]]
+id = "sp-s1"
+test = "rs:tests/spawner.rs > s1_rules_fire_inside_the_child"
+origin = "harness/native/sandbox-spawner/src/seccomp.rs:9"
+behavior = "子行程裡 seccomp 的規則生效"
+mutation = "clone3-not-denied"
+why = "clone3 進了核心，回別的錯"
+at = "tests/spawner.rs:462"
+asserts = 2
+proved = "第一個迴圈的 clone3 那一筆"
+rows = 21
+
+[[proof]]
+id = "sp-s5"
+test = "rs:tests/spawner.rs > s5_writes_inside_the_workspace_and_blocks_outside_secret_tcp_and_udp"
+origin = "harness/native/sandbox-spawner/src/landlock.rs:1"
+behavior = "工作區裡寫得進、外面擋住"
+mutation = "workspace-write-unsandboxed"
+why = "工作區外也寫得進去"
+at = "tests/spawner.rs:393"
+asserts = 7
+proved = "工作區外的寫被擋"
+
+[[proof]]
+id = "sp-seccompun"
+test = "rs:tests/spawner.rs > seccomp_that_cannot_be_installed_means_unavailable"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:24"
+behavior = "裝不上 seccomp 就 Unavailable"
+mutation = "seccomp-failure-tolerated"
+why = "沒有過濾器也送 Ready"
+at = "tests/spawner.rs:1118"
+asserts = 3
+proved = "事件是 Unavailable"
+
+[[proof]]
+id = "sp-group"
+test = "rs:tests/spawner.rs > signals_reach_the_whole_group_and_the_group_dies_with_the_leader"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:358"
+behavior = "訊號送整個行程群組"
+mutation = "signal-only-leader"
+why = "背景成員收不到 SIGTERM"
+at = "tests/spawner.rs:679"
+asserts = 5
+proved = "背景成員被訊號收掉"
+
+[[proof]]
+id = "sp-stdio"
+test = "rs:tests/spawner.rs > stdin_and_stdout_reach_the_child_and_the_exit_code_comes_back"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:651"
+behavior = "結束碼帶回來"
+mutation = "exit-code-dropped"
+why = "exit 3 報成 0"
+at = "tests/spawner.rs:561"
+asserts = 3
+proved = "最後一個：code 3"
+
+[[proof]]
+id = "sp-onlyfull"
+test = "rs:tests/spawner.rs > without_landlock_only_full_access_starts"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:17"
+behavior = "沒有 Landlock 時只有全權模式起得來"
+mutation = "no-landlock-check-only-readonly"
+why = "workspace-write 走到子行程才炸，回的不是 SandboxUnavailable"
+at = "tests/spawner.rs:974"
+asserts = 2
+proved = "迴圈第 2 筆：WorkspaceWrite"
+rows = 2
+
+[[proof]]
+id = "sp-x32"
+test = "rs:tests/spawner.rs > x32_and_i386_calls_kill_the_child"
+origin = "harness/native/sandbox-spawner/src/seccomp.rs:10"
+behavior = "x32 與 i386 呼叫直接 KILL"
+mutation = "x32-not-killed"
+why = "x32 呼叫進了核心，探針正常結束"
+at = "tests/spawner.rs:489"
+asserts = 1
+proved = "迴圈第 1 筆：x32"
+rows = 2
