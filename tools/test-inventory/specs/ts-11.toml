@@ -97,3 +97,63 @@ why = "同 ts-11-0005：條件讀的時候列已經收掉，改壞沒生效（�
 [[note]]
 run = "ts-11-0007"
 why = "整條逾時，紅在 it 那一行，不是斷言；rm-4 因此標不確定"
+
+# ── plugin-tree-new-failure.test.ts ──
+
+[[mutation]]
+id = "failed-row-reason-lost"
+how = "樹上 FAILED 的列只回報 fiber 狀態碼，沒去取插件拋的錯"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "      return { kind: 'dropped', stage: 'apply', message: await this.#failureOf(root, id) };"
+new = "      return { kind: 'dropped', stage: 'apply', message: `fiber 狀態停在 ${String(fiber.state)}` };"
+
+[[mutation]]
+id = "every-sync-forced"
+how = "每次推清單都遞增 `epoch`，不只在需要重試時，於是沒起來的列每讀一次清單就重掛一次"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "      ...(this.#epoch === 0 ? {} : { epoch: this.#epoch }),"
+new = "      epoch: ++this.#epoch,"
+
+[[mutation]]
+id = "drop-told-every-read"
+how = "讀清單講掉了的列時忘了跳過上一次講過的，每條 thread 都再記一次日誌"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "      if (told.has(key)) continue;\n      const untold"
+new = "      const untold"
+
+[[proof]]
+id = "nf-1"
+test = "ts:src/plugin-tree-new-failure.test.ts > 樹上：重組時一列新掉 > 設定改成讓 apply 拋錯的值：讀清單照常回來，那一列掉在 apply、原因帶插件的錯；別列照樣掛著"
+origin = "harness/apps/harness/src/plugin-tree.ts:421"
+behavior = "重組時一列新掉不拋，那一列判成 dropped，帶掉在哪一步與原因，其餘列照常"
+mutation = "failed-row-reason-lost"
+why = "階段仍是 apply，但原因只剩狀態碼，沒有插件拋的那句話"
+at = "src/plugin-tree-new-failure.test.ts:135"
+asserts = 5
+proved = "第四個：原因帶插件的錯"
+
+[[proof]]
+id = "nf-2"
+test = "ts:src/plugin-tree-new-failure.test.ts > 樹上：重組時一列新掉 > 同樣的失敗不算新：宣告沒變，再讀幾次清單 apply 都不再跑、每次報同一個原因；宣告一改就重試一次"
+origin = "harness/apps/harness/src/plugin-tree.ts:423"
+behavior = "宣告沒變的列 Loader 不重掛，掉在 apply 的列不會每次都重跑 apply；宣告一改就重掛一次"
+mutation = "every-sync-forced"
+why = "每次推都帶新的 epoch，沒起來的列每讀一次就再跑一次 apply，三次重讀後次數超過 2"
+at = "src/plugin-tree-new-failure.test.ts:152"
+asserts = 4
+rows = 3
+proved = "第三個斷言：三次重讀之後 apply 仍只跑過 2 次"
+
+[[proof]]
+id = "nf-3"
+test = "ts:src/plugin-tree-new-failure.test.ts > serve：樹上那一列在 apply 掉 > 紀錄裡的設定讓它在 apply 掉：下一條 thread 照樣建得起來；伺服器日誌記一次、紀錄記一筆 failed、快照上那一列掉在 apply"
+origin = "docs/internals/plugin-contract.md:692"
+behavior = "serve 組裝時才掉的列，伺服器日誌記一次「這一列沒掛上」與原因（同一份宣告只記一次）"
+mutation = "drop-told-every-read"
+why = "每條 thread 讀清單都重講一次，a、b、c 三條就不只一行"
+at = "src/plugin-tree-new-failure.test.ts:225"
+asserts = 8
+proved = "第四個：日誌只有一行"
