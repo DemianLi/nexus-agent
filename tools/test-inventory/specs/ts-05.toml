@@ -334,3 +334,358 @@ proved = "唯一的斷言"
 [[note]]
 run = "ts-05-0015"
 why = "規格把行號抄錯一行：要驗的「第 1 個：宣告的名字在 Rust 表裡」是第 36 行的 expect(rust…)，第 37 行是葉子那一格。改壞與預期的斷言不變，只改行號"
+
+# ── kernel-leaf-host.test.ts ──
+
+[[mutation]]
+id = "applied-row-treated-as-held"
+how = "接手時把「掛好了」的列當成已經持有，登記從來沒接上樹"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "if (row.holding) return { kind: 'active' };"
+new = "if (row.holding || row.applied) return { kind: 'active' };"
+
+[[proof]]
+id = "lh-1"
+test = "ts:src/kernel-leaf-host.test.ts > 葉子的插件表照清單收 > 清單上 v2 的列：取它模組的 v2 入口掛上，工具登進樹；插件表沒有寫死任何一顆"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:176"
+behavior = "清單上 v2 的列取模組的 v2 入口掛上，它登記的工具接上樹"
+mutation = "applied-row-treated-as-held"
+why = "那一列照樣 applied，但工具沒接上樹，kernelTools 是空的"
+at = "src/kernel-leaf-host.test.ts:70"
+asserts = 2
+proved = "第 2 個：工具登進樹"
+
+[[mutation]]
+id = "unlisted-falls-back-to-first"
+how = "清單上查不到的 id 退回拿清單上第一個模組"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return this.#kernelModules.get(rowId);"
+new = "return this.#kernelModules.get(rowId) ?? [...this.#kernelModules.values()][0];"
+
+[[proof]]
+id = "lh-2"
+test = "ts:src/kernel-leaf-host.test.ts > 葉子的插件表照清單收 > 不在清單上的插件不載入：連 echo 也一樣，那一列報 failed"
+origin = "harness/apps/harness/src/leaf-tree.ts:396"
+behavior = "不在清單上的 id 葉子不載入，那一列報 failed"
+mutation = "unlisted-falls-back-to-first"
+why = "echo 查不到卻拿了清單上的 v2 夾具掛起來，outcome 是 applied"
+at = "src/kernel-leaf-host.test.ts:77"
+asserts = 3
+proved = "第 1 個：outcome 是 failed"
+
+[[mutation]]
+id = "listed-modules-never-cleared"
+how = "換一份清單時沒清掉上一份的模組表"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "    this.#kernelModules.clear();\n"
+new = ""
+
+[[proof]]
+id = "lh-3"
+test = "ts:src/kernel-leaf-host.test.ts > 葉子的插件表照清單收 > 從清單拿掉之後，同一個 id 再被指名也不載入"
+origin = "harness/apps/harness/src/leaf-tree.ts:396"
+behavior = "只認這一份清單上的列；拿掉之後再被指名也不載入"
+mutation = "listed-modules-never-cleared"
+why = "上一份清單的模組還查得到，拿掉的 id 照樣掛上"
+at = "src/kernel-leaf-host.test.ts:87"
+asserts = 2
+proved = "第 1 個：outcome 是 failed"
+
+[[mutation]]
+id = "module-load-failure-stops-list"
+how = "一列模組載不到時就不再讀後面的列"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "        ...(error instanceof RowManifestError && error.fatal && { fatal: true as const }),\n      });\n"
+new = "        ...(error instanceof RowManifestError && error.fatal && { fatal: true as const }),\n      });\n      break;\n"
+
+[[proof]]
+id = "lh-4"
+test = "ts:src/kernel-leaf-host.test.ts > 葉子的插件表照清單收 > 清單上一列的模組載不到：那一列掉在載入階段，其餘列照常交進內核"
+origin = "harness/apps/harness/src/plugin-config.ts:141"
+behavior = "一列模組載不進來只掉那一列，其餘照樣起來"
+mutation = "module-load-failure-stops-list"
+why = "ghost 排在前面，後面的 v2 列沒被讀到，葉子認不得它，outcome 不是 applied"
+at = "src/kernel-leaf-host.test.ts:95"
+asserts = 3
+proved = "第 2 個：後面那一列照常 applied"
+
+[[mutation]]
+id = "takeover-keeps-other-copy"
+how = "接手時只放掉名單上完全沒有的插件，換了算數的那一份不放舊的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "if (row.holding && listed.get(plugin)?.key !== key) releaseRow(row);"
+new = "if (row.holding && listed.get(plugin) === undefined) releaseRow(row);"
+
+[[proof]]
+id = "lh-5"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 掛著兩份時，樹上只有回覆指名的那一份；名單上沒有了就放掉"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:101"
+behavior = "樹上只有回覆指名的那一份的登記"
+mutation = "takeover-keeps-other-copy"
+why = "回覆改指第 0 份時第 1 份沒放掉，樹上兩個工具都在"
+at = "src/kernel-leaf-host.test.ts:165"
+asserts = 5
+proved = "第 3 個：換指舊的那一份後只剩 old"
+
+[[mutation]]
+id = "late-registration-accepted"
+how = "列掛好之後才登記的東西也收進去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "if (!row.applied) row.registrations.push(registration);"
+new = "row.registrations.push(registration);"
+
+[[proof]]
+id = "lh-6"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 掛好之後才登記的東西不上樹，不看它跟回覆誰快"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:71"
+behavior = "掛好之後才登記的東西不上樹"
+mutation = "late-registration-accepted"
+why = "late 被收進登記，接手時一起上樹"
+at = "src/kernel-leaf-host.test.ts:176"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "missing-list-treated-as-empty"
+how = "回覆沒有列的名單時當成空名單接手"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "  if (!isRecord(rows)) {\n    throw new Error("
+new = "  if (!isRecord(rows)) {\n    return new Map();\n    throw new Error("
+
+[[proof]]
+id = "lh-7"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆是 null（沒有名單）：講明白、不接手、不猜"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:117"
+behavior = "回覆沒有名單時講明白是沒有名單，不接手"
+mutation = "missing-list-treated-as-empty"
+why = "訊息變成「內核的名單上沒有 probe」，沒有講回覆沒有名單"
+at = "src/kernel-leaf-host.test.ts:183"
+asserts = 2
+proved = "第 1 個：訊息含「沒有列的名單」"
+
+[[mutation]]
+id = "non-object-row-skipped"
+how = "不是物件的列直接跳過不收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "Object.entries(rows).map(([id, row]) => {"
+new = "Object.entries(rows).filter(([, one]) => isRecord(one)).map(([id, row]) => {"
+
+[[proof]]
+id = "lh-8"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆看不懂（那一列不是物件）：講明白、不接手"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:117"
+behavior = "回覆裡的列不是 {key?, state, reason?} 時講看不懂，不接手"
+feature = "那一列不是物件"
+mutation = "non-object-row-skipped"
+why = "那一列被當成沒列到，訊息是「名單上沒有 probe」，不含「看不懂」；其他三個案例的列是物件，照樣拋"
+at = "src/kernel-leaf-host.test.ts:196"
+asserts = 2
+proved = "第 1 個：訊息含「看不懂」"
+
+[[mutation]]
+id = "state-type-unchecked"
+how = "state 只查有沒有，不查是不是字串"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "typeof row['state'] !== 'string' ||"
+new = "row['state'] === undefined ||"
+
+[[proof]]
+id = "lh-9"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆看不懂（state 不是字串）：講明白、不接手"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:117"
+behavior = "回覆裡的列不是 {key?, state, reason?} 時講看不懂，不接手"
+feature = "state 不是字串"
+mutation = "state-type-unchecked"
+why = "state 是 1 被收下，訊息變成那個 1；字串列沒有 state、其他案例各有別的欄位錯，照樣拋"
+at = "src/kernel-leaf-host.test.ts:196"
+asserts = 2
+proved = "第 1 個：訊息含「看不懂」"
+
+[[mutation]]
+id = "key-type-unchecked"
+how = "漏查 key 的型別"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "        (row['key'] !== undefined && typeof row['key'] !== 'number') ||\n"
+new = ""
+
+[[proof]]
+id = "lh-10"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆看不懂（key 不是數字）：講明白、不接手"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:117"
+behavior = "回覆裡的列不是 {key?, state, reason?} 時講看不懂，不接手"
+feature = "key 不是數字"
+mutation = "key-type-unchecked"
+why = "字串 '0' 被收下，查不到那一份，訊息是「葉子沒有掛著」，不含「看不懂」；其他案例靠別的檢查照樣拋"
+at = "src/kernel-leaf-host.test.ts:196"
+asserts = 2
+proved = "第 1 個：訊息含「看不懂」"
+
+[[mutation]]
+id = "reason-type-unchecked"
+how = "漏查 reason 的型別"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = " ||\n        (row['reason'] !== undefined && typeof row['reason'] !== 'string')\n"
+new = "\n"
+
+[[proof]]
+id = "lh-11"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆看不懂（reason 不是字串）：講明白、不接手"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:117"
+behavior = "回覆裡的列不是 {key?, state, reason?} 時講看不懂，不接手"
+feature = "reason 不是字串"
+mutation = "reason-type-unchecked"
+why = "reason 是 2 被收下，訊息變成那個 2；其他案例靠別的檢查照樣拋"
+at = "src/kernel-leaf-host.test.ts:196"
+asserts = 2
+proved = "第 1 個：訊息含「看不懂」"
+
+[[mutation]]
+id = "cuts-told-every-time"
+how = "沒記住講過的，同一條每次回覆都重講"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "      if (this.#toldCuts.has(key)) continue;\n"
+new = ""
+
+[[proof]]
+id = "lh-12"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆帶著沒接上的選配依賴：講出列、模組、服務與圈，同一條再來不重講，換了一條才再講"
+origin = "harness/apps/harness/src/leaf-tree.ts:172"
+behavior = "沒接上的選配依賴只講沒講過的"
+mutation = "cuts-told-every-time"
+why = "第二次同一條又講一次，told 有兩筆"
+at = "src/kernel-leaf-host.test.ts:217"
+asserts = 5
+proved = "第 3 個：同一條再來不重講"
+
+[[mutation]]
+id = "non-array-cuts-as-empty"
+how = "cuts 不是陣列時當成沒有"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "const cuts = isRecord(reply) ? (reply['cuts'] ?? []) : undefined;"
+new = "const cuts = isRecord(reply) && Array.isArray(reply['cuts']) ? reply['cuts'] : [];"
+
+[[proof]]
+id = "lh-13"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆的 cuts 看不懂（不是陣列）：講明白、不接手"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:140"
+behavior = "cuts 省略就是沒有，給了但形狀不對要講看不懂、不接手"
+feature = "cuts 不是陣列"
+mutation = "non-array-cuts-as-empty"
+why = "照常接手、沒有任何掉列，dropped[0] 是 undefined；其他案例給的是陣列"
+at = "src/kernel-leaf-host.test.ts:236"
+asserts = 3
+proved = "第 1 個：訊息含「看不懂」"
+
+[[mutation]]
+id = "cut-row-unchecked"
+how = "漏查 cut 的 row"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "    typeof cut['row'] === 'string' &&\n"
+new = ""
+
+[[proof]]
+id = "lh-14"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆的 cuts 看不懂（少了 row）：講明白、不接手"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:140"
+behavior = "cuts 省略就是沒有，給了但形狀不對要講看不懂、不接手"
+feature = "cuts 少了 row"
+mutation = "cut-row-unchecked"
+why = "缺 row 的 cut 被收下；其他案例的 cut 都有 row，或不是陣列"
+at = "src/kernel-leaf-host.test.ts:236"
+asserts = 3
+proved = "第 1 個：訊息含「看不懂」"
+
+[[mutation]]
+id = "cut-service-unchecked"
+how = "漏查 cut 的 service"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "    typeof cut['service'] === 'string' &&\n"
+new = ""
+
+[[proof]]
+id = "lh-15"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆的 cuts 看不懂（少了 service）：講明白、不接手"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:140"
+behavior = "cuts 省略就是沒有，給了但形狀不對要講看不懂、不接手"
+feature = "cuts 少了 service"
+mutation = "cut-service-unchecked"
+why = "缺 service 的 cut 被收下；少了 row 的案例仍被 row 那一格擋下"
+at = "src/kernel-leaf-host.test.ts:236"
+asserts = 3
+proved = "第 1 個：訊息含「看不懂」"
+
+[[mutation]]
+id = "cut-cycle-array-unchecked"
+how = "漏查 cycle 是不是陣列，直接當陣列用"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "Array.isArray(cut['cycle']) &&\n    cut['cycle'].every("
+new = "(cut['cycle'] as unknown[]).every("
+
+[[proof]]
+id = "lh-16"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆的 cuts 看不懂（cycle 不是陣列）：講明白、不接手"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:140"
+behavior = "cuts 省略就是沒有，給了但形狀不對要講看不懂、不接手"
+feature = "cuts cycle 不是陣列"
+mutation = "cut-cycle-array-unchecked"
+why = "字串沒有 every，拋的是 TypeError，訊息不含「看不懂」；其他案例的 cycle 是陣列，或在前面就被擋下"
+at = "src/kernel-leaf-host.test.ts:236"
+asserts = 3
+proved = "第 1 個：訊息含「看不懂」"
+
+[[mutation]]
+id = "cut-cycle-items-unchecked"
+how = "漏查 cycle 裡面是不是字串"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "Array.isArray(cut['cycle']) &&\n    cut['cycle'].every((id) => typeof id === 'string');"
+new = "Array.isArray(cut['cycle']);"
+
+[[proof]]
+id = "lh-17"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆的 cuts 看不懂（cycle 裡不是字串）：講明白、不接手"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:140"
+behavior = "cuts 省略就是沒有，給了但形狀不對要講看不懂、不接手"
+feature = "cuts cycle 裡不是字串"
+mutation = "cut-cycle-items-unchecked"
+why = "[1] 被收下；其他案例靠別的檢查照樣拒絕"
+at = "src/kernel-leaf-host.test.ts:236"
+asserts = 3
+proved = "第 1 個：訊息含「看不懂」"
+
+[[mutation]]
+id = "missing-copy-reported-active"
+how = "回覆指名的那一份葉子沒掛著時也回正常"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "return { kind: 'dropped', stage: 'apply', message: `葉子沒有掛著 ${plugin} 算數的那一列` };"
+new = "return { kind: 'active' };"
+
+[[proof]]
+id = "lh-18"
+test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆指名的那一份葉子沒有掛著：算掉了，不回正常"
+origin = "none"
+origin_note = "文件與註解沒寫指名的那一份沒掛著時要回什麼；只有產品碼裡的訊息字串與測試名稱"
+behavior = "回覆指名的那一份葉子沒掛著時那一列算掉了"
+mutation = "missing-copy-reported-active"
+literal_note = "`active` 是產品的結果種類本身，不是這個案例才有的值"
+why = "dropped 變成空的"
+at = "src/kernel-leaf-host.test.ts:245"
+asserts = 2
+proved = "第 1 個：dropped 有 probe"
