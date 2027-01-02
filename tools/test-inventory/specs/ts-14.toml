@@ -1671,7 +1671,7 @@ new = "    events: kept,\n  };"
 [[proof]]
 id = "ts14-080"
 test = "ts:src/session-log-durability.test.ts > --resume 碰到不認得的事件種類 > 標了 ignorable: true：接得回來，那一行原樣留著，新事件接在它後面、seq 連續"
-origin = "harness/apps/harness/src/jsonl-session-store.ts:2539"
+origin = "docs/internals/session-log.md:109"
 behavior = "換版續接把已接受的前綴原樣搬進新世代，可忽略的不認得事件那一行留著，新事件接在後面"
 mutation = "migration-drops-trailing-ignorable"
 why = "尾端可忽略的那一行沒搬過去，續接後那個位置是新事件"
@@ -1738,3 +1738,7 @@ why = "同 0083（:440）"
 [[note]]
 run = "ts-14-0079"
 why = "紅在 :426 不是 :422：開著時 pending 名額還在，第一個 create 檢查照樣拋，只有關掉之後那次靠磁碟檢查。這正是「不覆寫」要的，改 at 與 why、重跑"
+
+[[note]]
+run = "ts-14-0095"
+why = "結果照預期紅在 :509；出處原本指到一行程式碼，沒寫這個行為，改指文件的換格式一節，重跑"
