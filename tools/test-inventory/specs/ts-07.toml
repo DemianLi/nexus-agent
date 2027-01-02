@@ -1,0 +1,221 @@
+# ts-07：底座測試 128 條（#4837）。格式見 ../README.md。
+
+# ── peer-socket-auth.test.ts ──
+
+[[mutation]]
+id = "psa-owner-700-rejected"
+how = "權限比對的常數寫錯成 0600（少了進入目錄的位元），正確的 0700 目錄反而被拒"
+[[mutation.edits]]
+path = "harness/apps/harness/src/peer-socket-auth.ts"
+old = "if (mode !== 0o700) {"
+new = "if (mode !== 0o600) {"
+
+[[proof]]
+id = "psa-pass"
+test = "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 目錄是自己的、權限 0700：放行"
+origin = "harness/apps/harness/src/peer-socket-auth.ts:9"
+behavior = "目錄是自己的、權限恰好 0700 時驗得過，行程起得來"
+mutation = "psa-owner-700-rejected"
+why = "0700 的目錄被當成權限不對，openPeerSocketAuth 拋錯，第 39 行的呼叫就紅"
+at = "src/peer-socket-auth.test.ts:39"
+top = "src/peer-socket-auth.ts:40"
+at_note = "紅在呼叫本身：被守的就是「放行」，產品拋錯就是沒放行"
+asserts = 2
+proved = "放行本身（呼叫不拋）"
+
+[[mutation]]
+id = "psa-no-header-is-account"
+how = "沒有身分標頭時回的擁有者多帶了帳號角色（像把帳號身分的欄位預設填進來）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/forwarded-principal.ts"
+old = "if (raw === null) return OWNER_PRINCIPAL;"
+new = "if (raw === null) return { ...OWNER_PRINCIPAL, role: 'admin' } as WirePrincipal;"
+
+[[proof]]
+id = "psa-owner-principal"
+test = "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > socket 上沒有身分標頭就是內部擁有者，不是任何一種帳號角色"
+origin = "harness/apps/harness/src/peer-socket-auth.ts:6"
+behavior = "socket 上沒有身分標頭就是擁有者，不帶任何帳號角色"
+mutation = "psa-no-header-is-account"
+why = "身分多出 role，第 47 行的 toEqual({kind:'owner'}) 對不上"
+at = "src/peer-socket-auth.test.ts:47"
+asserts = 3
+proved = "第 1 個：身分只有 kind: owner"
+
+[[mutation]]
+id = "psa-only-write-bits-checked"
+how = "只檢查群組與別人有沒有寫入權，讀與進入忘了擋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/peer-socket-auth.ts"
+old = "if (mode !== 0o700) {"
+new = "if ((mode & 0o700) !== 0o700 || (mode & 0o022) !== 0) {"
+
+[[proof]]
+id = "psa-755"
+test = "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 權限 493：起不來"
+origin = "docs/reference/home-files.md:88"
+behavior = "socket 目錄權限是 0755（群組與別人讀得到、進得去）時起不來"
+feature = "493 是 0o755：群組與別人有讀與進入，沒有寫"
+mutation = "psa-only-write-bits-checked"
+why = "0755 沒有群組或別人的寫入位元，被放行，rejects 拿到成功值。0750（488）與 0701（449）也沒有寫入位元，會一起紅；0770 與 0600 照樣被拒"
+at = "src/peer-socket-auth.test.ts:53"
+also_red = [
+  "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 權限 488：起不來",
+  "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 權限 449：起不來",
+]
+also_red_why = "0755 的特徵是沒有寫入位元、但讀與進入開給群組和別人；只有 0755 紅的改法要認得 0755 這個值。488 與 449 同屬沒寫入位元，一起紅是同一個漏洞的另兩種樣子，這條紅仍是因為 0755 被放行"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "psa-group-bits-ignored"
+how = "遮罩漏掉群組那三個位元，只看擁有者與別人"
+[[mutation.edits]]
+path = "harness/apps/harness/src/peer-socket-auth.ts"
+old = "info.mode & 0o777;"
+new = "info.mode & 0o707;"
+
+[[proof]]
+id = "psa-770"
+test = "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 權限 504：起不來"
+origin = "docs/reference/home-files.md:88"
+behavior = "socket 目錄權限是 0770（群組能讀寫進入）時起不來"
+feature = "504 是 0o770：群組有全部權限"
+mutation = "psa-group-bits-ignored"
+why = "0770 被遮成 0700 而放行。0750（488）同樣只開給群組，會一起紅"
+at = "src/peer-socket-auth.test.ts:53"
+also_red = ["ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 權限 488：起不來"]
+also_red_why = "只有 0770 紅的改法得只認「群組連寫入都有」，要寫成比對 0770 這個值；漏看群組位元是真的錯，0750 一起放行是同一個漏洞，這條紅是因為 0770 被放行"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "psa-other-exec-ignored"
+how = "遮罩漏掉別人的進入位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/peer-socket-auth.ts"
+old = "info.mode & 0o777;"
+new = "info.mode & 0o776;"
+
+[[proof]]
+id = "psa-701"
+test = "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 權限 449：起不來"
+origin = "docs/reference/home-files.md:88"
+behavior = "socket 目錄權限是 0701（別人進得去）時起不來"
+feature = "449 是 0o701：只有別人多了進入"
+mutation = "psa-other-exec-ignored"
+why = "0701 遮成 0700 被放行；其他案例遮掉最低位元後仍不是 0700"
+at = "src/peer-socket-auth.test.ts:53"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "psa-non-directory-accepted"
+how = "不是目錄時當成沒東西可驗、直接放行（該拋錯的分支寫成提早回傳）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/peer-socket-auth.ts"
+old = """  if (!info.isDirectory())
+    throw new Error(`對話行程的 socket 目錄 ${directory} 不是目錄（符號連結也不算）`);
+"""
+new = """  if (!info.isDirectory()) return { directory, authenticate: forwardedPrincipal };
+"""
+
+[[proof]]
+id = "psa-not-dir"
+test = "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 不是目錄：起不來"
+origin = "harness/apps/harness/src/peer-socket-auth.ts:9"
+behavior = "socket 所在的那一層不是目錄時起不來"
+mutation = "psa-non-directory-accepted"
+why = "檔案被放行，rejects.toThrow() 拿到成功值"
+at = "src/peer-socket-auth.test.ts:60"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "psa-owner-unchecked"
+how = "漏了擁有者的比對"
+[[mutation.edits]]
+path = "harness/apps/harness/src/peer-socket-auth.ts"
+old = "if (uid !== undefined && info.uid !== uid) {"
+new = "if (uid !== undefined && info.uid < 0) {"
+
+[[proof]]
+id = "psa-foreign-owner"
+test = "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 擁有者不是自己：起不來"
+origin = "docs/reference/home-files.md:88"
+behavior = "socket 目錄的擁有者不是這個行程的使用者時起不來"
+mutation = "psa-owner-unchecked"
+why = "別人的 0700 目錄被放行，rejects 拿到成功值"
+at = "src/peer-socket-auth.test.ts:73"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "psa-second-caller"
+how = "前台行程也自己去建對話行程的 socket 驗證（不該建它的入口建了）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-process.ts"
+old = "import { FrontFeed } from './front-feed.js';\n"
+new = "import { FrontFeed } from './front-feed.js';\nimport { openPeerSocketAuth } from './peer-socket-auth.js';\nexport const frontPeerAuth = (path: string) => openPeerSocketAuth(path);\n"
+
+[[proof]]
+id = "psa-one-caller"
+test = "ts:src/peer-socket-auth.test.ts > 只有對話行程的入口建它 > 原始碼裡呼叫 openPeerSocketAuth 的只有 conversation-process.ts"
+origin = "harness/apps/harness/src/peer-socket-auth.ts:10"
+behavior = "只有對話行程的入口建 socket 上的驗證"
+mutation = "psa-second-caller"
+why = "front-process.ts 也呼叫它，呼叫者清單多一項"
+at = "src/peer-socket-auth.test.ts:98"
+asserts = 1
+proved = "唯一的斷言"
+
+# ── leaf-root.test.ts ──
+
+[[mutation]]
+id = "lr-agents-before-shutdown"
+how = "卸載根時先收 agent、後收宿主的收尾清單（順序寫反）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-root.ts"
+old = """      try {
+        await shutdown.dispose();
+      } finally {
+        for (const release of [...agents].reverse()) await release();
+        await tree.dispose();
+      }"""
+new = """      try {
+        for (const release of [...agents].reverse()) await release();
+        await shutdown.dispose();
+      } finally {
+        await tree.dispose();
+      }"""
+
+[[proof]]
+id = "lr-order"
+test = "ts:src/leaf-root.test.ts > 組合模式葉子的根（#3622） > 自己收過的 agent 只收一次，沒收的卸載根時收掉；先收宿主的收尾清單"
+origin = "harness/apps/harness/src/assembly-host.ts:12"
+behavior = "卸載根時先收宿主的收尾清單，再收還沒收的 agent；自己收過的不再收"
+mutation = "lr-agents-before-shutdown"
+why = "紀錄變成 disposed、disposed、shutdown"
+at = "src/leaf-root.test.ts:35"
+asserts = 2
+proved = "第 2 個：卸載後的順序"
+
+[[mutation]]
+id = "lr-boot-twice"
+how = "漏了「已經建過」的擋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-root.ts"
+old = "      if (booted) throw new Error('葉子的根已經建過了');\n"
+new = ""
+
+[[proof]]
+id = "lr-boot-once"
+test = "ts:src/leaf-root.test.ts > 組合模式葉子的根（#3622） > 只能 boot 一次"
+origin = "none"
+origin_note = "leaf-root.ts 沒有註解，docs/ 也沒寫葉子的根只能 boot 一次"
+behavior = "葉子的根只能 boot 一次，第二次拋錯"
+mutation = "lr-boot-twice"
+why = "第二次 boot 成功，rejects 拿到值"
+at = "src/leaf-root.test.ts:41"
+asserts = 1
+proved = "唯一的斷言"
