@@ -88,17 +88,17 @@ rows = 5
 proved = "第 3 筆：Started"
 
 [[mutation]]
-id = "partial-frame-is-error"
-how = "內容還沒到齊的框當成錯誤，不是等下一批位元組"
+id = "short-prefix-is-error"
+how = "長度欄位還沒到齊的輸入當成錯誤，不是等下一批位元組"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/src/protocol.rs"
 old = """
-    if buf.len() < 4 + len {
+    if buf.len() < 4 {
         return Ok(None);
     }
 """
 new = """
-    if buf.len() < 4 + len {
+    if buf.len() < 4 {
         return Err(DecodeError("截斷"));
     }
 """
@@ -108,11 +108,11 @@ id = "protocol-frames"
 test = "rs:src/lib.rs > protocol::tests::frames_are_split_from_a_byte_stream"
 origin = "harness/native/sandbox-spawner/src/protocol.rs:342"
 behavior = "從位元組流切框：不完整的框先留著等，不算錯"
-mutation = "partial-frame-is-error"
-why = "第二框只到了一部分時回 Err 而不是 Ok(None)"
+mutation = "short-prefix-is-error"
+why = "第一框切走後只剩第二框長度欄位的 3 個 byte，回 Err 而不是 Ok(None)"
 at = "src/protocol.rs:569"
 asserts = 5
-proved = "第 2 個：半框回 Ok(None)"
+proved = "第 2 個：長度欄位不完整回 Ok(None)"
 
 [[mutation]]
 id = "signal-fields-swapped-on-decode"
@@ -192,3 +192,7 @@ why = "多推一個 0 的要求照樣解成功；截短的那些仍是錯"
 at = "src/protocol.rs:535"
 asserts = 5
 proved = "第 2 個：多出來的 bytes"
+
+[[note]]
+run = "rs-07-0005"
+why = "改的是「內容不完整」那一條路；測試餵的第二框只到 3 個 byte，連長度欄位都不完整，走的是前面 buf.len() < 4 那一條。改成弄壞那一條。內容不完整（長度到齊、內容沒到）這條測試沒驗"
