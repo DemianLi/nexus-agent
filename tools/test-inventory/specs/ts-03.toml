@@ -221,7 +221,7 @@ new = "      route.threadId,\n      'run',\n      id,\n"
 id = "t011"
 test = "ts:src/front-wire.test.ts > createFrontWireHandler 的分叉（設計 §4-3） > 來源用 read-only 開、向它要 seed；分得出去才替子 thread 用 run 開、交給它建；內部路由不帶身分標頭"
 origin = "harness/apps/harness/src/front-wire.ts:565"
-behavior = "分叉時來源用 read-only 開，子 thread 用 run 開"
+behavior = "分叉時冷的來源用 read-only 開，分得出去才替子 thread 開行程"
 mutation = "fork-source-opened-run"
 literal_note = "'run' 是打開方式本身，改壞是把來源開錯，不是認案例"
 why = "打開方式變成 ['run', 'run']"
@@ -345,7 +345,7 @@ new = "if (isRunCancelMethod(route.method) && embedded === undefined && supervis
 [[proof]]
 id = "t017"
 test = "ts:src/front-wire.test.ts > createFrontWireHandler 的 run.cancel 與評分 > 一般路由：沒有行程時 run.cancel 由前台本地答，不起行程"
-origin = "harness/apps/harness/src/front-wire.ts:17"
+origin = "harness/apps/harness/src/front-wire.ts:16"
 behavior = "一般路由：沒有行程時 run.cancel 由前台本地答，不起行程"
 feature = "一般路由"
 mutation = "plain-cancel-spawns"
@@ -357,7 +357,7 @@ proved = "第 1 個：由本地答"
 [[proof]]
 id = "t018"
 test = "ts:src/front-wire.test.ts > createFrontWireHandler 的 run.cancel 與評分 > 嵌入路由：沒有行程時 run.cancel 由前台本地答，不起行程"
-origin = "harness/apps/harness/src/front-wire.ts:17"
+origin = "harness/apps/harness/src/front-wire.ts:16"
 behavior = "嵌入路由：沒有行程時 run.cancel 由前台本地答，不起行程"
 feature = "嵌入路由"
 mutation = "embed-cancel-spawns"
@@ -1033,7 +1033,7 @@ new = '''
 [[proof]]
 id = "t046"
 test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 本文解不開：原樣轉送，不送核准"
-origin = "harness/apps/harness/src/front-wire.ts:12"
+origin = "harness/apps/harness/src/front-wire.ts:209"
 behavior = "指令本文解不開：原樣轉送，不送核准"
 mutation = "unparsable-body-refused"
 why = "前台自己回了 invalid_argument，對話行程什麼都沒收到"
@@ -1058,7 +1058,7 @@ new = '''
 [[proof]]
 id = "t047"
 test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 本文是 null：原樣轉送，不送核准"
-origin = "harness/apps/harness/src/front-wire.ts:12"
+origin = "harness/apps/harness/src/front-wire.ts:209"
 behavior = "指令本文是 null：原樣轉送，不送核准"
 mutation = "non-object-body-refused"
 why = "前台自己回了 invalid_argument，對話行程什麼都沒收到"
@@ -1084,7 +1084,7 @@ new = '''
 [[proof]]
 id = "t048"
 test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 不是指令路由：原樣轉送，不送核准"
-origin = "harness/apps/harness/src/front-wire.ts:12"
+origin = "harness/apps/harness/src/front-wire.ts:209"
 behavior = "不是指令路由：原樣轉送，不送核准"
 mutation = "non-command-body-dropped"
 why = "對話行程收到的本文是空的"
@@ -1413,7 +1413,7 @@ new = '''
 [[proof]]
 id = "t058"
 test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 別的指令帶著結果不明的回答：直接轉送，不送核准"
-origin = "harness/apps/harness/src/front-wire.ts:13"
+origin = "docs/internals/process-model.md:208"
 behavior = "別的指令帶著結果不明的回答：直接轉送"
 mutation = "unknown-outcome-ignores-method"
 why = "前台自己回了 invalid_argument，對話行程沒收到本文"
@@ -2745,7 +2745,7 @@ new = '''
 [[proof]]
 id = "t108"
 test = "ts:src/front-wire.test.ts > 「結果不明」的回答只收自己的對話 > 哪裡都還沒有的對話照問；擁有者讀不了就不問，回錯"
-origin = "docs/internals/process-model.md:210"
+origin = "harness/apps/harness/src/wire-handler.ts:5609"
 behavior = "擁有者讀不了就不問組合行程、回錯"
 mutation = "unreadable-owner-allowed"
 why = "讀不了也照問，回的正是 no_such_interrupt"
@@ -2877,11 +2877,11 @@ new = '''viaThreadProcess(threadId, 'label-correct', 'read-only', input, signal)
 id = "t114"
 test = "ts:src/front-wire.test.ts > 前台把每輪標籤的更正與補貼交給對話行程（#3950、#4657） > 更正以 run、補貼以 read-only 開那條 thread 的行程，本文原樣 POST 到內部路由，回答讀回"
 origin = "docs/internals/model-requests.md:103"
-behavior = "補貼以 read-only 開那條的行程；更正是寫入，用 run 開"
-mutation = "correct-opens-read-only"
-why = "兩次打開方式都是 read-only"
+behavior = "更正以 run 開那條 thread 的行程、補貼以 read-only 開"
+mutation = "backfill-opens-run"
+why = "兩次打開方式是 run、run：補貼不是只看歷史的開法了"
 at = "src/front-wire.test.ts:2009"
-literal_note = "'read-only' 是打開方式本身，改壞是把更正開錯"
+literal_note = "'run' 是打開方式本身，改壞是把補貼開錯"
 asserts = 7
 proved = "第 7 個：打開方式"
 
@@ -3093,3 +3093,47 @@ why = "跑的時候規格漏了 literal_note（check 不收）；補上後改壞
 [[note]]
 run = "ts-03-0112"
 why = "跑的時候規格漏了 literal_note（check 不收）；補上後改壞與預期都沒變，重跑"
+
+[[mutation]]
+id = "backfill-opens-run"
+how = "補貼也用 run 開行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "          'read-only',\n          order,"
+new = "          'run',\n          order,"
+
+[[note]]
+run = "ts-03-0005"
+why = "自查出處：原本寫的行為或出處那一行沒把這件事寫出來，改了出處或行為的寫法，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-03-0006"
+why = "自查出處：原本寫的行為或出處那一行沒把這件事寫出來，改了出處或行為的寫法，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-03-0010"
+why = "自查出處：原本寫的行為或出處那一行沒把這件事寫出來，改了出處或行為的寫法，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-03-0049"
+why = "自查出處：原本寫的行為或出處那一行沒把這件事寫出來，改了出處或行為的寫法，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-03-0061"
+why = "自查出處：原本寫的行為或出處那一行沒把這件事寫出來，改了出處或行為的寫法，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-03-0062"
+why = "自查出處：原本寫的行為或出處那一行沒把這件事寫出來，改了出處或行為的寫法，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-03-0063"
+why = "自查出處：原本寫的行為或出處那一行沒把這件事寫出來，改了出處或行為的寫法，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-03-0104"
+why = "自查出處：原本寫的行為或出處那一行沒把這件事寫出來，改了出處或行為的寫法，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-03-0127"
+why = "出處那一行只寫補貼用 read-only，沒寫更正用 run；改壞換成弄壞補貼的開法，行為與出處對得上"
