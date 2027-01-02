@@ -1319,20 +1319,12 @@ old = "            subject.log.append('permission/preset', { preset: effective }
 new = "            void effective;"
 
 [[mutation]]
-id = "required-rows-not-enforced"
-how = "必掛的列掉了不再擋 thread：稽核不拋、組裝時不算致命、權限組合服務取不到也略過"
+id = "reread-audit-does-not-throw"
+how = "讀清單時發現必掛的列掉了沒有拋，診斷（指名哪一列）因此沒寫出來"
 [[mutation.edits]]
 path = "harness/apps/harness/src/startup-audit.ts"
 old = "    throw new StartupError(startupDiagnostic(loaded.dropped, required, count), loaded.dropped);\n"
 new = "    void count;\n"
-[[mutation.edits]]
-path = "harness/apps/harness/src/agent-factory.ts"
-old = "    if (fatal.size > 0) throw new AssemblyDropError(assemblyDrops, fatal);\n"
-new = ""
-[[mutation.edits]]
-path = "harness/apps/harness/src/assembly-root.ts"
-old = "if (workspaceRoot !== undefined && !(rowsMissing && kernelRowsPending)) {"
-new = "if (workspaceRoot !== undefined && !rowsMissing) {"
 
 [[mutation]]
 id = "tree-does-not-adopt-service"
@@ -1426,12 +1418,12 @@ proved = "唯一的斷言"
 id = "b3-8"
 test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 在組合模式：掛上、呼叫（真的組合行程加真的對話行程） > 有 --workspace 而 permission-presets 那一列起不來：thread 建不起來，訊息指名它"
 origin = "docs/internals/plugin-contract.md:149"
-behavior = "必掛的列起不來，對話不開"
-mutation = "required-rows-not-enforced"
-why = "少了那個服務 thread 照樣建起來，回 success"
-at = "src/kernel-conformance.integration.batch3.test.ts:300"
+behavior = "必掛的列起不來、對話不開時，訊息指名那一列"
+mutation = "reread-audit-does-not-throw"
+why = "thread 還是被後面的檢查擋下，但拒絕訊息與 serve 日誌裡都沒有那一列的名字"
+at = "src/kernel-conformance.integration.batch3.test.ts:299"
 asserts = 2
-proved = "第二個：不是 success"
+proved = "第一個：訊息指名 permission-presets"
 
 [[proof]]
 id = "b3-9"
@@ -1455,3 +1447,7 @@ why = "列拿掉之後 `assignServices` 只交給清單上還在的列，樹裡�
 [[note]]
 run = "ts-04-0081"
 why = "把權限組合那一列從必掛名單拿掉、組裝點也略過，照樣綠：`presets: {}` 讓組裝這條 thread 時每一列（含必掛的 system-prompt、sandbox-policy）都掉，別的必掛列擋住了 thread。改成整個必掛的擋法失效"
+
+[[note]]
+run = "ts-04-0082"
+why = "紅在 299 不是預期的 300：三道都拿掉之後 thread 仍被拒（`presets: {}` 讓很多列一起掉，還有別的擋法），但稽核不拋就沒有人把掉了哪一列寫進日誌，紅的是「訊息指名它」。這條名稱的兩點裡，「建不起來」三種改法都沒弄破（0073、0081、0082），改成只對「指名」這一點，用單一處改壞重跑"
