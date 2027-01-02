@@ -1,0 +1,72 @@
+# ts-11：TypeScript 151 條（6 個檔）。格式見 ../README.md。
+
+# ── plugin-tree-removed-rows.test.ts ──
+
+[[mutation]]
+id = "removed-rows-not-awaited"
+how = "推完清單忘了等被刪那幾列的 fiber 收完（`await` 寫成不等）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "      await Promise.allSettled(previous.map((fiber) => fiber.await()));"
+new = "      void Promise.allSettled(previous.map((fiber) => fiber.await()));"
+
+[[mutation]]
+id = "dispose-error-swallowed"
+how = "Cordis 卸載時 disposer 拋的錯被吞掉，沒交給 logger"
+[[mutation.edits]]
+path = "harness/vendor/cordis/src/fiber.ts"
+old = "      } catch (reason) {\n        this.ctx.logger.error(reason)\n      }\n    }))"
+new = "      } catch (reason) {\n        void reason\n      }\n    }))"
+
+[[mutation]]
+id = "removed-rows-all-not-settled"
+how = "等舊 fiber 收完用了 `Promise.all`，起不來（FAILED）的那一列的 `await()` 一 reject，整次讀清單就拋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "      await Promise.allSettled(previous.map((fiber) => fiber.await()));"
+new = "      await Promise.all(previous.map((fiber) => fiber.await()));"
+
+[[proof]]
+id = "rm-1"
+test = "ts:src/plugin-tree-removed-rows.test.ts > 清單少一列（#1636） > 被刪的列收完才回傳（驗收 A）"
+origin = "docs/internals/plugin-contract.md:73"
+behavior = "清單少一列時，`PluginTree.sync` 等那一列收完才回傳"
+mutation = "removed-rows-not-awaited"
+why = "不等的話 sync 回傳時那顆插件要 300 ms 才收完的 disposer 還沒跑完，紀錄只有 apply"
+at = "src/plugin-tree-removed-rows.test.ts:107"
+asserts = 3
+proved = "第三個：讀完少一列的清單時紀錄已有 disposed"
+
+[[proof]]
+id = "rm-2"
+test = "ts:src/plugin-tree-removed-rows.test.ts > 清單少一列（#1636） > 刪掉又加回來：新的那一份掛上時，舊的已經收完（驗收 B）"
+origin = "docs/internals/plugin-contract.md:73"
+behavior = "同一個 id 刪掉又加回來，新的那一份掛上時舊的已經收完"
+mutation = "removed-rows-not-awaited"
+why = "不等舊的收完就回傳，下一次讀清單把同一列加回來，新的 apply 會排在舊的 disposed 前面"
+at = "src/plugin-tree-removed-rows.test.ts:115"
+asserts = 1
+proved = "唯一的斷言：紀錄順序 apply、disposed、apply"
+
+[[proof]]
+id = "rm-3"
+test = "ts:src/plugin-tree-removed-rows.test.ts > 清單少一列（#1636） > 收尾拋錯：照常回傳，錯誤交給 logger（驗收 C）"
+origin = "harness/apps/harness/src/plugin-tree.ts:480"
+behavior = "收尾拋錯時讀清單照常回傳，那個錯交給 logger"
+mutation = "dispose-error-swallowed"
+why = "錯被吞掉，讀清單照常回來、紀錄仍有 threw，但 logger 的輸出口收不到那個 Error"
+at = "src/plugin-tree-removed-rows.test.ts:136"
+asserts = 4
+proved = "第四個：logger 收到收尾的 Error"
+
+[[proof]]
+id = "rm-4"
+test = "ts:src/plugin-tree-removed-rows.test.ts > 清單少一列（#1636） > 起不來的列（FAILED）被刪：照常回傳、不卡住（驗收 C）"
+origin = "harness/apps/harness/src/plugin-tree.ts:460"
+behavior = "被刪的列是起不來（FAILED）的那種時，讀清單照常回傳"
+mutation = "removed-rows-all-not-settled"
+why = "FAILED 的 fiber 的 await() 會 reject，用 Promise.all 就把它冒出來，刪掉那一列的那次讀清單拋出「起不來」"
+at = "src/plugin-tree-removed-rows.test.ts:143"
+at_note = "這一條驗的就是讀清單照常回傳，紅在 `await load(false)` 拋錯就是它要擋的"
+asserts = 3
+proved = "沒有拋（第二次 load 回得來）"
