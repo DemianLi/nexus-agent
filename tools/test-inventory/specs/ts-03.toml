@@ -504,8 +504,8 @@ id = "t025"
 test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 對方對同一條連線的第二個請求直接斷線：先 activity 再 access 都成功，各執行一次"
 origin = "harness/apps/harness/src/front-forward.ts:11"
 behavior = "每個請求開一條新連線不重用，所以接連的 activity 與 access 不會撞上被關掉的舊連線"
-mutation = "connections-reused"
-why = "第二個請求重用第一條連線、被對方直接斷掉"
+mutation = "connections-reused-errors-mean-gone"
+why = "access 重用 activity 那條連線被斷掉，錯誤被當成行程沒了，回 undefined 而不是那份設定檔"
 at = "src/front-wire.test.ts:739"
 asserts = 4
 proved = "第 3 個：access 成功"
@@ -649,8 +649,8 @@ test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 轉
 origin = "harness/apps/harness/src/front-wire.ts:703"
 behavior = "轉客戶端的請求斷線但行程還在：只斷這一條，同一條 thread 開著的下行不跟著斷"
 feature = "轉客戶端的請求"
-mutation = "client-error-forgets-socket"
-why = "開著的下行跟著被切，讀不到第二顆事件"
+mutation = "client-error-means-dead"
+why = "開著的下行收到一顆 process/down 就收線，讀到的不是第二顆事件"
 at = "src/front-wire.test.ts:837"
 asserts = 3
 proved = "第 3 個：下行還收得到"
@@ -661,8 +661,8 @@ test = "ts:src/front-wire.test.ts > createFrontWireHandler 的轉送失敗 > 內
 origin = "harness/apps/harness/src/front-wire.ts:703"
 behavior = "打內部路由斷線但行程還在：只斷這一條，同一條 thread 開著的下行不跟著斷"
 feature = "內部路由"
-mutation = "internal-error-forgets-socket"
-why = "開著的下行跟著被切，讀不到第二顆事件"
+mutation = "internal-error-means-dead"
+why = "開著的下行收到一顆 process/down 就收線，讀到的不是第二顆事件"
 at = "src/front-wire.test.ts:837"
 asserts = 3
 proved = "第 3 個：下行還收得到"
@@ -747,3 +747,47 @@ why = "內部路由的 ECONNREFUSED 不再叫 forget；其餘三個案例照舊"
 at = "src/front-wire.test.ts:870"
 asserts = 2
 proved = "第 2 個：forget 被叫"
+
+[[mutation]]
+id = "connections-reused-errors-mean-gone"
+how = "轉送器重用連線，而且問對話行程時連線出錯不等 down、直接當成行程沒了（後半是為了讓它當場收尾，不卡在等 down）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-forward.ts"
+old = "agent = new Agent({ keepAlive: false });"
+new = "agent = new Agent({ keepAlive: true });"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    limit.start();\n    try {\n      await down;\n"
+new = "    if (limit) return undefined;\n    try {\n      await down;\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    response = await askOrAwaitDown(supervisor, forwarder, threadId, action, socket, limit);\n"
+new = "    response = await askOrAwaitDown(supervisor, forwarder, threadId, action, socket, limit);\n    if (response === undefined) return undefined;\n"
+
+[[mutation]]
+id = "client-error-means-dead"
+how = "轉客戶端的請求只要出錯就當那個行程死了：開著的下行寫 process/down 收線、切掉連線"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (processGone(error)) forwarder.forget(outcome.socket);\n"
+new = "      held.down(outcome.socket, 'crash');\n      forwarder.forget(outcome.socket);\n"
+
+[[mutation]]
+id = "internal-error-means-dead"
+how = "打內部路由只要出錯就當那個行程死了：開著的下行寫 process/down 收線、切掉連線"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (processGone(error)) forwarder.forget(socket);\n"
+new = "      held.down(socket, 'crash');\n      forwarder.forget(socket);\n"
+
+[[note]]
+run = "ts-03-0025"
+why = "只切掉整個 socket：下行的讀取以 aborted 拒絕，堆疊裡沒有測試那一行，對不回斷言。換成寫 process/down 收線，讓第二次讀到別的內容"
+
+[[note]]
+run = "ts-03-0026"
+why = "同 ts-03-0025"
+
+[[note]]
+run = "ts-03-0034"
+why = "只開 keep-alive：連線錯誤後前台等監督行程的 down 最多 12 秒，整條 5 秒逾時，沒紅在斷言。加上不等 down 的後半再跑"
