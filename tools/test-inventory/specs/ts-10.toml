@@ -1474,9 +1474,10 @@ feature = "loop=default"
 at_note = "起行程到 ready 的那一步失敗就拋；唯一的斷言只數筆數，名稱驗的是起得到 ready"
 behavior = "loop=default 的對話行程起得到 ready"
 mutation = "saver-only-when-langgraph-named"
-why = "沒帶 --agent-loop 的行程沒有存檔點，試組就失敗，等不到 ready"
+why = "這條量冷起動時間，只印數字、不設門檻，唯一的斷言只數筆數。起不到 ready 時錯是從輔助函式的子行程事件拋的，堆疊沒有測試自己的行，對不上任何斷言"
 at = "src/per-thread.integration.test.ts:353"
 asserts = 1
+verdict = "uncertain"
 proved = "起到 ready 那一步"
 
 [[proof]]
@@ -1488,9 +1489,10 @@ feature = "loop=native"
 at_note = "起行程到 ready 的那一步失敗就拋；唯一的斷言只數筆數，名稱驗的是起得到 ready"
 behavior = "loop=native 的對話行程起得到 ready"
 mutation = "native-also-needs-saver"
-why = "native 沒有存檔點又被要求要有，試組就失敗，等不到 ready"
+why = "這條量冷起動時間，只印數字、不設門檻，唯一的斷言只數筆數。起不到 ready 時錯是從輔助函式的子行程事件拋的，堆疊沒有測試自己的行，對不上任何斷言"
 at = "src/per-thread.integration.test.ts:353"
 asserts = 1
+verdict = "uncertain"
 proved = "起到 ready 那一步"
 
 [[proof]]
@@ -1968,12 +1970,12 @@ why = "結論不變，改壞多了測試裡的字面值 apply 而沒寫 literal_
 # ── per-thread.integration.session-log.test.ts（15 條）──
 
 [[mutation]]
-id = "restore-drops-last-message"
-how = "從日誌灌回時少灌最後一則"
+id = "fresh-history-cache-starts-at-last-turn"
+how = "新行程的歷史推導第一次只從最後一輪開頭餵起，之前的輪沒推進來"
 [[mutation.edits]]
-path = "harness/apps/harness/src/conversation-restore.ts"
-old = "await agent.seedThread(config, replay.messages as readonly BaseMessage[], guard);"
-new = "await agent.seedThread(config, replay.messages.slice(0, -1) as readonly BaseMessage[], guard);"
+path = "harness/packages/nexus-core/src/model-history.ts"
+old = "for (let index = this.#fed; index < events.length; index++) {"
+new = "const from = this.#fed === 0 ? Math.max(0, events.map((e) => e.type).lastIndexOf('turn/start')) : this.#fed;\n    for (let index = from; index < events.length; index++) {"
 
 [[mutation]]
 id = "closer-never-started"
@@ -2061,10 +2063,11 @@ test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-l
 origin = "harness/apps/harness/src/conversation-restore.ts:5"
 origin_note = "文件沒寫，出處是程式的檔頭"
 behavior = "新的對話行程從日誌灌回之前的對話"
-mutation = "restore-drops-last-message"
-why = "重啟後少灌了上一輪的回覆"
+mutation = "fresh-history-cache-starts-at-last-turn"
+why = "新行程只推最後一輪，重啟之前那一輪不見了"
 at = "src/per-thread.integration.session-log.test.ts:125"
 asserts = 3
+literal_note = "turn/start 是日誌事件的固定型別名，改壞對任何會話日誌一樣，不認這個案例"
 proved = "模型收到重啟之前那一輪"
 
 [[proof]]
@@ -2073,11 +2076,12 @@ test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-l
 origin = "harness/apps/harness/src/conversation-restore.ts:5"
 origin_note = "文件沒寫，出處是程式的檔頭"
 behavior = "換 loop 重啟後帶著整輪歷史"
-mutation = "restore-drops-last-message"
-why = "整輪的最後一則回覆沒灌回"
-at = "src/per-thread.integration.session-log.test.ts:258"
+mutation = "fresh-history-cache-starts-at-last-turn"
+why = "新行程只推最後一輪，native 那一整輪沒帶過來"
+at = "src/per-thread.integration.session-log.test.ts:255"
 asserts = 20
-proved = "灌回的歷史含整輪最後的回覆"
+literal_note = "turn/start 是日誌事件的固定型別名，改壞對任何會話日誌一樣，不認這個案例"
+proved = "灌回的歷史開頭就是 native 那一整輪"
 
 [[proof]]
 id = "sl-3"
@@ -2085,10 +2089,11 @@ test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-l
 origin = "harness/packages/nexus-core/src/conversation-replay.ts:57"
 origin_note = "文件沒寫，出處是程式的檔頭"
 behavior = "停在半途的呼叫補上「結果不明」或「沒開始」"
-mutation = "closer-never-started"
-why = "記過開始的呼叫被補成沒開始，訊息內容不同"
+mutation = "fresh-history-cache-starts-at-last-turn"
+why = "新行程只推最後一輪，停在詢問的那一輪沒帶過來"
 at = "src/per-thread.integration.session-log.test.ts:333"
 asserts = 20
+literal_note = "turn/start 是日誌事件的固定型別名，改壞對任何會話日誌一樣，不認這個案例"
 proved = "補上的工具結果內容"
 
 [[proof]]
@@ -2096,10 +2101,11 @@ id = "sl-4"
 test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > 閒置逐出後回來：監督行程照 idleEvictAfterMs 收掉對話行程，再開起新的一個，從日誌灌回"
 origin = "docs/reference/process-model.md:65"
 behavior = "閒置收掉的對話回來時從日誌灌回"
-mutation = "restore-drops-last-message"
-why = "收掉後新行程少灌了上一則回覆"
+mutation = "fresh-history-cache-starts-at-last-turn"
+why = "收掉後的新行程只推最後一輪，之前那一輪不見了"
 at = "src/per-thread.integration.session-log.test.ts:395"
 asserts = 6
+literal_note = "turn/start 是日誌事件的固定型別名，改壞對任何會話日誌一樣，不認這個案例"
 proved = "回來後模型收到收掉之前那一輪"
 
 [[proof]]
@@ -2108,11 +2114,11 @@ test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-l
 origin = "harness/apps/harness/src/process-launcher.ts:256"
 origin_note = "文件沒寫，出處是程式的檔頭"
 top = "src/per-thread.integration.session-log.test.ts:415"
-at_note = "斷言在輔助函式 unpersistedSurvivesIdle 裡，這條測試本身只呼叫它"
+at_note = "437 行呼叫 unpersistedSurvivesIdle，斷言在 415 行的輔助函式裡"
 behavior = "落盤那一列掛不上時啟動器交 idle 0"
 mutation = "idle-ms-ignores-persistence"
 why = "落盤壞了仍交 1500 的閒置時間"
-at = "src/per-thread.integration.session-log.test.ts:415"
+at = "src/per-thread.integration.session-log.test.ts:437"
 asserts = 4
 proved = "第 1 個：--idle-ms 是 0（輔助函式裡的斷言）"
 
@@ -2122,11 +2128,11 @@ test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-l
 origin = "harness/apps/harness/src/conversation-control.ts:46"
 origin_note = "文件沒寫，出處是程式的檔頭"
 top = "src/per-thread.integration.session-log.test.ts:424"
-at_note = "斷言在輔助函式 unpersistedSurvivesIdle 裡"
+at_note = "441 行呼叫 unpersistedSurvivesIdle，斷言在 424 行的輔助函式裡"
 behavior = "沒落盤而有內容的對話不回報閒置"
 mutation = "unpersisted-content-reports-idle"
 why = "回報了閒置，監督行程照 idle-ms 收掉它"
-at = "src/per-thread.integration.session-log.test.ts:424"
+at = "src/per-thread.integration.session-log.test.ts:441"
 asserts = 4
 proved = "行程沒被收（輔助函式裡的斷言）"
 
@@ -2136,10 +2142,11 @@ test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-l
 origin = "harness/apps/harness/src/conversation-restore.ts:5"
 origin_note = "文件沒寫，出處是程式的檔頭"
 behavior = "補起的新葉子從日誌接上"
-mutation = "restore-drops-last-message"
-why = "日誌裡只有被殺那一輪的人話，少灌最後一則就什麼都沒灌"
+mutation = "fresh-history-cache-starts-at-last-turn"
+why = "補起的葉子只推最後一輪，被殺那一輪的人話不見了"
 at = "src/per-thread.integration.session-log.test.ts:509"
 asserts = 11
+literal_note = "turn/start 是日誌事件的固定型別名，改壞對任何會話日誌一樣，不認這個案例"
 proved = "模型看到前一句來自日誌"
 
 [[proof]]
@@ -2150,9 +2157,10 @@ feature = "被殺的是 conversation"
 behavior = "conversation 行程被殺不牽連另一條對話"
 mutation = "dead-conversation-takes-other-pairs"
 why = "對話行程被殺時另一對也被收，快照上另一條不見了"
-at = "src/per-thread.integration.session-log.test.ts:573"
+at = "src/per-thread.integration.session-log.test.ts:583"
 asserts = 12
-proved = "另一條還在"
+top = "src/fixtures.ts:569"
+proved = "另一條的下行沒斷、接著講得完一輪"
 
 [[proof]]
 id = "sl-pair-composition"
@@ -2162,9 +2170,10 @@ feature = "被殺的是 composition"
 behavior = "composition 行程被殺不牽連另一條對話"
 mutation = "dead-composition-takes-other-pairs"
 why = "組合行程被殺時另一對也被收，快照上另一條不見了"
-at = "src/per-thread.integration.session-log.test.ts:573"
+at = "src/per-thread.integration.session-log.test.ts:583"
 asserts = 12
-proved = "另一條還在"
+top = "src/fixtures.ts:569"
+proved = "另一條的下行沒斷、接著講得完一輪"
 
 [[proof]]
 id = "sl-10"
@@ -2195,10 +2204,10 @@ test = "ts:src/per-thread.integration.session-log.test.ts > per-thread：組合�
 origin = "docs/reference/session-log.md:30"
 behavior = "寫租約被握著時另一個寫入者寫不進任何位元組"
 mutation = "writer-lock-not-honoured"
-why = "組合行程不理寫租約，照樣寫出日誌檔"
-at = "src/per-thread.integration.session-log.test.ts:810"
+why = "組合行程不理寫租約，開得起來，日誌裡沒有寫租約那一句"
+at = "src/per-thread.integration.session-log.test.ts:808"
 asserts = 3
-proved = "最後一個：日誌檔不存在"
+proved = "第 2 個：組合行程開不了，日誌說寫租約在別人手上"
 
 [[proof]]
 id = "sl-13"
@@ -2230,7 +2239,52 @@ origin = "none"
 origin_note = "量具的斷言，文件沒寫"
 behavior = "量到的每一顆 append 都有確認落盤"
 mutation = "dispose-does-not-drain"
-why = "收掉時不排空，最後一批沒有落盤確認"
+why = "這條量的是落盤確認延遲，只印數字、對延遲沒有斷言；唯一的斷言 unconfirmed 只看量具有沒有收到每一顆的確認。收掉時不排空仍綠（背景窗口早就寫完了）；掉中間的事件會先被 seq 檢查擋下，紅不到它"
 at = "src/per-thread.integration.session-log.test.ts:959"
 asserts = 1
+verdict = "uncertain"
 proved = "唯一的斷言：unconfirmed 是 0"
+
+[[note]]
+run = "ts-10-0127"
+why = "seedThread 少灌一則沒有效果：送給模型的歷史是從日誌推的，不是灌進去的那一串。換成改推導那一側"
+
+[[note]]
+run = "ts-10-0128"
+why = "改了補收尾那一側沒紅：詢問中的那顆呼叫本來的內容不是由這一行決定。換成改歷史推導那一側"
+
+[[note]]
+run = "ts-10-0129"
+why = "同 ts-10-0127"
+
+[[note]]
+run = "ts-10-0131"
+why = "預期紅在 573（快照少了另一條），實際快照那一刻另一條還沒拿掉，紅在 583「另一條接著講得完」。583 正是名稱講的「另一條的下行沒斷」，改 at、補 top"
+
+[[note]]
+run = "ts-10-0132"
+why = "同 ts-10-0131"
+
+[[note]]
+run = "ts-10-0133"
+why = "斷言在輔助函式裡，這條測試自己的行是 437，at 要寫呼叫那一行、top 寫 415"
+
+[[note]]
+run = "ts-10-0134"
+why = "同 ts-10-0133，at 441、top 424"
+
+[[note]]
+run = "ts-10-0135"
+why = "同 ts-10-0127"
+
+[[note]]
+run = "ts-10-0136"
+why = "同 ts-10-0127"
+
+[[note]]
+run = "ts-10-0138"
+why = "收掉時不排空仍綠：背景窗口在收掉之前就寫完了。這條只印數字，改標不確定"
+
+[[note]]
+run = "ts-10-0140"
+why = "預期紅在 810（日誌檔不存在），實際紅在前一個斷言 808：不理寫租約之後組合行程開得了，沒有那句話。808 驗的就是名稱裡的「組合行程開不了」，改 at"
