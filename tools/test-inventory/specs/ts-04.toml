@@ -374,7 +374,8 @@ proved = "唯一的斷言"
 [[proof]]
 id = "cf-6"
 test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 預設值物件裡值是 undefined 的鍵不算不一樣"
-origin = "docs/design/plugin-contract-and-kernel.md:445"
+origin = "none"
+origin_note = "文件與檔頭都沒寫預設值照 JSON 比；最近的只有契約文件第 445 行「設定 schema 與表單一致」，沒講到這一點"
 behavior = "預設值照 JSON 比，值是 `undefined` 的鍵不算差異"
 mutation = "cf-no-json-roundtrip"
 why = "`{}` 跟 `{url: undefined}` 嚴格比對不相等，報預設值不一樣"
@@ -1615,7 +1616,7 @@ proved = "第二個：unload 紅"
 [[proof]]
 id = "b4a-3"
 test = "ts:src/kernel-conformance.integration.batch4a.test.ts > 批 4a 在組合模式的 serve：/plan 與 exit_plan_mode（真的組合行程加真的對話行程） > 清單列掛上、/plan 進出、同意後下一步之前寫下離開模式"
-origin = "harness/packages/nexus-plugin-plan-mode/src/index.ts:30"
+origin = "harness/packages/nexus-plugin-plan-mode/src/index.ts:47"
 behavior = "同意計劃後，下一步之前寫下離開模式"
 mutation = "plan-approve-not-queued"
 why = "日誌最後少了一顆 `plan/mode { active: false }`"
@@ -2021,3 +2022,11 @@ proved = "第二個：有不合格"
 [[note]]
 run = "ts-04-0105"
 why = "讀取一律回沒有時路由回的是一段文字而不是 JSON，紅在取回應那一行（243），沒走到斷言。換成比較內容錯、形狀照舊的改壞"
+
+[[note]]
+run = "ts-04-0091"
+why = "結果沒問題（紅在 `at`），之後覆看出處那一行沒寫到這個行為，改了 `origin` 重跑；改壞與預期沒動"
+
+[[note]]
+run = "ts-04-0021"
+why = "結果沒問題（紅在 `at`），之後覆看出處那一行沒寫到這個行為，改了 `origin` 重跑；改壞與預期沒動"
