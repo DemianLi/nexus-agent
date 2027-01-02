@@ -1519,3 +1519,1795 @@ why = "不確定這一條的嘗試，預期就是綠的，見規格的 why"
 [[note]]
 run = "ts-01-0073"
 why = "紅在等待用的輔助函式 until 拋錯的那一行（第 95 行），測試這邊是第 251 行；規格補了 top，改壞不變"
+
+# ── front-downlinks.test.ts ──
+
+[[mutation]]
+id = "fda1"
+how = "上游出錯當場就往下傳，只有乾淨結束才扣著"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "          if (chunk !== undefined) {\n"
+new = "          if (failure !== undefined) {\n            finish();\n            controller.error(failure.error);\n            return;\n          }\n          if (chunk !== undefined) {\n"
+
+[[proof]]
+id = "fd-a1"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 上游先被當場斷線、`down` 後到：線扣著不收，先交出 process/down 才結束"
+origin = "harness/apps/harness/src/front-downlinks.ts:4"
+behavior = "上游出錯結束時也扣住下行等 `down`"
+feature = "上游是被當場斷線的"
+mutation = "fda1"
+why = "線沒扣著，立刻出錯結束"
+at = "src/front-downlinks.test.ts:221"
+asserts = 5
+proved = "第 2 個：線扣著沒結束"
+
+[[mutation]]
+id = "fda2"
+how = "上游乾淨結束當成正常收線，只有出錯才扣著"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "          if (chunk !== undefined) {\n"
+new = "          if (chunk === undefined && failure === undefined) {\n            finish();\n            controller.close();\n            return;\n          }\n          if (chunk !== undefined) {\n"
+
+[[proof]]
+id = "fd-a2"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 上游先乾淨結束、`down` 後到：線扣著不收，先交出 process/down 才結束"
+origin = "harness/apps/harness/src/front-downlinks.ts:4"
+behavior = "上游乾淨結束時也扣住下行等 `down`"
+feature = "上游是乾淨結束的"
+mutation = "fda2"
+why = "線沒扣著，立刻結束"
+at = "src/front-downlinks.test.ts:221"
+asserts = 5
+proved = "第 2 個：線扣著沒結束"
+
+[[mutation]]
+id = "fdb0"
+how = "轉給下行時把 heap 歸進不用告訴客戶端的那一類"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "const death = threadDeathCause(cause);"
+new = "const death = cause === 'heap' ? undefined : threadDeathCause(cause);"
+
+[[proof]]
+id = "fd-b0"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > `down`（heap）先到、上游還開著：交出框、收線、斷掉上游"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:235"
+behavior = "死因是 heap 時，開著的下行要收到帶這個死因的框再收線"
+origin_note = "出處是測試名稱那一行；產品檔頭只寫先寫一顆 process/down 再收線，沒逐一列死因"
+feature = "死因是 heap"
+mutation = "fdb0"
+why = "框沒送，線因為上游被切掉而出錯結束"
+at = "src/front-downlinks.test.ts:244"
+literal_note = "改壞的是死因分類，'heap' 是協定的死因名，也就是這個案例名稱講的特徵"
+asserts = 4
+proved = "第 2 個：線沒有出錯"
+
+[[mutation]]
+id = "fdb1"
+how = "轉給下行時把 memory 歸進不用告訴客戶端的那一類"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "const death = threadDeathCause(cause);"
+new = "const death = cause === 'memory' ? undefined : threadDeathCause(cause);"
+
+[[proof]]
+id = "fd-b1"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > `down`（memory）先到、上游還開著：交出框、收線、斷掉上游"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:235"
+behavior = "死因是 memory 時，開著的下行要收到帶這個死因的框再收線"
+origin_note = "出處是測試名稱那一行；產品檔頭只寫先寫一顆 process/down 再收線，沒逐一列死因"
+feature = "死因是 memory"
+mutation = "fdb1"
+why = "框沒送，線因為上游被切掉而出錯結束"
+at = "src/front-downlinks.test.ts:244"
+literal_note = "改壞的是死因分類，'memory' 是協定的死因名，也就是這個案例名稱講的特徵"
+asserts = 4
+proved = "第 2 個：線沒有出錯"
+
+[[mutation]]
+id = "fdb2"
+how = "轉給下行時把 host-oom 歸進不用告訴客戶端的那一類"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "const death = threadDeathCause(cause);"
+new = "const death = cause === 'host-oom' ? undefined : threadDeathCause(cause);"
+
+[[proof]]
+id = "fd-b2"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > `down`（host-oom）先到、上游還開著：交出框、收線、斷掉上游"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:235"
+behavior = "死因是 host-oom 時，開著的下行要收到帶這個死因的框再收線"
+origin_note = "出處是測試名稱那一行；產品檔頭只寫先寫一顆 process/down 再收線，沒逐一列死因"
+feature = "死因是 host-oom"
+mutation = "fdb2"
+why = "框沒送，線因為上游被切掉而出錯結束"
+at = "src/front-downlinks.test.ts:244"
+literal_note = "改壞的是死因分類，'host-oom' 是協定的死因名，也就是這個案例名稱講的特徵"
+asserts = 4
+proved = "第 2 個：線沒有出錯"
+
+[[mutation]]
+id = "fdb3"
+how = "轉給下行時把 stalled 歸進不用告訴客戶端的那一類"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "const death = threadDeathCause(cause);"
+new = "const death = cause === 'stalled' ? undefined : threadDeathCause(cause);"
+
+[[proof]]
+id = "fd-b3"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > `down`（stalled）先到、上游還開著：交出框、收線、斷掉上游"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:235"
+behavior = "死因是 stalled 時，開著的下行要收到帶這個死因的框再收線"
+origin_note = "出處是測試名稱那一行；產品檔頭只寫先寫一顆 process/down 再收線，沒逐一列死因"
+feature = "死因是 stalled"
+mutation = "fdb3"
+why = "框沒送，線因為上游被切掉而出錯結束"
+at = "src/front-downlinks.test.ts:244"
+literal_note = "改壞的是死因分類，'stalled' 是協定的死因名，也就是這個案例名稱講的特徵"
+asserts = 4
+proved = "第 2 個：線沒有出錯"
+
+[[mutation]]
+id = "fdb4"
+how = "轉給下行時把 crash 歸進不用告訴客戶端的那一類"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "const death = threadDeathCause(cause);"
+new = "const death = cause === 'crash' ? undefined : threadDeathCause(cause);"
+
+[[proof]]
+id = "fd-b4"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > `down`（crash）先到、上游還開著：交出框、收線、斷掉上游"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:235"
+behavior = "死因是 crash 時，開著的下行要收到帶這個死因的框再收線"
+origin_note = "出處是測試名稱那一行；產品檔頭只寫先寫一顆 process/down 再收線，沒逐一列死因"
+feature = "死因是 crash"
+mutation = "fdb4"
+why = "框沒送，線因為上游被切掉而出錯結束"
+at = "src/front-downlinks.test.ts:244"
+literal_note = "改壞的是死因分類，'crash' 是協定的死因名，也就是這個案例名稱講的特徵"
+asserts = 4
+proved = "第 2 個：線沒有出錯"
+
+[[mutation]]
+id = "fdb5"
+how = "轉給下行時把 protocol 歸進不用告訴客戶端的那一類"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "const death = threadDeathCause(cause);"
+new = "const death = cause === 'protocol' ? undefined : threadDeathCause(cause);"
+
+[[proof]]
+id = "fd-b5"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > `down`（protocol）先到、上游還開著：交出框、收線、斷掉上游"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:235"
+behavior = "死因是 protocol 時，開著的下行要收到帶這個死因的框再收線"
+origin_note = "出處是測試名稱那一行；產品檔頭只寫先寫一顆 process/down 再收線，沒逐一列死因"
+feature = "死因是 protocol"
+mutation = "fdb5"
+why = "框沒送，線因為上游被切掉而出錯結束"
+at = "src/front-downlinks.test.ts:244"
+literal_note = "改壞的是死因分類，'protocol' 是協定的死因名，也就是這個案例名稱講的特徵"
+asserts = 4
+proved = "第 2 個：線沒有出錯"
+
+[[mutation]]
+id = "fdce"
+how = "轉給下行時把 evicted 當成要告訴客戶端的死因"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "const death = threadDeathCause(cause);"
+new = "const death = cause === 'evicted' ? (cause as ThreadDeathCause) : threadDeathCause(cause);"
+
+[[proof]]
+id = "fd-ce"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > `down`（evicted）：不送框，線照樣收掉"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:250"
+behavior = "死因是 evicted 時不送 process/down"
+origin_note = "出處是測試名稱那一行；產品只在 threadDeathCause 這支函式裡分這兩類，沒有文字說明"
+feature = "死因是 evicted"
+mutation = "fdce"
+why = "客戶端多收到一顆框"
+at = "src/front-downlinks.test.ts:261"
+literal_note = "'evicted' 是協定的死因名，案例名稱講的特徵"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdde"
+how = "evicted 的行程當成會自己收連線，前台不收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "  forwarder.forget(socket);\n}"
+new = "  if (cause !== 'evicted') forwarder.forget(socket);\n}"
+
+[[proof]]
+id = "fd-de"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > `down`（evicted）、上游還開著：由前台收掉往那個行程的連線"
+origin = "harness/apps/harness/src/front-downlinks.ts:208"
+behavior = "死因是 evicted 時前台照樣收掉往那個行程的下行與連線"
+feature = "死因是 evicted"
+mutation = "fdde"
+why = "不送框、也沒收連線，線一直開著"
+at = "src/front-downlinks.test.ts:273"
+literal_note = "'evicted' 是協定的死因名，案例名稱講的特徵"
+asserts = 4
+proved = "第 2 個：線結束了"
+
+[[mutation]]
+id = "fdcs"
+how = "轉給下行時把 shutdown 當成要告訴客戶端的死因"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "const death = threadDeathCause(cause);"
+new = "const death = cause === 'shutdown' ? (cause as ThreadDeathCause) : threadDeathCause(cause);"
+
+[[proof]]
+id = "fd-cs"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > `down`（shutdown）：不送框，線照樣收掉"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:250"
+behavior = "死因是 shutdown 時不送 process/down"
+origin_note = "出處是測試名稱那一行；產品只在 threadDeathCause 這支函式裡分這兩類，沒有文字說明"
+feature = "死因是 shutdown"
+mutation = "fdcs"
+why = "客戶端多收到一顆框"
+at = "src/front-downlinks.test.ts:261"
+literal_note = "'shutdown' 是協定的死因名，案例名稱講的特徵"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdds"
+how = "shutdown 的行程當成會自己收連線，前台不收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "  forwarder.forget(socket);\n}"
+new = "  if (cause !== 'shutdown') forwarder.forget(socket);\n}"
+
+[[proof]]
+id = "fd-ds"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > `down`（shutdown）、上游還開著：由前台收掉往那個行程的連線"
+origin = "harness/apps/harness/src/front-downlinks.ts:208"
+behavior = "死因是 shutdown 時前台照樣收掉往那個行程的下行與連線"
+feature = "死因是 shutdown"
+mutation = "fdds"
+why = "不送框、也沒收連線，線一直開著"
+at = "src/front-downlinks.test.ts:273"
+literal_note = "'shutdown' 是協定的死因名，案例名稱講的特徵"
+asserts = 4
+proved = "第 2 個：線結束了"
+
+[[mutation]]
+id = "fde"
+how = "等 down 的計時器沒用設定的上限"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "const timer = setTimeout(done, this.#waitMs);"
+new = "const timer = setTimeout(done, 0);"
+
+[[proof]]
+id = "fd-e"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 一直沒有 `down`（行程還活著、自己斷了下行）：等到上限就收線，不送框"
+origin = "harness/apps/harness/src/front-downlinks.ts:6"
+behavior = "等不到 `down` 時最多等上限那麼久才收線"
+mutation = "fde"
+why = "上游一結束就收線，沒等到上限"
+at = "src/front-downlinks.test.ts:288"
+asserts = 4
+proved = "第 2 個：等了上限那麼久"
+
+[[mutation]]
+id = "fdf1"
+how = "收線移除登記只做在出錯那一支"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "          finish();\n          if (failure !== undefined) {"
+new = "          if (failure !== undefined) finish();\n          if (failure !== undefined) {"
+
+[[proof]]
+id = "fd-f1"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 上游乾淨結束、等到上限收線之後，客戶端才斷、`down` 才到：登記已經移除，沒有例外"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "等到上限收線之後，這條線的登記要移除"
+origin_note = "這一行寫的是主動收線時收掉登記；等到上限收線也移除這件事文件沒另外寫"
+feature = "上游是乾淨結束的"
+mutation = "fdf1"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:306"
+asserts = 5
+proved = "第 3 個：登記是 0"
+
+[[mutation]]
+id = "fdf2"
+how = "出錯收線那一支漏移除登記"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "          finish();\n          if (failure !== undefined) {"
+new = "          if (failure === undefined) finish();\n          if (failure !== undefined) {"
+
+[[proof]]
+id = "fd-f2"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 上游被當場斷線、等到上限收線之後，客戶端才斷、`down` 才到：登記已經移除，沒有例外"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "等到上限收線之後，這條線的登記要移除"
+origin_note = "這一行寫的是主動收線時收掉登記；等到上限收線也移除這件事文件沒另外寫"
+feature = "上游是被當場斷線的"
+mutation = "fdf2"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:306"
+asserts = 5
+proved = "第 3 個：登記是 0"
+
+[[mutation]]
+id = "fdg"
+how = "送 process/down 之前先把沒寫完的尾巴交出去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "        finish();\n        // 要用 `close`：`error` 會把"
+new = "        finish();\n        const rest = frames.rest();\n        if (rest !== undefined) controller.enqueue(rest);\n        // 要用 `close`：`error` 會把"
+
+[[proof]]
+id = "fd-g"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 死在一顆框寫到一半（分隔的兩個換行也拆在兩塊）：殘段丟掉，最後一顆是 process/down"
+origin = "none"
+behavior = "行程死掉時沒寫完的殘段不交給客戶端"
+origin_note = "檔頭與 frameCutter 的註解只講沒寫完的留到下一塊，沒寫死掉時要丟"
+mutation = "fdg"
+why = "殘段跟 process/down 黏在一起，客戶端拿不到那顆框"
+at = "src/front-downlinks.test.ts:338"
+asserts = 4
+proved = "第 4 個：最後一顆是 process/down"
+
+[[mutation]]
+id = "fdh"
+how = "down 通知了所有 socket 的下行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "for (const entry of [...(this.#bySocket.get(socket) ?? [])]) entry.down(death);"
+new = "for (const entry of [...this.#bySocket.values()].flatMap((set) => [...set])) entry.down(death);"
+
+[[proof]]
+id = "fd-h"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 同一條 thread 的兩條下行都收到；別條 thread 的不受影響"
+origin = "harness/apps/harness/src/front-downlinks.ts:194"
+behavior = "`down` 只收那個 socket 上的下行"
+mutation = "fdh"
+why = "別條 thread 的下行也被收掉"
+at = "src/front-downlinks.test.ts:356"
+asserts = 5
+proved = "第 4 個：別條沒結束"
+
+[[mutation]]
+id = "fdi"
+how = "上游講完收線時稽核記成客戶端收的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "          if (done) {\n            end({ outcome: 'closed', ...base, by: 'server' });"
+new = "          if (done) {\n            end({ outcome: 'closed', ...base, by: 'client' });"
+
+[[proof]]
+id = "fd-i"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 嵌入版的下行一樣收到框，稽核只記一次 closed（server）"
+origin = "harness/apps/harness/src/front-wire.ts:714"
+behavior = "嵌入版的下行由這一側收掉時稽核記 closed（server）"
+origin_note = "這一行註解寫的是稽核照常記 closed"
+mutation = "fdi"
+why = "稽核記成 client"
+at = "src/front-downlinks.test.ts:384"
+asserts = 4
+proved = "第 4 個：by 是 server"
+
+[[mutation]]
+id = "fdj1"
+how = "正在扣著的線不理客戶端的中止"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "    const drop = (): void => {\n      finish();"
+new = "    const drop = (): void => {\n      if (stopWaiting !== undefined) return;\n      finish();"
+
+[[proof]]
+id = "fd-j1"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 扣著的時候客戶端斷線：馬上放掉，不等上限"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "扣著的時候客戶端斷線要馬上收掉"
+feature = "客戶端斷線"
+mutation = "fdj1"
+why = "線沒放掉"
+at = "src/front-downlinks.test.ts:399"
+asserts = 3
+proved = "第 1 個"
+
+[[mutation]]
+id = "fdj2"
+how = "停機時沒放掉扣著的線"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "      for (const entry of set) entry.release();"
+new = "      for (const entry of set) void entry;"
+
+[[proof]]
+id = "fd-j2"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 扣著的時候前台停機：馬上放掉，不等上限"
+origin = "harness/apps/harness/src/front-downlinks.ts:6"
+behavior = "扣著的時候前台停機要馬上放掉"
+feature = "前台停機"
+mutation = "fdj2"
+why = "線沒放掉"
+at = "src/front-downlinks.test.ts:399"
+asserts = 3
+proved = "第 1 個"
+
+[[mutation]]
+id = "fdk"
+how = "取消出錯的上游時漏接拒絕"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "      reader.cancel().catch(() => undefined);\n      // 要用 `close`：包在"
+new = "      void reader.cancel();\n      // 要用 `close`：包在"
+
+[[proof]]
+id = "fd-k"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 扣著的時候客戶端斷線、上游是被斷掉的：沒有沒人接的例外"
+origin = "harness/apps/harness/src/front-downlinks.ts:102"
+behavior = "取消一條出錯的上游不能留下沒人接的拒絕"
+mutation = "fdk"
+why = "取消出錯串流的拒絕沒人接"
+at = "src/front-downlinks.test.ts:415"
+asserts = 2
+proved = "無：要看跑出來的結果"
+
+[[mutation]]
+id = "fdl"
+how = "漏聽中止訊號"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "    else signal.addEventListener('abort', drop, { once: true });\n"
+new = ""
+
+[[proof]]
+id = "fd-l"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 客戶端斷線時上游還開著：扣不住，馬上收掉"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "客戶端斷線時開著的線要馬上收掉"
+mutation = "fdl"
+why = "線沒收"
+at = "src/front-downlinks.test.ts:427"
+asserts = 1
+proved = "無"
+
+[[mutation]]
+id = "fdm"
+how = "停機之後的結束照樣扣著"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "if (this.#closed || this.#socketOf(threadId) !== socket) {"
+new = "if (this.#socketOf(threadId) !== socket) {"
+
+[[proof]]
+id = "fd-m"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 前台停機之後上游才結束：不扣"
+origin = "harness/apps/harness/src/front-downlinks.ts:6"
+behavior = "前台停機之後上游結束不扣"
+mutation = "fdm"
+why = "線被扣著"
+at = "src/front-downlinks.test.ts:438"
+asserts = 1
+proved = "無"
+
+[[mutation]]
+id = "fdn"
+how = "收線時漏交尾巴"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "          if (tail !== undefined) controller.enqueue(tail);\n"
+new = ""
+
+[[proof]]
+id = "fd-n"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 等不到 `down` 的乾淨結束：沒寫完的尾巴照樣交出去"
+origin = "harness/apps/harness/src/front-downlinks.ts:40"
+behavior = "沒寫完的尾巴在收線時取出交下去"
+mutation = "fdn"
+why = "尾巴不見了"
+at = "src/front-downlinks.test.ts:448"
+asserts = 2
+proved = "第 2 個：尾巴交到了"
+
+[[mutation]]
+id = "fdo"
+how = "down 到了只收下行，往那個行程的上游與連線都沒收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "        controller.close();\n        reader.cancel().catch(() => undefined);\n      },"
+new = "        controller.close();\n      },"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "  forwarder.forget(socket);\n}"
+new = "  void forwarder;\n}"
+
+[[proof]]
+id = "fd-o"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 客戶端不讀：`down` 當下就放掉上游，不等客戶端"
+origin = "harness/apps/harness/src/front-downlinks.ts:208"
+behavior = "`down` 到了就收掉往那個行程的下行與連線，不等客戶端讀"
+mutation = "fdo"
+why = "上游一直沒被放掉"
+at = "src/front-downlinks.test.ts:504"
+asserts = 3
+proved = "第 2 個：上游關了"
+
+[[mutation]]
+id = "fdp"
+how = "淘汰的門檻多算了兩拍"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-server.ts"
+old = "if (line.missed >= MAX_MISSED_HEARTBEATS) return 'evict';"
+new = "if (line.missed > MAX_MISSED_HEARTBEATS + 1) return 'evict';"
+
+[[proof]]
+id = "fd-p"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 客戶端不讀：卡住的那條線由心跳淘汰收掉"
+origin = "harness/apps/harness/src/wire-server.ts:322"
+behavior = "卡住的線漏滿拍數就淘汰"
+mutation = "fdp"
+why = "到了該淘汰的那一拍沒斷"
+at = "src/front-downlinks.test.ts:519"
+asserts = 3
+proved = "第 3 個：淘汰了一條"
+
+[[mutation]]
+id = "fdq"
+how = "down 之後用 error 收線，佇列裡的框被丟掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "        controller.close();\n        reader.cancel().catch(() => undefined);\n      },"
+new = "        controller.error(new Error('行程沒了'));\n        reader.cancel().catch(() => undefined);\n      },"
+
+[[proof]]
+id = "fd-q"
+test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > WebSocket mux 的客戶端用光額度：上游照樣當下放掉；給了額度先收到框、再收到 end"
+origin = "harness/apps/harness/src/front-downlinks.ts:118"
+behavior = "`down` 的框要交到客戶端，不能被收線丟掉"
+mutation = "fdq"
+why = "客戶端拿不到 process/down，收到的是錯誤"
+at = "src/front-downlinks.test.ts:556"
+asserts = 5
+proved = "第 4 個：先收到框再 end"
+
+[[mutation]]
+id = "fdr0"
+how = "開線失敗時把 heap 歸成伺服器在收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (cause === undefined) return serverClosing(id);"
+new = "if (cause === undefined || cause === 'heap') return serverClosing(id);"
+
+[[proof]]
+id = "fd-r0"
+test = "ts:src/front-downlinks.test.ts > 開線時對話行程沒起來 > heap：回 thread_process_down 帶 cause"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:562"
+behavior = "死因是 heap 時回 thread_process_down 帶 cause"
+origin_note = "出處是測試名稱那一行；wire 協定只定義了這個錯誤碼與 cause 欄位，沒逐一列死因"
+feature = "死因是 heap"
+mutation = "fdr0"
+why = "回的是 server_closing"
+at = "src/front-downlinks.test.ts:565"
+literal_note = "'heap' 是協定的死因名，案例名稱講的特徵"
+asserts = 3
+proved = "第 1 個：錯誤碼與 cause"
+
+[[mutation]]
+id = "fdr1"
+how = "開線失敗時把 memory 歸成伺服器在收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (cause === undefined) return serverClosing(id);"
+new = "if (cause === undefined || cause === 'memory') return serverClosing(id);"
+
+[[proof]]
+id = "fd-r1"
+test = "ts:src/front-downlinks.test.ts > 開線時對話行程沒起來 > memory：回 thread_process_down 帶 cause"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:562"
+behavior = "死因是 memory 時回 thread_process_down 帶 cause"
+origin_note = "出處是測試名稱那一行；wire 協定只定義了這個錯誤碼與 cause 欄位，沒逐一列死因"
+feature = "死因是 memory"
+mutation = "fdr1"
+why = "回的是 server_closing"
+at = "src/front-downlinks.test.ts:565"
+literal_note = "'memory' 是協定的死因名，案例名稱講的特徵"
+asserts = 3
+proved = "第 1 個：錯誤碼與 cause"
+
+[[mutation]]
+id = "fdr2"
+how = "開線失敗時把 host-oom 歸成伺服器在收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (cause === undefined) return serverClosing(id);"
+new = "if (cause === undefined || cause === 'host-oom') return serverClosing(id);"
+
+[[proof]]
+id = "fd-r2"
+test = "ts:src/front-downlinks.test.ts > 開線時對話行程沒起來 > host-oom：回 thread_process_down 帶 cause"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:562"
+behavior = "死因是 host-oom 時回 thread_process_down 帶 cause"
+origin_note = "出處是測試名稱那一行；wire 協定只定義了這個錯誤碼與 cause 欄位，沒逐一列死因"
+feature = "死因是 host-oom"
+mutation = "fdr2"
+why = "回的是 server_closing"
+at = "src/front-downlinks.test.ts:565"
+literal_note = "'host-oom' 是協定的死因名，案例名稱講的特徵"
+asserts = 3
+proved = "第 1 個：錯誤碼與 cause"
+
+[[mutation]]
+id = "fdr3"
+how = "開線失敗時把 stalled 歸成伺服器在收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (cause === undefined) return serverClosing(id);"
+new = "if (cause === undefined || cause === 'stalled') return serverClosing(id);"
+
+[[proof]]
+id = "fd-r3"
+test = "ts:src/front-downlinks.test.ts > 開線時對話行程沒起來 > stalled：回 thread_process_down 帶 cause"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:562"
+behavior = "死因是 stalled 時回 thread_process_down 帶 cause"
+origin_note = "出處是測試名稱那一行；wire 協定只定義了這個錯誤碼與 cause 欄位，沒逐一列死因"
+feature = "死因是 stalled"
+mutation = "fdr3"
+why = "回的是 server_closing"
+at = "src/front-downlinks.test.ts:565"
+literal_note = "'stalled' 是協定的死因名，案例名稱講的特徵"
+asserts = 3
+proved = "第 1 個：錯誤碼與 cause"
+
+[[mutation]]
+id = "fdr4"
+how = "開線失敗時把 crash 歸成伺服器在收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (cause === undefined) return serverClosing(id);"
+new = "if (cause === undefined || cause === 'crash') return serverClosing(id);"
+
+[[proof]]
+id = "fd-r4"
+test = "ts:src/front-downlinks.test.ts > 開線時對話行程沒起來 > crash：回 thread_process_down 帶 cause"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:562"
+behavior = "死因是 crash 時回 thread_process_down 帶 cause"
+origin_note = "出處是測試名稱那一行；wire 協定只定義了這個錯誤碼與 cause 欄位，沒逐一列死因"
+feature = "死因是 crash"
+mutation = "fdr4"
+why = "回的是 server_closing"
+at = "src/front-downlinks.test.ts:565"
+literal_note = "'crash' 是協定的死因名，案例名稱講的特徵"
+asserts = 3
+proved = "第 1 個：錯誤碼與 cause"
+
+[[mutation]]
+id = "fdr5"
+how = "開線失敗時把 protocol 歸成伺服器在收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (cause === undefined) return serverClosing(id);"
+new = "if (cause === undefined || cause === 'protocol') return serverClosing(id);"
+
+[[proof]]
+id = "fd-r5"
+test = "ts:src/front-downlinks.test.ts > 開線時對話行程沒起來 > protocol：回 thread_process_down 帶 cause"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:562"
+behavior = "死因是 protocol 時回 thread_process_down 帶 cause"
+origin_note = "出處是測試名稱那一行；wire 協定只定義了這個錯誤碼與 cause 欄位，沒逐一列死因"
+feature = "死因是 protocol"
+mutation = "fdr5"
+why = "回的是 server_closing"
+at = "src/front-downlinks.test.ts:565"
+literal_note = "'protocol' 是協定的死因名，案例名稱講的特徵"
+asserts = 3
+proved = "第 1 個：錯誤碼與 cause"
+
+[[mutation]]
+id = "fds"
+how = "停機也當成行程沒起來"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (cause === undefined) return serverClosing(id);\n"
+new = ""
+
+[[proof]]
+id = "fd-s"
+test = "ts:src/front-downlinks.test.ts > 開線時對話行程沒起來 > shutdown：照舊回 server_closing，不帶 cause"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:570"
+behavior = "死因是 shutdown 時回 server_closing"
+origin_note = "出處是測試名稱；產品碼沒有文字寫這件事"
+mutation = "fds"
+why = "回的是 thread_process_down"
+at = "src/front-downlinks.test.ts:573"
+asserts = 2
+proved = "第 1 個：server_closing"
+
+[[mutation]]
+id = "fdu1"
+how = "手上沒有尾巴時，沒有框尾的一塊直接放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "      if (end < 0) {\n        held.push(chunk);"
+new = "      if (end < 0) {\n        if (held.length === 0 && bytes.at(-1) !== NEWLINE) return chunk;\n        held.push(chunk);"
+
+[[proof]]
+id = "fd-u1"
+test = "ts:src/front-downlinks.test.ts > 切框 > 沒有框尾：整塊留著"
+origin = "harness/apps/harness/src/front-downlinks.ts:40"
+behavior = "沒寫完的留到下一塊"
+feature = "沒有框尾：整塊留著"
+mutation = "fdu1"
+why = "整塊被交出去了"
+at = "src/front-downlinks.test.ts:591"
+also_red = ["ts:src/front-downlinks.test.ts > 切框 > 下一塊以換行開頭、前一塊不是停在換行"]
+also_red_why = "那一案的第一塊也是沒有框尾、不以換行結尾的第一塊，跟這一案的輸入形狀相同，分不開；這一案只有這一塊，紅的就是「整塊留著」"
+asserts = 2
+proved = "第 1 個：什麼都不交出"
+
+[[mutation]]
+id = "fdu2"
+how = "整塊用完時也留一段空尾巴"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "held = end === bytes.length ? [] : [bytes.subarray(end)];"
+new = "held = [bytes.subarray(end)];"
+
+[[proof]]
+id = "fd-u2"
+test = "ts:src/front-downlinks.test.ts > 切框 > 剛好一顆框：沒有尾巴"
+origin = "harness/apps/harness/src/front-downlinks.ts:40"
+behavior = "剛好一顆框時沒有尾巴"
+feature = "剛好一顆框：沒有尾巴"
+mutation = "fdu2"
+why = "rest 是空字串不是 undefined"
+at = "src/front-downlinks.test.ts:592"
+asserts = 2
+proved = "第 2 個：沒有尾巴"
+
+[[mutation]]
+id = "fdu3"
+how = "找到框尾就整塊交出"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "if (end >= 0) end += FRAME_END.length;"
+new = "if (end >= 0) end = bytes.length;"
+
+[[proof]]
+id = "fd-u3"
+test = "ts:src/front-downlinks.test.ts > 切框 > 框尾之後還有字：留到下一塊"
+origin = "harness/apps/harness/src/front-downlinks.ts:40"
+behavior = "`take` 只回到最後一個框尾為止"
+feature = "框尾之後還有字：留到下一塊"
+mutation = "fdu3"
+why = "框尾後的字也被交出去了"
+at = "src/front-downlinks.test.ts:591"
+asserts = 2
+proved = "第 1 個：只交到框尾"
+
+[[mutation]]
+id = "fdu4"
+how = "漏了框尾拆在兩塊的情形"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "      else if (bytes[0] === NEWLINE && held.at(-1)?.at(-1) === NEWLINE) end = 1;\n"
+new = ""
+
+[[proof]]
+id = "fd-u4"
+test = "ts:src/front-downlinks.test.ts > 切框 > 兩個換行拆在兩塊"
+origin = "harness/apps/harness/src/front-downlinks.ts:40"
+behavior = "分隔的兩個換行拆在兩塊也算框尾"
+feature = "兩個換行拆在兩塊"
+mutation = "fdu4"
+why = "第二塊沒湊出框"
+at = "src/front-downlinks.test.ts:591"
+asserts = 2
+proved = "第 1 個：第二塊交出整顆框"
+
+[[mutation]]
+id = "fdu5"
+how = "只看前一塊停在換行，沒看這一塊是不是換行開頭"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "else if (bytes[0] === NEWLINE && held.at(-1)?.at(-1) === NEWLINE) end = 1;"
+new = "else if (held.at(-1)?.at(-1) === NEWLINE) end = 1;"
+
+[[proof]]
+id = "fd-u5"
+test = "ts:src/front-downlinks.test.ts > 切框 > 前一塊停在換行、下一塊不是換行"
+origin = "harness/apps/harness/src/front-downlinks.ts:40"
+behavior = "下一塊不是換行就不是框尾"
+feature = "前一塊停在換行、下一塊不是換行"
+mutation = "fdu5"
+why = "把沒寫完的當成一顆框交出"
+at = "src/front-downlinks.test.ts:591"
+asserts = 2
+proved = "第 1 個：兩塊都不交出"
+
+[[mutation]]
+id = "fdu6"
+how = "只看這一塊以換行開頭，沒看前一塊"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "else if (bytes[0] === NEWLINE && held.at(-1)?.at(-1) === NEWLINE) end = 1;"
+new = "else if (bytes[0] === NEWLINE) end = 1;"
+
+[[proof]]
+id = "fd-u6"
+test = "ts:src/front-downlinks.test.ts > 切框 > 下一塊以換行開頭、前一塊不是停在換行"
+origin = "harness/apps/harness/src/front-downlinks.ts:40"
+behavior = "前一塊不是停在換行就不是框尾"
+feature = "下一塊以換行開頭、前一塊不是停在換行"
+mutation = "fdu6"
+why = "把單一換行當框尾"
+at = "src/front-downlinks.test.ts:591"
+asserts = 2
+proved = "第 1 個：兩塊都不交出"
+
+[[mutation]]
+id = "fdte"
+how = "排除清單漏了 evicted"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "return cause === 'evicted' || cause === 'shutdown' ? undefined : cause;"
+new = "return cause === 'shutdown' ? undefined : cause;"
+
+[[proof]]
+id = "fd-te"
+test = "ts:src/front-downlinks.test.ts > 哪些死因要讓客戶端知道 > evicted 不讓"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:596"
+behavior = "evicted 不讓客戶端知道"
+origin_note = "出處是測試的 describe；產品這支函式沒有文字說明"
+feature = "死因是 evicted"
+mutation = "fdte"
+why = "死因被原樣交出"
+at = "src/front-downlinks.test.ts:598"
+literal_note = "'evicted' 是協定的死因名，案例名稱講的特徵"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdts"
+how = "排除清單漏了 shutdown"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "return cause === 'evicted' || cause === 'shutdown' ? undefined : cause;"
+new = "return cause === 'evicted' ? undefined : cause;"
+
+[[proof]]
+id = "fd-ts"
+test = "ts:src/front-downlinks.test.ts > 哪些死因要讓客戶端知道 > shutdown 不讓"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:596"
+behavior = "shutdown 不讓客戶端知道"
+origin_note = "出處是測試的 describe；產品這支函式沒有文字說明"
+feature = "死因是 shutdown"
+mutation = "fdts"
+why = "死因被原樣交出"
+at = "src/front-downlinks.test.ts:598"
+literal_note = "'shutdown' 是協定的死因名，案例名稱講的特徵"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdv0"
+how = "排除清單多列了 heap"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "return cause === 'evicted' || cause === 'shutdown' ? undefined : cause;"
+new = "return cause === 'evicted' || cause === 'shutdown' || cause === 'heap' ? undefined : cause;"
+
+[[proof]]
+id = "fd-v0"
+test = "ts:src/front-downlinks.test.ts > 哪些死因要讓客戶端知道 > heap 原樣交出"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:601"
+behavior = "heap 原樣交給客戶端"
+origin_note = "出處是測試名稱；產品這支函式沒有文字說明"
+feature = "死因是 heap"
+mutation = "fdv0"
+why = "死因被吞掉"
+at = "src/front-downlinks.test.ts:602"
+literal_note = "'heap' 是協定的死因名，案例名稱講的特徵"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdv1"
+how = "排除清單多列了 memory"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "return cause === 'evicted' || cause === 'shutdown' ? undefined : cause;"
+new = "return cause === 'evicted' || cause === 'shutdown' || cause === 'memory' ? undefined : cause;"
+
+[[proof]]
+id = "fd-v1"
+test = "ts:src/front-downlinks.test.ts > 哪些死因要讓客戶端知道 > memory 原樣交出"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:601"
+behavior = "memory 原樣交給客戶端"
+origin_note = "出處是測試名稱；產品這支函式沒有文字說明"
+feature = "死因是 memory"
+mutation = "fdv1"
+why = "死因被吞掉"
+at = "src/front-downlinks.test.ts:602"
+literal_note = "'memory' 是協定的死因名，案例名稱講的特徵"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdv2"
+how = "排除清單多列了 host-oom"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "return cause === 'evicted' || cause === 'shutdown' ? undefined : cause;"
+new = "return cause === 'evicted' || cause === 'shutdown' || cause === 'host-oom' ? undefined : cause;"
+
+[[proof]]
+id = "fd-v2"
+test = "ts:src/front-downlinks.test.ts > 哪些死因要讓客戶端知道 > host-oom 原樣交出"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:601"
+behavior = "host-oom 原樣交給客戶端"
+origin_note = "出處是測試名稱；產品這支函式沒有文字說明"
+feature = "死因是 host-oom"
+mutation = "fdv2"
+why = "死因被吞掉"
+at = "src/front-downlinks.test.ts:602"
+literal_note = "'host-oom' 是協定的死因名，案例名稱講的特徵"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdv3"
+how = "排除清單多列了 stalled"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "return cause === 'evicted' || cause === 'shutdown' ? undefined : cause;"
+new = "return cause === 'evicted' || cause === 'shutdown' || cause === 'stalled' ? undefined : cause;"
+
+[[proof]]
+id = "fd-v3"
+test = "ts:src/front-downlinks.test.ts > 哪些死因要讓客戶端知道 > stalled 原樣交出"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:601"
+behavior = "stalled 原樣交給客戶端"
+origin_note = "出處是測試名稱；產品這支函式沒有文字說明"
+feature = "死因是 stalled"
+mutation = "fdv3"
+why = "死因被吞掉"
+at = "src/front-downlinks.test.ts:602"
+literal_note = "'stalled' 是協定的死因名，案例名稱講的特徵"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdv4"
+how = "排除清單多列了 crash"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "return cause === 'evicted' || cause === 'shutdown' ? undefined : cause;"
+new = "return cause === 'evicted' || cause === 'shutdown' || cause === 'crash' ? undefined : cause;"
+
+[[proof]]
+id = "fd-v4"
+test = "ts:src/front-downlinks.test.ts > 哪些死因要讓客戶端知道 > crash 原樣交出"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:601"
+behavior = "crash 原樣交給客戶端"
+origin_note = "出處是測試名稱；產品這支函式沒有文字說明"
+feature = "死因是 crash"
+mutation = "fdv4"
+why = "死因被吞掉"
+at = "src/front-downlinks.test.ts:602"
+literal_note = "'crash' 是協定的死因名，案例名稱講的特徵"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdv5"
+how = "排除清單多列了 protocol"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "return cause === 'evicted' || cause === 'shutdown' ? undefined : cause;"
+new = "return cause === 'evicted' || cause === 'shutdown' || cause === 'protocol' ? undefined : cause;"
+
+[[proof]]
+id = "fd-v5"
+test = "ts:src/front-downlinks.test.ts > 哪些死因要讓客戶端知道 > protocol 原樣交出"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:601"
+behavior = "protocol 原樣交給客戶端"
+origin_note = "出處是測試名稱；產品這支函式沒有文字說明"
+feature = "死因是 protocol"
+mutation = "fdv5"
+why = "死因被吞掉"
+at = "src/front-downlinks.test.ts:602"
+literal_note = "'protocol' 是協定的死因名，案例名稱講的特徵"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdw1"
+how = "沒給上限時當 0"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "options.waitMs ?? DOWN_WAIT_MS"
+new = "options.waitMs ?? 0"
+
+[[proof]]
+id = "fd-w1"
+test = "ts:src/front-downlinks.test.ts > 下行登記本身 > 沒給上限：用預設值，不會一收到上游結束就收線"
+origin = "harness/apps/harness/src/front-downlinks.ts:6"
+behavior = "沒給上限就用 `DOWN_WAIT_MS`"
+mutation = "fdw1"
+why = "上游一結束就收線"
+at = "src/front-downlinks.test.ts:641"
+asserts = 2
+proved = "第 1 個：沒有馬上收"
+
+[[mutation]]
+id = "fdw2"
+how = "沒有本文也重包一份回應"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "if (source === null) return response;"
+new = "if (source === null) return new Response(null, { status: response.status, headers: response.headers });"
+
+[[proof]]
+id = "fd-w2"
+test = "ts:src/front-downlinks.test.ts > 下行登記本身 > 沒有本文的回應原樣交回"
+origin = "harness/apps/harness/src/front-downlinks.ts:77"
+behavior = "只包下行本文；沒有本文的回應原樣交回"
+origin_note = "這一行寫的是包住下行本文；沒寫沒有本文時原樣交回"
+mutation = "fdw2"
+why = "拿到的是另一個物件"
+at = "src/front-downlinks.test.ts:649"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdw3"
+how = "不管那條 thread 還在不在這個 socket 上都等"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "if (this.#closed || this.#socketOf(threadId) !== socket) {"
+new = "if (this.#closed) {"
+
+[[proof]]
+id = "fd-w3"
+test = "ts:src/front-downlinks.test.ts > 下行登記本身 > 監督行程已經不說這條 thread 在這個 socket 上：上游結束就收，不等"
+origin = "harness/apps/harness/src/front-downlinks.ts:4"
+behavior = "監督行程已經說那條行程沒了就不扣"
+mutation = "fdw3"
+why = "線被扣著等上限"
+at = "src/front-downlinks.test.ts:656"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdw4"
+how = "假設收到 down 的 socket 一定有下行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "[...(this.#bySocket.get(socket) ?? [])]"
+new = "[...this.#bySocket.get(socket)!]"
+
+[[proof]]
+id = "fd-w4"
+test = "ts:src/front-downlinks.test.ts > 下行登記本身 > 沒有下行的 socket 收到 `down`：什麼都不做"
+origin = "none"
+behavior = "沒有下行的 socket 收到 `down` 什麼都不做"
+origin_note = "產品與文件沒有寫這件事"
+mutation = "fdw4"
+why = "拋 TypeError"
+at = "src/front-downlinks.test.ts:661"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdw5"
+how = "一條被取消時把同一個 socket 的其他下行也收掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "      release: () => stopWaiting?.(),"
+new = "      release: () => drop(),"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "      cancel: (reason) => {\n        finish();"
+new = "      cancel: (reason) => {\n        for (const other of [...(this.#bySocket.get(socket) ?? [])]) if (other !== entry) other.release();\n        finish();"
+
+[[proof]]
+id = "fd-w5"
+test = "ts:src/front-downlinks.test.ts > 下行登記本身 > 同一個 socket 上有一條先收掉，剩下的照樣收得到"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:664"
+behavior = "一條下行收掉不影響同一個 socket 上的其他條"
+origin_note = "出處是測試名稱；產品沒有文字寫這件事"
+mutation = "fdw5"
+why = "剩下那條沒收到框就結束了"
+at = "src/front-downlinks.test.ts:672"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdw6"
+how = "down 之後用 error 收線"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "        controller.close();\n        reader.cancel().catch(() => undefined);\n      },"
+new = "        controller.error(new Error('行程沒了'));\n        reader.cancel().catch(() => undefined);\n      },"
+
+[[proof]]
+id = "fd-w6"
+test = "ts:src/front-downlinks.test.ts > 下行登記本身 > 上游出錯後扣著、客戶端還沒讀走框時 `down` 到：框不能被丟掉"
+origin = "harness/apps/harness/src/front-downlinks.ts:118"
+behavior = "`down` 的框不能被收線丟掉"
+mutation = "fdw6"
+why = "讀到的是錯誤，框不見了"
+at = "src/front-downlinks.test.ts:684"
+asserts = 2
+proved = "第 1 個：讀得到框"
+
+[[mutation]]
+id = "fdw7"
+how = "讀回來之後漏看線是不是已經收了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "          if (finished) return;\n          if (chunk !== undefined) {"
+new = "          if (chunk !== undefined) {"
+
+[[proof]]
+id = "fd-w7"
+test = "ts:src/front-downlinks.test.ts > 下行登記本身 > 上游一塊資料跟 `down` 同時到：那塊丟掉，框照樣交到"
+origin = "none"
+behavior = "線收了之後才兌現的那塊丟掉，框照樣交到"
+origin_note = "只有測試註解寫這件事"
+mutation = "fdw7"
+why = "往收掉的串流塞資料，串流出錯，框讀不到"
+at = "src/front-downlinks.test.ts:697"
+asserts = 2
+proved = "第 1 個：讀得到框"
+
+[[mutation]]
+id = "fdw8"
+how = "上游出錯當成乾淨結束"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "            controller.error(failure.error);"
+new = "            controller.close();"
+
+[[proof]]
+id = "fd-w8"
+test = "ts:src/front-downlinks.test.ts > 下行登記本身 > 上游出錯、一直沒有 `down`：錯誤照樣往下傳"
+origin = "harness/apps/harness/src/front-downlinks.ts:4"
+behavior = "扣完還是沒有 `down` 時，上游的錯照樣往下傳"
+origin_note = "檔頭寫乾淨結束或出錯都扣；扣完把錯往下傳沒有另外寫"
+mutation = "fdw8"
+why = "讀的人以為正常結束"
+at = "src/front-downlinks.test.ts:705"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdw9"
+how = "沒有尾巴也往下塞一塊 undefined"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "if (tail !== undefined) controller.enqueue(tail);"
+new = "controller.enqueue(tail!);"
+
+[[proof]]
+id = "fd-w9"
+test = "ts:src/front-downlinks.test.ts > 下行登記本身 > 乾淨結束、沒有尾巴：交出去的每一塊都是位元組"
+origin = "none"
+behavior = "沒有尾巴時不多交一塊"
+origin_note = "產品與文件沒有寫這件事"
+mutation = "fdw9"
+why = "多了一塊 undefined，讀的人拋錯"
+at = "src/front-downlinks.test.ts:713"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fdx1"
+how = "判事件流時把 JSON 也算進去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "(response.headers.get('content-type') ?? '').startsWith('text/event-stream');"
+new = "/text\\/event-stream|json/u.test(response.headers.get('content-type') ?? '');"
+
+[[proof]]
+id = "fd-x1"
+test = "ts:src/front-downlinks.test.ts > 不是事件流的回應 > 下行路由回 JSON：不扣，原樣交出"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:717"
+behavior = "JSON 回應不扣，原樣交出"
+origin_note = "出處是測試的 describe；產品沒有文字寫"
+feature = "回應的 content-type 是 JSON"
+mutation = "fdx1"
+why = "回應被當成下行扣住"
+at = "src/front-downlinks.test.ts:729"
+asserts = 3
+proved = "第 1 個：馬上交出"
+
+[[mutation]]
+id = "fdx2"
+how = "沒有 content-type 時當成事件流"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "(response.headers.get('content-type') ?? '').startsWith('text/event-stream');"
+new = "(response.headers.get('content-type') ?? 'text/event-stream').startsWith('text/event-stream');"
+
+[[proof]]
+id = "fd-x2"
+test = "ts:src/front-downlinks.test.ts > 不是事件流的回應 > 下行路由回 沒有 content-type：不扣，原樣交出"
+origin = "harness/apps/harness/src/front-downlinks.test.ts:717"
+behavior = "沒有 content-type 的回應不扣，原樣交出"
+origin_note = "出處是測試的 describe；產品沒有文字寫"
+feature = "回應沒有 content-type"
+mutation = "fdx2"
+why = "回應被當成下行扣住"
+at = "src/front-downlinks.test.ts:729"
+asserts = 3
+proved = "第 1 個：馬上交出"
+
+[[mutation]]
+id = "fdy1"
+how = "下行登記漏聽中止訊號"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "    else signal.addEventListener('abort', drop, { once: true });\n"
+new = ""
+
+[[proof]]
+id = "fd-y1"
+test = "ts:src/front-downlinks.test.ts > 嵌入版的線收掉就移除登記，不等 `down` > 寫 `opened` 期間客戶端走掉（503）"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "嵌入版不開時移除登記"
+mutation = "fdy1"
+why = "開不成的線還掛著登記"
+at = "src/front-downlinks.test.ts:766"
+asserts = 4
+proved = "第 3 個：登記是 0"
+
+[[mutation]]
+id = "fdy2"
+how = "稽核寫不進去時漏收往上游的那條"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      upstream.abort();\n      warn(`[嵌入下行] thread ${threadId} 的稽核紀錄寫不進去"
+new = "      warn(`[嵌入下行] thread ${threadId} 的稽核紀錄寫不進去"
+
+[[proof]]
+id = "fd-y2"
+test = "ts:src/front-downlinks.test.ts > 嵌入版的線收掉就移除登記，不等 `down` > `opened` 晚一點才寫失敗（500）"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "嵌入版不開時移除登記"
+mutation = "fdy2"
+why = "開不成的線還掛著登記"
+at = "src/front-downlinks.test.ts:780"
+asserts = 3
+proved = "第 2 個：登記是 0"
+
+[[mutation]]
+id = "fdy3"
+how = "切線時只讓自己這層出錯，沒中止往上游的那條"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        fail?.(new StreamCutError(`嵌入版下行重驗沒過，已切掉（${reason}）`));\n        upstream.abort();"
+new = "        fail?.(new StreamCutError(`嵌入版下行重驗沒過，已切掉（${reason}）`));"
+
+[[proof]]
+id = "fd-y3"
+test = "ts:src/front-downlinks.test.ts > 嵌入版的線收掉就移除登記，不等 `down` > 重驗沒過被切掉，客戶端沒在讀又有積壓"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "嵌入版切掉時移除登記"
+mutation = "fdy3"
+why = "切掉之後登記還在"
+at = "src/front-downlinks.test.ts:801"
+asserts = 3
+proved = "第 2 個：登記是 0"
+
+[[mutation]]
+id = "fdz"
+how = "包的時候沒看訊號是不是已經中止"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "    if (signal.aborted) drop();\n    else "
+new = "    "
+
+[[proof]]
+id = "fd-z"
+test = "ts:src/front-downlinks.test.ts > 包的時候就已經中止：不登記，線直接收掉"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "包的時候已經中止就不登記"
+mutation = "fdz"
+why = "登記留著"
+at = "src/front-downlinks.test.ts:811"
+asserts = 2
+proved = "第 1 個：沒有登記"
+
+[[mutation]]
+id = "hz503"
+how = "客戶端中止改由收線監聽轉給上游，開線前就走掉的那一條忘了轉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "const severed = guarded ? AbortSignal.any([request.signal, upstream.signal]) : request.signal;"
+new = "const severed = guarded ? upstream.signal : request.signal;"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "const onAbort = (): void => end({ outcome: 'closed', ...base, by: 'client' });"
+new = "const onAbort = (): void => {\n      end({ outcome: 'closed', ...base, by: 'client' });\n      upstream.abort();\n    };"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    if (request.signal.aborted || closed) {\n      upstream.abort();"
+new = "    if (request.signal.aborted || closed) {\n      if (!request.signal.aborted) upstream.abort();"
+
+[[proof]]
+id = "fd-hz503-open"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503，上游 open"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "寫 opened 期間客戶端走掉，上游還開著"
+mutation = "hz503"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hz503-ended"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503，上游 ended"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "寫 opened 期間客戶端走掉，上游已經乾淨結束"
+mutation = "hz503"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hz503-broken"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503，上游 broken"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "寫 opened 期間客戶端走掉，上游被斷掉"
+mutation = "hz503"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503，上游 ended"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[mutation]]
+id = "hz500"
+how = "稽核寫不進去時漏收往上游的那條"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      upstream.abort();\n      warn(`[嵌入下行] thread ${threadId} 的稽核紀錄寫不進去"
+new = "      warn(`[嵌入下行] thread ${threadId} 的稽核紀錄寫不進去"
+
+[[proof]]
+id = "fd-hz500-open"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 500，上游 open"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "稽核寫不進去、這條不開，上游還開著"
+mutation = "hz500"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 500，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 500，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hz500-ended"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 500，上游 ended"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "稽核寫不進去、這條不開，上游已經乾淨結束"
+mutation = "hz500"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 500，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 500，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hz500-broken"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 500，上游 broken"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "稽核寫不進去、這條不開，上游被斷掉"
+mutation = "hz500"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 500，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 500，上游 ended"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[mutation]]
+id = "hzcut"
+how = "切線時沒中止往上游的那條"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        fail?.(new StreamCutError(`嵌入版下行重驗沒過，已切掉（${reason}）`));\n        upstream.abort();"
+new = "        fail?.(new StreamCutError(`嵌入版下行重驗沒過，已切掉（${reason}）`));"
+
+[[proof]]
+id = "fd-hzcut-open"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > cut，上游 open"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "重驗沒過被切掉，上游還開著"
+mutation = "hzcut"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > cut，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > cut，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hzcut-ended"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > cut，上游 ended"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "重驗沒過被切掉，上游已經乾淨結束"
+mutation = "hzcut"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > cut，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > cut，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hzcut-broken"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > cut，上游 broken"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "重驗沒過被切掉，上游被斷掉"
+mutation = "hzcut"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > cut，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > cut，上游 ended"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[mutation]]
+id = "hzabortembed"
+how = "嵌入版下行登記只聽這一側的切線訊號，漏了客戶端中止"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "const severed = guarded ? AbortSignal.any([request.signal, upstream.signal]) : request.signal;"
+new = "const severed = guarded ? upstream.signal : request.signal;"
+
+[[proof]]
+id = "fd-hzabortembed-open"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 open"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "嵌入版客戶端中止，上游還開著"
+mutation = "hzabortembed"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hzabortembed-ended"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 ended"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "嵌入版客戶端中止，上游已經乾淨結束"
+mutation = "hzabortembed"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hzabortembed-broken"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 broken"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "嵌入版客戶端中止，上游被斷掉"
+mutation = "hzabortembed"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 ended"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[mutation]]
+id = "hzabort"
+how = "非嵌入版下行登記沒接客戶端的中止訊號"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "const severed = guarded ? AbortSignal.any([request.signal, upstream.signal]) : request.signal;"
+new = "const severed = guarded ? AbortSignal.any([request.signal, upstream.signal]) : new AbortController().signal;"
+
+[[proof]]
+id = "fd-hzabort-open"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 open"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "客戶端中止，上游還開著"
+mutation = "hzabort"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hzabort-ended"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 ended"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "客戶端中止，上游已經乾淨結束"
+mutation = "hzabort"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hzabort-broken"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 broken"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "客戶端中止，上游被斷掉"
+mutation = "hzabort"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 ended"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[mutation]]
+id = "hzmuxcancelembed"
+how = "嵌入版取消時只記稽核，沒往上游傳"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "const severed = guarded ? AbortSignal.any([request.signal, upstream.signal]) : request.signal;"
+new = "const severed = guarded ? upstream.signal : request.signal;"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        end({ outcome: 'closed', ...base, by: 'client' });\n        upstream.abort();\n        return reader.cancel(reason);"
+new = "        end({ outcome: 'closed', ...base, by: 'client' });\n        return Promise.resolve();"
+
+[[proof]]
+id = "fd-hzmuxcancelembed-open"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel-embed，上游 open"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "mux 取消嵌入版的線，上游還開著"
+mutation = "hzmuxcancelembed"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel-embed，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel-embed，上游 broken", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞；abort-embed 共用客戶端中止這個訊號，一起紅，而這一案紅的是自己那條路徑收完登記還在"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hzmuxcancelembed-ended"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel-embed，上游 ended"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "mux 取消嵌入版的線，上游已經乾淨結束"
+mutation = "hzmuxcancelembed"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel-embed，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel-embed，上游 broken", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞；abort-embed 共用客戶端中止這個訊號，一起紅，而這一案紅的是自己那條路徑收完登記還在"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hzmuxcancelembed-broken"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel-embed，上游 broken"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "mux 取消嵌入版的線，上游被斷掉"
+mutation = "hzmuxcancelembed"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel-embed，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel-embed，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort-embed，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞；abort-embed 共用客戶端中止這個訊號，一起紅，而這一案紅的是自己那條路徑收完登記還在"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[mutation]]
+id = "hzmuxcancel"
+how = "取消沒往下傳給下行登記：中止訊號沒接、本文取消也沒轉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "const severed = guarded ? AbortSignal.any([request.signal, upstream.signal]) : request.signal;"
+new = "const severed = guarded ? AbortSignal.any([request.signal, upstream.signal]) : new AbortController().signal;"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      async cancel(reason) {\n        finish();\n        await reader.cancel(reason);\n      },"
+new = "      async cancel() {\n        finish();\n      },"
+
+[[proof]]
+id = "fd-hzmuxcancel-open"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel，上游 open"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "mux 取消非嵌入版的線，上游還開著"
+mutation = "hzmuxcancel"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel，上游 broken", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞；abort 共用客戶端中止這個訊號，一起紅，而這一案紅的是自己那條路徑收完登記還在"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hzmuxcancel-ended"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel，上游 ended"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "mux 取消非嵌入版的線，上游已經乾淨結束"
+mutation = "hzmuxcancel"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel，上游 broken", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞；abort 共用客戶端中止這個訊號，一起紅，而這一案紅的是自己那條路徑收完登記還在"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hzmuxcancel-broken"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel，上游 broken"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "mux 取消非嵌入版的線，上游被斷掉"
+mutation = "hzmuxcancel"
+why = "收線之後登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > mux-cancel，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > abort，上游 broken"]
+also_red_why = "同一條收線路徑在三種上游狀態走同一段收線程式，狀態只決定收線當下停在讀上游還是扣著等，沒有只認某一種狀態的分支可弄壞；abort 共用客戶端中止這個訊號，一起紅，而這一案紅的是自己那條路徑收完登記還在"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[mutation]]
+id = "hz503closea"
+how = "停機時還沒開成的那條漏收上游"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    if (request.signal.aborted || closed) {\n      upstream.abort();"
+new = "    if (request.signal.aborted || closed) {\n      if (request.signal.aborted) upstream.abort();"
+
+[[proof]]
+id = "fd-hz503close-open"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503-close，上游 open"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "前台停機時這條還在寫 opened，上游還開著"
+mutation = "hz503closea"
+why = "往上游的那條沒收，登記還在"
+at = "src/front-downlinks.test.ts:949"
+asserts = 8
+proved = "停機收線那一處"
+
+[[mutation]]
+id = "hz503closeb"
+how = "停機時還沒開成的那條漏收上游，扣著的線也沒放"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    if (request.signal.aborted || closed) {\n      upstream.abort();"
+new = "    if (request.signal.aborted || closed) {\n      if (request.signal.aborted) upstream.abort();"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "      for (const entry of set) entry.release();"
+new = "      for (const entry of set) void entry;"
+
+[[proof]]
+id = "fd-hz503close-ended"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503-close，上游 ended"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "前台停機時這條還在寫 opened，上游已經乾淨結束"
+mutation = "hz503closeb"
+why = "扣著的線沒被放掉也沒被切，登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503-close，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503-close，上游 broken"]
+also_red_why = "扣著時停機有兩道收法（放掉等待、中止上游），兩道都拿掉才看得到；另一種扣著的狀態走同一段，開著的那案靠中止上游，也一起紅"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hz503close-broken"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503-close，上游 broken"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "前台停機時這條還在寫 opened，上游被斷掉"
+mutation = "hz503closeb"
+why = "扣著的線沒被放掉也沒被切，登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503-close，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503-close，上游 ended"]
+also_red_why = "扣著時停機有兩道收法（放掉等待、中止上游），兩道都拿掉才看得到；另一種扣著的狀態走同一段，開著的那案靠中止上游，也一起紅"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[mutation]]
+id = "hzclosea"
+how = "停機收嵌入版下行時漏中止上游"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        fail?.(new Error('前台關機，下行收掉'));\n        upstream.abort();"
+new = "        fail?.(new Error('前台關機，下行收掉'));"
+
+[[proof]]
+id = "fd-hzclose-open"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > close，上游 open"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "前台停機收掉開著的嵌入版下行，上游還開著"
+mutation = "hzclosea"
+why = "往上游的那條沒收，登記還在"
+at = "src/front-downlinks.test.ts:959"
+asserts = 8
+proved = "停機收線那一處"
+
+[[mutation]]
+id = "hzcloseb"
+how = "停機收嵌入版下行時漏中止上游，扣著的線也沒放"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "        fail?.(new Error('前台關機，下行收掉'));\n        upstream.abort();"
+new = "        fail?.(new Error('前台關機，下行收掉'));"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-downlinks.ts"
+old = "      for (const entry of set) entry.release();"
+new = "      for (const entry of set) void entry;"
+
+[[proof]]
+id = "fd-hzclose-ended"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > close，上游 ended"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "前台停機收掉開著的嵌入版下行，上游已經乾淨結束"
+mutation = "hzcloseb"
+why = "扣著的線沒被放掉也沒被切，登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > close，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > close，上游 broken"]
+also_red_why = "扣著時停機有兩道收法（放掉等待、中止上游），兩道都拿掉才看得到；另一種扣著的狀態走同一段，開著的那案靠中止上游，也一起紅"
+asserts = 8
+proved = "第 7 個：登記是 0"
+
+[[proof]]
+id = "fd-hzclose-broken"
+test = "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > close，上游 broken"
+origin = "harness/apps/harness/src/front-downlinks.ts:79"
+behavior = "這條收線路徑在這個上游狀態也要移除登記"
+feature = "前台停機收掉開著的嵌入版下行，上游被斷掉"
+mutation = "hzcloseb"
+why = "扣著的線沒被放掉也沒被切，登記還在"
+at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > close，上游 open", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > close，上游 ended"]
+also_red_why = "扣著時停機有兩道收法（放掉等待、中止上游），兩道都拿掉才看得到；另一種扣著的狀態走同一段，開著的那案靠中止上游，也一起紅"
+asserts = 8
+proved = "第 7 個：登記是 0"
