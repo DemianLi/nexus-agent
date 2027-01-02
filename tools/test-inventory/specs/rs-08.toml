@@ -480,6 +480,238 @@ path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
 old = "                self.warm_failed(now, settled);\n            }\n            None => {}"
 new = "                let _ = settled;\n                self.warm_retry_at = Some(now + self.warm_backoff);\n            }\n            None => {}"
 
+[[mutation]]
+id = "never-ready-counts-as-settled"
+how = "判活得久時漏看它到過 ready 沒有"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                let settled = conversation.phase != Phase::Starting\n                    && now"
+new = "                let settled = now"
+
+[[mutation]]
+id = "settled-from-used-at"
+how = "活了多久從最後一次被要到的時間算"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "now.duration_since(conversation.started_at) >= args::WARM_STABLE;"
+new = "now.duration_since(conversation.used_at) >= args::WARM_STABLE;"
+
+[[mutation]]
+id = "shutdown-death-counts-as-warm-failure"
+how = "不成對的預熱行程因停機收掉也算預熱失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            None if !matches!(cause, DeathCause::Shutdown | DeathCause::Evicted) => {"
+new = "            None if !matches!(cause, DeathCause::Evicted) => {"
+
+[[mutation]]
+id = "assigned-death-also-warm-failure"
+how = "有 thread 的不成對行程死了也記一次預熱失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            Some(thread) => self.thread_down(thread, cause),\n            None if !matches!"
+new = "            Some(thread) => {\n                self.warm_failed(Instant::now(), false);\n                self.thread_down(thread, cause)\n            }\n            None if !matches!"
+
+[[mutation]]
+id = "warm-slots-skip-killed"
+how = "數預熱位子時不算已經在收的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                .filter(|c| c.thread.is_none())\n                .count();\n        }"
+new = "                .filter(|c| c.warm())\n                .count();\n        }"
+
+[[mutation]]
+id = "pair-shutdown-counts-as-warm-failure"
+how = "預熱的一對因停機收掉也算預熱失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "                None if cause != DeathCause::Shutdown => {"
+new = "                None => {"
+
+[[mutation]]
+id = "assigned-pair-also-warm-failure"
+how = "有 thread 的一對收屍也記一次預熱失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "                Some(thread) => self.thread_down(thread, cause),\n                None if cause"
+new = "                Some(thread) => {\n                    self.warm_failed(Instant::now(), false);\n                    self.thread_down(thread, cause)\n                }\n                None if cause"
+
+[[mutation]]
+id = "composition-always-counts"
+how = "組合行程收屍時不看葉子那一側或連帶收，一律記這一對"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "        let mut counted = !composition.peer && !composition.told;"
+new = "        let mut counted = true;"
+
+[[mutation]]
+id = "quiet-strictly-longer"
+how = "離上一次失敗要超過穩定時間才歸零，剛好不算"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".is_some_and(|at| now.saturating_duration_since(at) >= args::WARM_STABLE);"
+new = ".is_some_and(|at| now.saturating_duration_since(at) > args::WARM_STABLE);"
+
+[[mutation]]
+id = "quiet-half-window"
+how = "穩定時間的門檻少了一半"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".is_some_and(|at| now.saturating_duration_since(at) >= args::WARM_STABLE);"
+new = ".is_some_and(|at| now.saturating_duration_since(at) >= args::WARM_STABLE / 2);"
+
+[[mutation]]
+id = "warm-wait-doubled-before-use"
+how = "先加倍再用，第一次就等兩倍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        let wait = self.warm_backoff;\n"
+new = "        let wait = self.warm_backoff * 2;\n"
+
+[[mutation]]
+id = "warm-stable-short"
+how = "穩定時間的常數改成 45 秒，不到上限兩倍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "pub const WARM_STABLE: Duration = Duration::from_millis(60_000);"
+new = "pub const WARM_STABLE: Duration = Duration::from_millis(45_000);"
+
+[[mutation]]
+id = "backoff-start-is-flag"
+how = "退避起點直接用旗標，漏了下限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "    front_restart.max(BACKOFF_FLOOR)"
+new = "    front_restart"
+
+[[mutation]]
+id = "reset-goes-to-flag"
+how = "歸零時回到旗標值而不是退避起點"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if settled || quiet {\n            self.warm_backoff = self.backoff_start();"
+new = "        if settled || quiet {\n            self.warm_backoff = self.args.front_restart;"
+
+[[mutation]]
+id = "backoff-start-is-floor"
+how = "退避起點固定回下限，旗標比它大也不用"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "    front_restart.max(BACKOFF_FLOOR)"
+new = "    BACKOFF_FLOOR"
+
+[[mutation]]
+id = "thread-start-is-flag"
+how = "每條 thread 的退避起點直接用旗標"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        let start = self.backoff_start();\n        let cap"
+new = "        let start = self.args.front_restart;\n        let cap"
+
+[[mutation]]
+id = "front-restart-uses-floor"
+how = "前台起不來的重起間隔誤用退避起點"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                if !self.count_front_start_failure() {\n                    self.front_restart_at = Some(Instant::now() + self.args.front_restart);"
+new = "                if !self.count_front_start_failure() {\n                    self.front_restart_at = Some(Instant::now() + self.backoff_start());"
+
+[[mutation]]
+id = "paired-slots-forget-orphan-leaf"
+how = "成對時數預熱位子只數組合行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            .filter(|p| p.thread.is_none())\n            .count()\n            + self"
+new = "            .filter(|p| p.thread.is_none())\n            .count()\n            + 0 * self"
+
+[[mutation]]
+id = "orphan-assigned-leaf-holds-slot"
+how = "組合行程先收完的葉子不看有沒有 thread 都算預熱位子"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    c.thread.is_none()\n                        && c.pair"
+new = "                    true\n                        && c.pair"
+
+[[mutation]]
+id = "peer-leaf-counted-again"
+how = "被連帶收的指派葉子收屍時沒走提早返回，又記一次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if conversation.peer {\n            // 組合行程先死"
+new = "        if conversation.peer && conversation.thread.is_none() {\n            // 組合行程先死"
+
+[[mutation]]
+id = "freeze-keeps-composition-silence"
+how = "停住過之後只重算葉子的沉默，漏了組合行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                composition.heard_at = Some(now);\n            }\n        }\n    }"
+new = "            }\n        }\n    }"
+
+[[mutation]]
+id = "run-dir-default-mode"
+how = "建 run-dir 時漏了指定 0700"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "std::fs::DirBuilder::new().mode(0o700).create(dir) {"
+new = "std::fs::DirBuilder::new().create(dir) {"
+
+[[mutation]]
+id = "run-dir-follows-link"
+how = "檢查 run-dir 時跟著符號連結看目標"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let meta = std::fs::symlink_metadata(dir)"
+new = "let meta = std::fs::metadata(dir)"
+
+[[mutation]]
+id = "run-dir-length-ignores-tmp-socket"
+how = "算長度時只看 socket 檔名，漏了暫存目錄裡那個更長的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "    .len()\n    .max(LONGEST_TMP_SOCKET_NAME.len());"
+new = "    .len();"
+
+[[mutation]]
+id = "sweep-any-t-prefix"
+how = "掃舊暫存目錄時只看開頭是 t，沒看後面是不是數字"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if name.len() > 1 && name[0] == b't' && name[1..].iter().all(u8::is_ascii_digit) {"
+new = "        if name.len() > 1 && name[0] == b't' {"
+
+[[mutation]]
+id = "gate-ignores-failure-count"
+how = "閘只在連續第三次以上才擋"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            .filter(|entry| now < entry.until)\n        {"
+new = "            .filter(|entry| now < entry.until && entry.failures > 2)\n        {"
+
+[[mutation]]
+id = "thread-window-uncapped"
+how = "每條 thread 的窗長漏了上限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                (entry.next_wait * 2).min(cap),"
+new = "                entry.next_wait * 2,"
+
+[[mutation]]
+id = "forget-inclusive"
+how = "剛好滿忘記時間還算連續"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".retain(|_, entry| now.duration_since(entry.at) < forget);"
+new = ".retain(|_, entry| now.duration_since(entry.at) <= forget);"
+
+[[mutation]]
+id = "thread-forget-short"
+how = "忘記時間的常數改成 45 秒，不到上限兩倍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "pub const THREAD_BACKOFF_FORGET: Duration = Duration::from_millis(60_000);"
+new = "pub const THREAD_BACKOFF_FORGET: Duration = Duration::from_millis(45_000);"
+
 [[proof]]
 id = "u-001"
 test = "rs:src/lib.rs > supervisor::tests::pace_measures_a_stop_anywhere_in_the_round"
@@ -1161,6 +1393,334 @@ at = "src/supervisor/mod.rs:5089"
 asserts = 8
 rows = 4
 proved = "四處裡的第二處（不成對預熱行程死了）"
+
+[[proof]]
+id = "u-061"
+test = "rs:src/lib.rs > supervisor::tests::a_warm_process_that_never_got_ready_does_not_reset_the_backoff"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "沒到過 ready 的行程就算活很久，死了也不把退避歸零"
+mutation = "never-ready-counts-as-settled"
+why = "一小時前起、還在 Starting 的被當成活得久，回起點後加倍成 2 倍而不是 8 倍"
+at = "src/supervisor/mod.rs:5112"
+asserts = 2
+rows = 2
+proved = "不成對那一筆照長"
+
+[[proof]]
+id = "u-062"
+test = "rs:src/lib.rs > supervisor::tests::a_warm_process_that_got_ready_and_lived_long_resets_the_backoff"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "到過 ready 而且活過穩定時間的預熱行程死了，退避歸零"
+mutation = "settled-from-used-at"
+why = "used_at 是現在，判不出活得久，照長成 8 倍而不是 2 倍"
+at = "src/supervisor/mod.rs:5136"
+asserts = 4
+rows = 4
+proved = "四筆裡的第一筆：不成對、活很久"
+
+[[proof]]
+id = "u-063"
+test = "rs:src/lib.rs > supervisor::tests::a_warm_process_dying_in_shutdown_schedules_nothing"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "停機收掉的預熱行程不排重補、不長退避"
+mutation = "shutdown-death-counts-as-warm-failure"
+why = "排了重補"
+at = "src/supervisor/mod.rs:5163"
+asserts = 2
+proved = "沒排重補"
+
+[[proof]]
+id = "u-064"
+test = "rs:src/lib.rs > supervisor::tests::an_assigned_process_dying_does_not_touch_the_warm_backoff"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "有 thread 的行程死了不動預熱池的退避"
+mutation = "assigned-death-also-warm-failure"
+why = "排了預熱重補"
+at = "src/supervisor/mod.rs:5174"
+asserts = 3
+proved = "沒排重補"
+
+[[proof]]
+id = "u-065"
+test = "rs:src/lib.rs > supervisor::tests::a_killed_warm_process_still_holds_its_slot_until_it_is_collected"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "被殺還沒收屍的預熱行程仍佔著池子的位子"
+mutation = "warm-slots-skip-killed"
+why = "fill_warm 當場多起一個，行程變 2 個"
+at = "src/supervisor/mod.rs:5189"
+asserts = 2
+proved = "沒有多起（不成對那一段）"
+
+[[proof]]
+id = "u-066"
+test = "rs:src/lib.rs > supervisor::tests::a_warm_pair_dying_in_shutdown_schedules_nothing"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "停機收掉的預熱一對不排重補、不長退避"
+mutation = "pair-shutdown-counts-as-warm-failure"
+why = "排了重補"
+at = "src/supervisor/mod.rs:5205"
+asserts = 2
+proved = "沒排重補"
+
+[[proof]]
+id = "u-067"
+test = "rs:src/lib.rs > supervisor::tests::an_assigned_pair_dying_does_not_touch_the_warm_backoff"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "有 thread 的一對收屍不動預熱池的退避"
+mutation = "assigned-pair-also-warm-failure"
+why = "排了預熱重補"
+at = "src/supervisor/mod.rs:5215"
+asserts = 2
+proved = "沒排重補"
+
+[[proof]]
+id = "u-068"
+test = "rs:src/lib.rs > supervisor::tests::a_warm_pair_whose_leaf_dies_first_counts_one_failure"
+origin = "none"
+origin_note = "README 只寫死因累計一對一次（README.md:116），沒寫預熱退避也只長一次；行為由測試的文件註解寫出"
+behavior = "預熱的一對葉子先死、組合行程跟著收屍，退避只長一次"
+mutation = "composition-always-counts"
+why = "組合行程那一側又算一次，退避 4 倍"
+at = "src/supervisor/mod.rs:5227"
+asserts = 3
+proved = "組合行程收屍後仍是 2 倍"
+
+[[proof]]
+id = "u-069"
+test = "rs:src/lib.rs > supervisor::tests::a_warm_failure_long_after_the_last_one_goes_back_to_the_start"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "距上一次預熱失敗至少穩定時間（剛好也算）就回起點"
+mutation = "quiet-strictly-longer"
+why = "剛好 60 秒不算，這次等 16 倍而不是起點"
+at = "src/supervisor/mod.rs:5242"
+asserts = 2
+proved = "剛好滿時等起點"
+
+[[proof]]
+id = "u-070"
+test = "rs:src/lib.rs > supervisor::tests::a_warm_failure_just_inside_the_window_keeps_growing"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "差一點不到穩定時間照長不歸零"
+mutation = "quiet-half-window"
+why = "差 1 ms 也被歸零，等起點而不是 16 倍"
+at = "src/supervisor/mod.rs:5258"
+asserts = 1
+proved = "差 1 ms 仍照長"
+
+[[proof]]
+id = "u-071"
+test = "rs:src/lib.rs > supervisor::tests::the_first_warm_failure_waits_the_start"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "第一次預熱失敗等退避起點"
+mutation = "warm-wait-doubled-before-use"
+why = "第一次等兩倍"
+at = "src/supervisor/mod.rs:5269"
+asserts = 3
+proved = "第一次等起點"
+
+[[proof]]
+id = "u-072"
+test = "rs:src/lib.rs > supervisor::tests::the_quiet_time_is_at_least_twice_the_warm_cap"
+origin = "none"
+origin_note = "產品與文件沒寫穩定時間要至少是上限兩倍；行為由測試的文件註解寫出"
+behavior = "穩定時間至少是預熱退避上限的兩倍"
+mutation = "warm-stable-short"
+why = "45 秒 < 2×30 秒"
+at = "src/supervisor/mod.rs:5276"
+asserts = 1
+proved = "常數之間的關係"
+
+[[proof]]
+id = "u-073"
+test = "rs:src/lib.rs > supervisor::tests::a_zero_front_restart_still_backs_off_from_the_floor"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "旗標 0 時預熱退避起點是下限，之後照樣加倍"
+mutation = "backoff-start-is-flag"
+why = "等 0 秒而不是 100 ms"
+at = "src/supervisor/mod.rs:5289"
+asserts = 2
+rows = 4
+proved = "第一筆（factor 1）"
+
+[[proof]]
+id = "u-074"
+test = "rs:src/lib.rs > supervisor::tests::a_reset_goes_back_to_the_floor_not_to_zero"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "歸零回到的是下限，不是旗標本身"
+mutation = "reset-goes-to-flag"
+why = "settled 歸零後等 0 秒"
+at = "src/supervisor/mod.rs:5303"
+asserts = 2
+proved = "settled 歸零那一筆"
+
+[[proof]]
+id = "u-075"
+test = "rs:src/lib.rs > supervisor::tests::the_floor_does_not_override_a_larger_flag"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "下限只墊高比它小的旗標，比它大的照旗標"
+mutation = "backoff-start-is-floor"
+why = "旗標 250 也只等 100 ms"
+at = "src/supervisor/mod.rs:5323"
+asserts = 1
+rows = 3
+proved = "旗標 250 那一筆（50、100 改壞後本來就是 100）"
+
+[[proof]]
+id = "u-076"
+test = "rs:src/lib.rs > supervisor::tests::a_zero_front_restart_opens_a_window_of_the_floor_for_a_thread"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "旗標 0 時每條 thread 的窗長從下限起"
+mutation = "thread-start-is-flag"
+why = "第二次失敗的窗長 0"
+at = "src/supervisor/mod.rs:5339"
+asserts = 2
+proved = "第二次失敗的窗是下限"
+
+[[proof]]
+id = "u-077"
+test = "rs:src/lib.rs > supervisor::tests::the_front_restart_interval_is_the_flag_itself"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "前台重起間隔是旗標本身，下限只管退避起點"
+mutation = "front-restart-uses-floor"
+why = "旗標 0 也排到下限 100 ms 之後，at 不再小於 before+floor"
+at = "src/supervisor/mod.rs:5354"
+asserts = 1
+proved = "重起時間沒被下限墊高"
+
+[[proof]]
+id = "u-078"
+test = "rs:src/lib.rs > supervisor::tests::a_warm_pair_whose_leaf_is_still_dying_holds_its_slot"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:2282"
+behavior = "預熱一對的組合行程先收屍、葉子還在收時仍佔位子，不當場多補"
+mutation = "paired-slots-forget-orphan-leaf"
+why = "位子少算一個，fill_warm 在 on_exit 裡當場又起了一對"
+at = "src/supervisor/mod.rs:5368"
+asserts = 7
+proved = "組合行程收屍後沒有多補一對"
+
+[[proof]]
+id = "u-079"
+test = "rs:src/lib.rs > supervisor::tests::an_assigned_pairs_leaf_does_not_hold_a_warm_slot"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:2282"
+behavior = "有 thread 的一對殘留葉子不佔預熱位子"
+mutation = "orphan-assigned-leaf-holds-slot"
+why = "指派中的葉子也被數進去，warm_slots 是 1"
+at = "src/supervisor/mod.rs:5387"
+asserts = 2
+proved = "指派的葉子不算"
+
+[[proof]]
+id = "u-080"
+test = "rs:src/lib.rs > supervisor::tests::a_composition_dying_alone_counts_once_and_its_leaf_adds_nothing"
+origin = "harness/native/sandbox-spawner/README.md:116"
+behavior = "組合行程死：這一對只記一次、只送一次 down，之後葉子收屍不再記"
+mutation = "peer-leaf-counted-again"
+why = "葉子收屍再記一次，failures 2"
+at = "src/supervisor/mod.rs:5402"
+asserts = 5
+proved = "葉子收屍後 failures 仍 1"
+
+[[proof]]
+id = "u-081"
+test = "rs:src/lib.rs > supervisor::tests::resuming_from_a_freeze_restarts_the_silence_of_both_processes"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:1168"
+behavior = "被停住過時，一對裡兩個行程的沉默都從判定那一刻重新起算"
+mutation = "freeze-keeps-composition-silence"
+why = "組合行程的 heard_at 沒動"
+at = "src/supervisor/mod.rs:5419"
+asserts = 6
+proved = "組合行程的沉默重算"
+
+[[proof]]
+id = "u-082"
+test = "rs:src/lib.rs > supervisor::tests::run_dir_is_created_0700"
+origin = "harness/native/sandbox-spawner/README.md:59"
+behavior = "run-dir 不在就建成 0700"
+mutation = "run-dir-default-mode"
+why = "建成預設權限（0755），權限檢查拒絕，第一次 prepare_run_dir 的 unwrap 就 panic"
+at = "src/supervisor/mod.rs:5428"
+at_note = "unwrap 就是「建得起來而且權限對」的斷言：這一行紅表示建出的目錄不是 0700，不是準備資料"
+asserts = 1
+proved = "建出來就是可用的 0700（在 unwrap 紅）"
+
+[[proof]]
+id = "u-083"
+test = "rs:src/lib.rs > supervisor::tests::run_dir_must_be_0700_dir_not_link"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:651"
+behavior = "run-dir 要是目錄本身，不能是符號連結"
+mutation = "run-dir-follows-link"
+why = "連結指到合格目錄就放行，unwrap_err panic"
+at = "src/supervisor/mod.rs:5448"
+at_note = "unwrap_err 就是「要拒絕」的斷言"
+asserts = 3
+proved = "符號連結被拒"
+
+[[proof]]
+id = "u-084"
+test = "rs:src/lib.rs > supervisor::tests::run_dir_too_long_for_sun_path"
+origin = "harness/native/sandbox-spawner/README.md:60"
+behavior = "run-dir 長度要放得下暫存目錄裡的 socket 路徑"
+mutation = "run-dir-length-ignores-tmp-socket"
+why = "第二個（成對、長度只超過暫存 socket）不再被判太長"
+at = "src/supervisor/mod.rs:5465"
+asserts = 3
+proved = "暫存目錄 socket 那一筆"
+
+[[proof]]
+id = "u-085"
+test = "rs:src/lib.rs > supervisor::tests::stale_tmpdirs_are_swept_at_start_and_nothing_else"
+origin = "harness/native/sandbox-spawner/README.md:60"
+behavior = "起動只刪 t<序號> 的暫存目錄"
+mutation = "sweep-any-t-prefix"
+why = "tx1 也被刪掉"
+at = "src/supervisor/mod.rs:5481"
+asserts = 4
+proved = "不相干的 tx1 留著"
+
+[[proof]]
+id = "u-086"
+test = "rs:src/lib.rs > supervisor::tests::the_second_failure_opens_a_window_that_turns_ensure_away"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "第二次連續失敗開窗，窗內的 ensure 只回 down、不起"
+mutation = "gate-ignores-failure-count"
+why = "第二次的窗不擋，窗內三次 ensure 照樣去起，failures 5"
+at = "src/supervisor/mod.rs:5548"
+asserts = 5
+proved = "窗內沒有再起"
+
+[[proof]]
+id = "u-087"
+test = "rs:src/lib.rs > supervisor::tests::the_window_doubles_up_to_the_cap"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "窗長每次加倍到上限不再長"
+mutation = "thread-window-uncapped"
+why = "超過 30 秒繼續加倍（64、128）"
+at = "src/supervisor/mod.rs:5575"
+asserts = 3
+rows = 9
+proved = "第七筆起停在 30 秒"
+
+[[proof]]
+id = "u-088"
+test = "rs:src/lib.rs > supervisor::tests::a_failure_after_the_forget_time_counts_from_the_start"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "距上一次失敗滿忘記時間就從頭數"
+mutation = "forget-inclusive"
+why = "剛好滿 60 秒仍算連續，failures 3"
+at = "src/supervisor/mod.rs:5615"
+asserts = 7
+proved = "剛好滿就忘"
+
+[[proof]]
+id = "u-089"
+test = "rs:src/lib.rs > supervisor::tests::the_forget_time_is_at_least_twice_the_cap"
+origin = "harness/native/sandbox-spawner/src/supervisor/args.rs:63"
+behavior = "忘記時間至少是窗長上限的兩倍"
+mutation = "thread-forget-short"
+why = "45 秒 < 2×30 秒"
+at = "src/supervisor/mod.rs:5651"
+asserts = 1
+proved = "常數之間的關係"
 [[note]]
 run = "rs-08-0022"
 why = "自檢不比 phase 之後 check_pairs 正常返回，測試紅是因為 should_panic 沒等到 panic；這種紅沒有任何 panic 位置，prove.py 定不出行號。換別種改壞再試"
