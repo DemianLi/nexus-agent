@@ -1,0 +1,157 @@
+# ts-04（#4834）。格式見 ../README.md。
+
+# ── host-client.test.ts ──
+
+[[mutation]]
+id = "hs-rest-keeps-path"
+how = "拆旗標時只跳過 `--host-socket` 本身，後面的路徑還留在其餘參數裡"
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-client.ts"
+old = "argv.slice(index + 2)"
+new = "argv.slice(index + 1)"
+
+[[mutation]]
+id = "hs-absent-rest-sliced"
+how = "沒帶旗標時也照「找到了」的切法切其餘參數，`index` 是 -1，尾端一個被切掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-client.ts"
+old = "return { hostSocket: undefined, rest: argv };"
+new = "return { hostSocket: undefined, rest: argv.slice(0, index) };"
+
+[[mutation]]
+id = "hs-end-without-path-accepted"
+how = "檢查只看下一個是不是旗標，旗標在最後、沒有下一個時放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-client.ts"
+old = "if (hostSocket === undefined || hostSocket.startsWith('--')) {"
+new = "if (hostSocket !== undefined && hostSocket.startsWith('--')) {"
+
+[[mutation]]
+id = "hs-flag-as-path-accepted"
+how = "檢查只看有沒有下一個，下一個是旗標也當路徑收下"
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-client.ts"
+old = "if (hostSocket === undefined || hostSocket.startsWith('--')) {"
+new = "if (hostSocket === undefined) {"
+
+[[mutation]]
+id = "bridge-always-built"
+how = "建門面時不看有沒有 `--host-socket`，一律建一個"
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-client.ts"
+old = "return hostSocket === undefined ? undefined : createHostBridge();"
+new = "return createHostBridge();"
+
+[[mutation]]
+id = "connect-without-socket"
+how = "`connectHost` 漏了沒有 socket 就返回的那一行，照樣建客戶端"
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-client.ts"
+old = "  if (options.hostSocket === undefined) return undefined;\n"
+new = ""
+
+[[mutation]]
+id = "connect-token-lost"
+how = "建客戶端時沒把呼叫端給的 token 傳下去，傳空字串"
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-client.ts"
+old = "token: options.token,"
+new = "token: '',"
+
+[[mutation]]
+id = "reconnect-cap-5s"
+how = "重連間隔的上限寫成 `HostClient` 預設的 5 秒"
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-client.ts"
+old = "export const HOST_RECONNECT_MAX_MS = 1_000;"
+new = "export const HOST_RECONNECT_MAX_MS = 5_000;"
+
+[[proof]]
+id = "hc-1"
+test = "ts:src/host-client.test.ts > parseHostSocketArg > 拆出 --host-socket，其餘照原樣"
+origin = "harness/apps/harness/src/host-client.ts:20"
+behavior = "`--host-socket <path>` 兩個一起拆出來，其餘參數原樣"
+mutation = "hs-rest-keeps-path"
+why = "其餘參數裡多出 `/r/host.sock`，跟預期的三個不符"
+at = "src/host-client.test.ts:13"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hc-2"
+test = "ts:src/host-client.test.ts > parseHostSocketArg > 沒帶就是沒有宿主"
+origin = "harness/apps/harness/src/host-client.ts:20"
+behavior = "沒帶旗標就沒有宿主，其餘參數原樣"
+mutation = "hs-absent-rest-sliced"
+why = "`['--a']` 切掉尾端變成空陣列，跟原樣不符"
+at = "src/host-client.test.ts:20"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hc-3"
+test = 'ts:src/host-client.test.ts > parseHostSocketArg > 少了路徑就拋：["--host-socket"]'
+origin = "harness/apps/harness/src/host-client.ts:20"
+behavior = "帶了旗標卻沒有下一個參數就拋"
+feature = "旗標在最後，後面什麼都沒有"
+mutation = "hs-end-without-path-accepted"
+why = "沒有下一個時不再拋；下一個是旗標的那一例照樣拋"
+at = "src/host-client.test.ts:24"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hc-4"
+test = 'ts:src/host-client.test.ts > parseHostSocketArg > 少了路徑就拋：["--host-socket","--a"]'
+origin = "harness/apps/harness/src/host-client.ts:20"
+behavior = "旗標的下一個是另一個旗標就拋，不把它當路徑"
+feature = "下一個參數是旗標"
+mutation = "hs-flag-as-path-accepted"
+why = "`--a` 被當路徑收下，不拋；旗標在最後的那一例照樣拋"
+at = "src/host-client.test.ts:24"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hc-5"
+test = "ts:src/host-client.test.ts > createConversationHostBridge > 沒有 --host-socket 就沒有門面（組裝點改交 host_absent 的那一個）"
+origin = "harness/apps/harness/src/host-client.ts:34"
+behavior = "沒有 `--host-socket` 就不建門面，回 `undefined`"
+mutation = "bridge-always-built"
+why = "沒給 socket 也拿到一個門面"
+at = "src/host-client.test.ts:30"
+asserts = 2
+proved = "第一個：沒給時是 undefined"
+
+[[proof]]
+id = "hc-6"
+test = "ts:src/host-client.test.ts > connectHost > 沒有 --host-socket 就不連"
+origin = "harness/apps/harness/src/host-client.ts:49"
+behavior = "沒有 `--host-socket` 就不連，回 `undefined`"
+mutation = "connect-without-socket"
+why = "沒有 socket 也建出一個客戶端回傳"
+at = "src/host-client.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hc-7"
+test = "ts:src/host-client.test.ts > connectHost > 有就用 token 連那個路徑"
+origin = "harness/apps/harness/src/host-client.ts:3"
+behavior = "連宿主時 `hello` 帶控制通道給的那個 token"
+mutation = "connect-token-lost"
+why = "假宿主不驗 token，照樣 ready；收到的 hello 裡 token 是空字串"
+at = "src/host-client.test.ts:74"
+asserts = 4
+proved = "第三個：宿主收到的 hello"
+
+[[proof]]
+id = "hc-8"
+test = "ts:src/host-client.test.ts > connectHost > 宿主晚起：重連等待到 1 秒封頂，不是 5 秒"
+origin = "harness/apps/harness/src/host-client.ts:15"
+behavior = "重連間隔封頂 1 秒，宿主回來之後最多晚這麼久連上"
+mutation = "reconnect-cap-5s"
+why = "上限 5 秒時第五次嘗試在 3.0 秒，超過 1.5 秒起算的 1.2 秒等待，`waitReady` 回 false"
+at = "src/host-client.test.ts:101"
+asserts = 1
+proved = "唯一的斷言"
