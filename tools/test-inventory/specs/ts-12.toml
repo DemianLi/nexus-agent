@@ -1182,7 +1182,7 @@ at = "src/sandbox-policy-on-tree.test.ts:575"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
 feature = "langgraph"
-features = ["langgraph", "native"]
+features = ["langgraph"]
 verdict = "common-only"
 probe = "cd harness/apps/harness && SANDBOX_POLICY_ON_TREE_ONLY='情境｜升級｜shipped｜langgraph' node_modules/.bin/vitest run src/sandbox-policy-on-tree.test.ts -t 逐字相同 2>&1 | grep -E '^ +Tests '"
 origin_note = "順序要求只寫在測試檔"
@@ -1199,7 +1199,7 @@ asserts = 1
 proved = "唯一的斷言，只證明共同行為"
 verdict = "common-only"
 scope = "common"
-features = ["langgraph", "native"]
+features = ["langgraph"]
 origin_note = "順序要求只寫在測試檔"
 also_red = ["ts:src/sandbox-policy-on-tree.test.ts > serve 有圍堵（native）：tools/execute 上 sandbox-policy 排在 workspace-changes 之前，兩位都不 prepend"]
 also_red_why = "這一份本來就是證明共同行為"
@@ -1215,7 +1215,7 @@ at = "src/sandbox-policy-on-tree.test.ts:575"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
 feature = "native"
-features = ["langgraph", "native"]
+features = ["native"]
 verdict = "common-only"
 probe = "cd harness/apps/harness && SANDBOX_POLICY_ON_TREE_ONLY='情境｜升級｜shipped｜native' node_modules/.bin/vitest run src/sandbox-policy-on-tree.test.ts -t 逐字相同 2>&1 | grep -E '^ +Tests '"
 origin_note = "順序要求只寫在測試檔"
@@ -1232,7 +1232,23 @@ asserts = 1
 proved = "唯一的斷言，只證明共同行為"
 verdict = "common-only"
 scope = "common"
-features = ["langgraph", "native"]
+features = ["native"]
 origin_note = "順序要求只寫在測試檔"
 also_red = ["ts:src/sandbox-policy-on-tree.test.ts > serve 有圍堵（langgraph）：tools/execute 上 sandbox-policy 排在 workspace-changes 之前，兩位都不 prepend"]
 also_red_why = "這一份本來就是證明共同行為"
+
+[[note]]
+run = "ts-12-0071"
+why = "features 寫成兩個迴圈，但每條測試的名稱只講一個；改成各自那一個，改壞不變，重跑"
+
+[[note]]
+run = "ts-12-0072"
+why = "features 寫成兩個迴圈，但每條測試的名稱只講一個；改成各自那一個，改壞不變，重跑"
+
+[[note]]
+run = "ts-12-0073"
+why = "features 寫成兩個迴圈，但每條測試的名稱只講一個；改成各自那一個，改壞不變，重跑"
+
+[[note]]
+run = "ts-12-0074"
+why = "features 寫成兩個迴圈，但每條測試的名稱只講一個；改成各自那一個，改壞不變，重跑"
