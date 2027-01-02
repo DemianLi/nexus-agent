@@ -1651,7 +1651,7 @@ behavior = "run-dir 要是目錄本身，不能是符號連結"
 mutation = "run-dir-follows-link"
 why = "連結指到合格目錄就放行，unwrap_err panic"
 at = "src/supervisor/mod.rs:5448"
-at_note = "unwrap_err 就是「要拒絕」的斷言"
+at_note = "紅在同一個 assert! 敘述第二行的 .unwrap_err()：回 Ok 就在這裡 panic，它就是「連結要被拒絕」的斷言"
 asserts = 3
 proved = "符號連結被拒"
 
@@ -1683,7 +1683,7 @@ test = "rs:src/lib.rs > supervisor::tests::the_second_failure_opens_a_window_tha
 origin = "harness/native/sandbox-spawner/README.md:78"
 behavior = "第二次連續失敗開窗，窗內的 ensure 只回 down、不起"
 mutation = "gate-ignores-failure-count"
-why = "第二次的窗不擋，窗內三次 ensure 照樣去起，failures 5"
+why = "第二次開的窗不擋，窗內第一次 ensure 照樣去起，failures 變 3 而不是 2"
 at = "src/supervisor/mod.rs:5548"
 asserts = 5
 proved = "窗內沒有再起"
@@ -1732,3 +1732,11 @@ why = "Bound 的期望值寫成葉子自己的 phase，check_pairs 照樣正常�
 [[note]]
 run = "rs-08-0048"
 why = "沒在收的那一對整段略過，check_pairs 正常返回；跟 0022、0031 同一件事：should_panic 沒等到 panic 時定不出行號。三種改壞都試過（不比 phase、Bound 期望葉子自己的 phase、略過沒在收的），留給覆核"
+
+[[note]]
+run = "rs-08-0082"
+why = "紅在 5449 不是 5448：這個敘述分兩行，5448 是 assert!(，5449 是 .unwrap_err().contains(…)。改壞後連結被放行，回 Ok，unwrap_err 在它自己那一行 panic，走不到 assert!。這就是這條要驗的「連結要被拒絕」，所以把 at 改成 5449"
+
+[[note]]
+run = "rs-08-0090"
+why = "紅在預期的行，但 why 寫 failures 5 不對：實得 3。門檻是超過 2 次才擋，窗內第一次 ensure 去起之後 failures 是 3，後兩次就被擋了。改 why 重跑"
