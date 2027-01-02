@@ -253,14 +253,14 @@ id = "sc-mcp-eof"
 test = "rs:host/tests/stderr_closed.rs > a_host_with_the_mcp_plugin_gets_ready_and_exits_0_at_eof"
 origin = "harness/native/sandbox-spawner/host/tests/stderr_closed.rs:1"
 origin_note = "產品文件與程式註解沒寫「讀端關了結束碼不變」，只有這個測試檔的模組註解寫"
-behavior = "掛 mcp 插件的宿主，stderr 讀端已關時照樣起得來、stdin EOF 後以 0 結束"
+behavior = "掛 mcp 插件的宿主，stderr 讀端已關時照樣起得來（走到 Ready）"
 mutation = "sc-stderr-write-must-succeed"
-why = "宿主第一次寫 stderr 就 panic，以 0 結束做不到"
-at = "host/tests/stderr_closed.rs:96"
-top = "host/tests/stderr_closed.rs:43"
-at_note = "斷言寫在共用的輔助函式 exits_the_same 裡，這一行是本條走進它的呼叫"
+why = "宿主在送 Ready 之前第一次寫 stderr 就 panic，收不到 Ready。「EOF 後以 0 結束」那一半這次沒證明到"
+at = "host/tests/stderr_closed.rs:98"
+top = "host/tests/../../tests/common/host.rs:208"
+at_note = "斷言寫在 HostProc::ready_without_table 裡（要收到 Ready），這一行是本條走進它的呼叫"
 asserts = 0
-proved = "輔助函式的「讀端已關」那個斷言"
+proved = "輔助函式的「收到 Ready」（讀端已關那一趟）"
 
 [[proof]]
 id = "sc-composition"
@@ -502,35 +502,118 @@ asserts = 2
 rows = 2
 proved = '只有迴圈位址那一半'
 
+[[mutation]]
+id = "rv-proxy-url-in-error"
+how = "連不上時想說清楚經過哪個代理，把整個代理網址（含帳密）放進錯誤"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/Cargo.toml"
+old = 'ring = "=0.17.14"'
+new = '''ring = "=0.17.14"
+tower = { version = "=0.5.3", default-features = false, features = ["util"] }'''
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/Cargo.lock"
+old = ''' "saphyr-parser",
+ "serde_json",
+ "tokio",
+]'''
+new = ''' "saphyr-parser",
+ "serde_json",
+ "tokio",
+ "tower",
+]'''
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/tls.rs"
+old = '''        let policy = proxy.clone();
+        builder.proxy(reqwest::Proxy::custom(move |url| {
+            policy.proxy_for(url).cloned()
+        }))
+'''
+new = '''        let policy = proxy.clone();
+        let used = Arc::new(std::sync::Mutex::new(None::<reqwest::Url>));
+        let seen = Arc::clone(&used);
+        builder
+            .proxy(reqwest::Proxy::custom(move |url| {
+                let via = policy.proxy_for(url).cloned();
+                *seen.lock().unwrap() = via.clone();
+                via
+            }))
+            .connector_layer(tower::util::MapErrLayer::new(
+                move |source: Box<dyn std::error::Error + Send + Sync>| {
+                    let via = used.lock().unwrap().clone();
+                    Box::new(ViaProxy { via, source }) as Box<dyn std::error::Error + Send + Sync>
+                },
+            ))
+'''
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/tls.rs"
+old = '''/// 建 [`http_client`] 要的 TLS 設定與代理政策'''
+new = '''#[derive(Debug)]
+struct ViaProxy {
+    via: Option<reqwest::Url>,
+    source: Box<dyn std::error::Error + Send + Sync>,
+}
+
+impl std::fmt::Display for ViaProxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.via {
+            Some(via) => write!(f, "經代理 {via} 連線失敗"),
+            None => write!(f, "連線失敗"),
+        }
+    }
+}
+
+impl std::error::Error for ViaProxy {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&*self.source)
+    }
+}
+
+/// 建 [`http_client`] 要的 TLS 設定與代理政策'''
+
+
 [[proof]]
 id = "tls-proxy-reject-creds"
 test = "rs:host/tests/tls.rs > 代理拒絕時錯誤不帶帳密"
 origin = 'docs/internals/mcp-host.md:638'
 behavior = '代理拒絕時，錯誤訊息不帶代理帳密'
-verdict = 'uncertain'
-why = '錯誤文字整個由 reqwest／hyper 產生，這條路上產品程式只把帶帳密的代理網址交給 reqwest::Proxy，沒有自己組錯誤訊息，做不出像真的會讓帳密進錯誤的改壞。另外帳密的斷言寫在輔助函式 assert_no_credentials 裡，prove.py 認不出輔助函式的呼叫行（見 stderr_closed 的 note）'
+why = "代理拒絕後，錯誤帶出含帳密的代理網址"
 asserts = 1
-proved = '無：沒有可改壞的產品程式'
+proved = "輔助函式：錯誤不含帳號、密碼與 Basic 編碼"
+mutation = "rv-proxy-url-in-error"
+at = "host/tests/tls.rs:179"
+top = "host/tests/tls.rs:234"
+at_note = "斷言寫在 assert_no_credentials 裡，這一行是本條走進它的呼叫"
+
 
 [[proof]]
 id = "tls-proxy-unreachable-creds"
 test = "rs:host/tests/tls.rs > 代理連不上時錯誤不帶帳密"
-origin = 'docs/internals/mcp-host.md:638'
+origin = "harness/native/sandbox-spawner/host/tests/tls.rs:227"
 behavior = '代理連不上時，錯誤訊息不帶代理帳密'
-verdict = 'uncertain'
-why = '同上：錯誤文字由 reqwest／hyper 產生，產品沒有一行在組它；自己那幾行的斷言只看走到了代理，跟名稱講的不帶帳密無關'
+why = "代理連不上，錯誤帶出含帳密的代理網址；前面「連的是代理」的斷言照過"
 asserts = 1
-proved = '無：沒有可改壞的產品程式'
+proved = "輔助函式：錯誤不含帳號、密碼與 Basic 編碼"
+mutation = "rv-proxy-url-in-error"
+at = "host/tests/tls.rs:195"
+top = "host/tests/tls.rs:234"
+at_note = "斷言寫在 assert_no_credentials 裡，這一行是本條走進它的呼叫"
+origin_note = "mcp-host.md:638 只講「代理拒絕時」，產品文件與程式註解沒寫連不上或 TLS 驗不過時也不帶帳密，只有這個測試檔的輔助函式註解寫"
+
 
 [[proof]]
 id = "tls-https-proxy-creds"
 test = "rs:host/tests/tls.rs > https_代理的_tls_驗不過時錯誤不帶帳密"
-origin = 'docs/internals/mcp-host.md:638'
+origin = "harness/native/sandbox-spawner/host/tests/tls.rs:227"
 behavior = 'https 代理的 TLS 驗不過時，錯誤訊息不帶代理帳密'
-verdict = 'uncertain'
-why = '同上：錯誤文字由 reqwest／hyper／rustls 產生，產品沒有一行在組它；自己那幾行的斷言只看是代理的 TLS 失敗'
+why = "代理的 TLS 驗不過，錯誤帶出含帳密的代理網址；前面「是代理的 TLS 失敗」的斷言照過"
 asserts = 1
-proved = '無：沒有可改壞的產品程式'
+proved = "輔助函式：錯誤不含帳號、密碼與 Basic 編碼"
+mutation = "rv-proxy-url-in-error"
+at = "host/tests/tls.rs:224"
+top = "host/tests/tls.rs:234"
+at_note = "斷言寫在 assert_no_credentials 裡，這一行是本條走進它的呼叫"
+origin_note = "mcp-host.md:638 只講「代理拒絕時」，產品文件與程式註解沒寫連不上或 TLS 驗不過時也不帶帳密，只有這個測試檔的輔助函式註解寫"
+
 
 [[proof]]
 id = "tls-refused-port"
@@ -1123,12 +1206,16 @@ old = "self.leaf.is_some_and(|leaf| leaf != pending.pid)"
 new = "self.leaf.is_some_and(|leaf| leaf == 0)"
 
 [[mutation]]
-id = "pr-deadline-wrong-constant"
-how = "等著驗身分的時限拿成停滯時限"
+id = "rv-no-pid-never-expires"
+how = "送過 hello、pid 一直沒到的連線到時限也不拒絕"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/pair.rs"
-old = ".map(|pending| pending.opened + PID_WAIT)"
-new = ".map(|pending| pending.opened + STALL_TIMEOUT)"
+old = '''            (Some(_), None) if expired => {
+                Verdict::Refuse(RejectCode::RetryLater, "還沒有葉子的 pid")
+            }
+'''
+new = ""
+
 
 [[mutation]]
 id = "pr-silent-never-expires"
@@ -1195,12 +1282,13 @@ old = "} else if local == Some(None) {\n                    Some((ErrorCode::Bad
 new = "} else if"
 
 [[mutation]]
-id = "pr-method-echo-unclipped"
-how = "unknown_method 帶回整個 method 名稱"
+id = "rv-unknown-method-disconnects"
+how = "不認得的 method 當成違反協定，整條連線斷掉"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/pair.rs"
 old = "Some((ErrorCode::UnknownMethod, clip_method(&method).to_string()))"
-new = "Some((ErrorCode::UnknownMethod, method.clone()))"
+new = 'return Err("不認得的 method");'
+
 
 [[mutation]]
 id = "pr-chunk-seq-stuck"
@@ -1504,12 +1592,12 @@ proved = "第 2 個：Refused「pid 不對」"
 id = "pr-a-hello-is-rejected-at-the-deadline-when-no-leaf-pid-came"
 test = "rs:host/tests/pair.rs > a_hello_is_rejected_at_the_deadline_when_no_leaf_pid_came"
 origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:9"
-behavior = "送了 hello 但 pid 沒到：deadline 是收下起 PID_WAIT"
-mutation = "pr-deadline-wrong-constant"
-why = "deadline 回的是 30 秒"
-at = "host/tests/pair.rs:303"
+behavior = "送了 hello 但 pid 沒到：到 PID_WAIT 就回 rejected"
+mutation = "rv-no-pid-never-expires"
+why = "時限到了沒有任何事件，少了拒絕"
+at = "host/tests/pair.rs:307"
 asserts = 4
-proved = "第 1 個：deadline"
+proved = "第 3 個：時限到的 Refused"
 
 [[proof]]
 id = "pr-a-connection-that-never-says-hello-is-rejected-at-the-deadline"
@@ -1604,13 +1692,13 @@ rows = 2
 [[proof]]
 id = "pr-an-unknown-method-fails-only-that-call"
 test = "rs:host/tests/pair.rs > an_unknown_method_fails_only_that_call"
-origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:79"
-behavior = "unknown_method 只帶回名稱前 64 位元組"
-mutation = "pr-method-echo-unclipped"
-why = "回的是整個長名稱"
-at = "host/tests/pair.rs:545"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:73"
+behavior = "不認得的 method 只壞那一次呼叫（回 unknown_method），連線不動"
+mutation = "rv-unknown-method-disconnects"
+why = "葉子讀到的不是那一次呼叫的 unknown_method 結果，整條連線被拒"
+at = "host/tests/pair.rs:534"
 asserts = 4
-proved = "第 2 個：長名稱截短"
+proved = "第 1 個：回 unknown_method 的結果"
 
 [[proof]]
 id = "pr-chunks-stream-both-ways-in-order"
@@ -2057,3 +2145,11 @@ why = "原本的改壞是把 connected() 寫反，只弄壞查詢、沒弄壞「
 [[note]]
 run = "rs-06-0109"
 why = "跟 rs-06-0048 同一件事：改了出處重跑，一樣紅在輔助函式、prove.py 認不出呼叫行，算未證明"
+
+[[note]]
+run = "rs-06-0060"
+why = "覆核退回：改壞只換掉 deadline() 回的時刻，沒弄壞「時限到就拒絕」（紅在 303 的前置斷言）。換改壞重跑"
+
+[[note]]
+run = "rs-06-0080"
+why = "覆核指出：那次證明的是名稱截短，換成更貼名稱「只壞那一次呼叫」的改壞重跑"
