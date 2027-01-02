@@ -228,10 +228,10 @@ test = "rs:host/tests/kernel_binding.rs > two_owners_each_get_their_own_provider
 origin = "harness/native/sandbox-spawner/host/src/kernel/binding.rs:12"
 behavior = "兩個擁有者各有自己的提供者，看不到對方的"
 mutation = "owner-not-checked"
-why = "每個消費者都看得到兩個提供者，歧義停在等待，沒有讀到 1"
-at = "host/tests/kernel_binding.rs:128"
+why = "每個消費者都看得到兩個提供者：alice 的消費者在 bob 的提供者起來之前已經綁了自己的（沿用），bob 的消費者掛上時看到兩個，停在歧義，沒讀到 2"
+at = "host/tests/kernel_binding.rs:129"
 asserts = 7
-proved = "第 1 個：alice 的消費者讀到自己的 1"
+proved = "第 2 個：bob 的消費者讀到自己的 2"
 
 [[proof]]
 id = "kb-2"
@@ -304,11 +304,11 @@ id = "kb-8"
 test = "rs:host/tests/kernel_binding.rs > losing_the_bound_provider_reloads_the_consumer_onto_what_is_left"
 origin = "docs/internals/kernel-semantics.md:35"
 behavior = "綁著的提供者失效，消費者重載到剩下的那一個"
-mutation = "sticky-ignores-leaving-provider"
-why = "提供者在收時仍沿用舊綁定，消費者不重載，收完也沒讀到 7"
-at = "host/tests/kernel_binding.rs:421"
+mutation = "no-reschedule-after-provider-gone"
+why = "提供者開始收時消費者收掉舊綁定，之後沒有任何事再叫它解析，停在 Pending"
+at = "host/tests/kernel_binding.rs:416"
 asserts = 4
-proved = "最後一個：重載後讀到共享的 7"
+proved = "第 3 個：重載後是 Active"
 
 [[proof]]
 id = "kb-9"
@@ -437,8 +437,8 @@ id = "kb-20"
 test = "rs:host/tests/kernel_binding.rs > a_fiber_that_provides_a_name_does_not_count_itself_among_the_providers_it_could_bind"
 origin = "harness/native/sandbox-spawner/host/src/kernel/binding.rs:7"
 behavior = "自己提供的不算自動解析的候選"
-mutation = "self-counted-as-candidate"
-why = "共享的那一個之外又算自己，歧義"
+mutation = "self-counted-after-rebinding"
+why = "自己提供之前候選裡本來就沒有自己，排除自己只有在重新解析時看得到；沿用綁定擋在前面（所以單只拿掉排除是綠的，見 note）。重新解析時自己與共享的成歧義，both 不是 Active"
 at = "host/tests/kernel_binding.rs:752"
 asserts = 4
 proved = "第 1 個：both 是 Active"
@@ -464,3 +464,39 @@ why = "換手時 p1 仍在收、被算進候選，與 p2 成歧義，多送事�
 at = "host/tests/kernel_binding.rs:840"
 asserts = 5
 proved = "最後一個：沒有歧義事件"
+
+[[mutation]]
+id = "no-reschedule-after-provider-gone"
+how = "消費者卸完、提供者收掉這兩處都忘了把消費者排回待做"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                        self.notify_name(imp.name);\n                    }\n                }\n                Entry::Listener"
+new = "                    }\n                }\n                Entry::Listener"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        self.dirty.push_back(id);\n    }\n\n    /// DISPOSED"
+new = "    }\n\n    /// DISPOSED"
+
+[[mutation]]
+id = "self-counted-after-rebinding"
+how = "解析時不沿用已綁定的，自動解析的候選又漏了排除自己提供的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        if let Some(uid) = self.sticky(id, decl) {\n            return Resolve::Found(uid);\n        }\n"
+new = "        let _ = Self::sticky;\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                            i.owner != id\n                                && self.serving(i.owner)"
+new = "                            self.serving(i.owner)"
+
+[[note]]
+run = "rs-04-0006"
+why = "單只拿掉「排除自己」是綠的：自己的服務要 apply 之後才登記，之後的重新解析都被沿用綁定擋住，走不到候選過濾。改成連沿用一起拿掉才碰得到排除自己那一行"
+
+[[note]]
+run = "rs-04-0014"
+why = "沿用綁定不看提供者狀態時，提供者等消費者離開、消費者不離開，兩邊卡死，紅在 settle 的「50 次 run 之內沒有穩定」而不是斷言；換成消費者有卸下、但沒被排回的改壞"
+
+[[note]]
+run = "rs-04-0021"
+why = "紅在下一行 129 不是 128：alice 的消費者在 bob 的提供者起來前就綁了自己的（沿用），讀到 1；壞的是 bob 的消費者看到兩個、歧義。同一個行為，改 at 到 129"
