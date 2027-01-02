@@ -284,6 +284,7 @@ behavior = "剛好上限層數的事件收得下"
 mutation = "depth-limit-off-by-one"
 why = "剛好 600 層的第一筆在 append 就被拒，錯一路拋出測試"
 at = "src/session-log-json-snapshot.test.ts:286"
+top = "../../packages/nexus-core/src/session-log.ts:2258"
 at_note = "紅在 append 那一行拋錯，不是 expect：這一行就是「剛好上限收得下」的驗法，收不下就拋"
 asserts = 1
 rows = 3
@@ -296,3 +297,7 @@ why = "紅在 roundTrip 的 flush：賦值讓副本原型變掉，寫出那一�
 [[note]]
 run = "ts-14-0014"
 why = "改壞沒生效：SESSION_EVENT_MAX_DEPTH 加進的是 @nexus/core/session-files 的匯入，那裡沒有這個匯出，值是 undefined，等於不設限（在副本裡印出來確認）。改成另外從 @nexus/core 匯入"
+
+[[note]]
+run = "ts-14-0016"
+why = "紅在預期的 :286，但錯是產品在 session-log.ts:2258 拋的，規格漏寫 top。補上後重跑"
