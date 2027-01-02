@@ -1700,7 +1700,7 @@ why = "框太大的樣本沒拿到任何回答"
 asserts = 11
 proved = "框太大的樣本回 quarantined"
 mutation = "oversized-frame-just-disconnects"
-at = "host/tests/host.rs:392"
+at = "host/tests/host.rs:391"
 
 [[mutation]]
 id = "revoke-keeps-grant"
@@ -1955,7 +1955,7 @@ behavior = "連線自己斷什麼都不報"
 why = "多一筆回報排在下一筆前面"
 asserts = 2
 proved = "輔助函式裡「下一筆就是 violation」"
-mutation = "dropped-live-conn-reports"
+mutation = "any-unhello-drop-reports"
 at = "host/tests/host.rs:687"
 at_note = "這一行叫輔助函式，斷言在裡面"
 
@@ -2302,3 +2302,19 @@ why = "第一版改壞（讀端 EOF 的沒 hello 連線回報）仍綠。換成�
 [[note]]
 run = "rs-03-0107"
 why = "紅在 out_of_fds_at 的「排在後面的連線沒被關掉」，是要驗的行為；斷言全在輔助函式，工具認不出是測試哪一行走進去的（同 rs-03-0001），維持未證明"
+
+[[mutation]]
+id = "any-unhello-drop-reports"
+how = "沒 hello 的連線丟掉時一律再回報一筆 unregistered"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "            for i in 0..self.conns.len() {\n                if !keep(&self.conns[i]) {"
+new = "            for i in 0..self.conns.len() {\n                if !keep(&self.conns[i]) {\n                    if !self.conns[i].hello {\n                        self.unregistered(i, \"斷線\");\n                    }"
+
+[[note]]
+run = "rs-03-0115"
+why = "紅在要驗的 assert_eq!(reply, quarantined(\"框太大\"))，規格行號數錯（寫 392，敘述從 391 起）。改 at"
+
+[[note]]
+run = "rs-03-0116"
+why = "第二版改壞（沒 hello、沒被判死就回報）仍綠。換成沒 hello 的丟掉一律回報"
