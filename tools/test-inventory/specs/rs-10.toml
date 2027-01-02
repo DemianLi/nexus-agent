@@ -1249,3 +1249,7 @@ why = "EAGAIN 不回去仍綠：讀取上限 64 KiB 還在，讀滿就交回迴�
 [[note]]
 run = "rs-10-0065"
 why = "群組訊號加上沒有 PDEATHSIG 仍綠：leader 也停住時，孤兒群組照樣收到 SIGHUP。第三種改成只拿掉 PDEATHSIG，看停住的 leader"
+
+[[note]]
+run = "rs-10-0068"
+why = "只拿掉 PDEATHSIG 仍綠：監督行程一死，帶著停住行程的群組變成孤兒群組，核心送 SIGHUP、SIGCONT，停住的 leader 直接死掉。三種改壞（訊號送整個群組、再加拿掉 PDEATHSIG、只拿掉 PDEATHSIG）都沒讓它紅，留在名單上：「不留下停住的行程」這一層由核心保證"
