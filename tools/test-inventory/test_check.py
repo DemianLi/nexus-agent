@@ -5,6 +5,7 @@ import unittest
 
 import check
 import lib
+import origins
 
 ITEMS = {x['id']: x for x in lib.rows(lib.INVENTORY)}
 SPEC = lib.load_spec((lib.SPECS / 'demo.toml').read_text())
@@ -177,6 +178,14 @@ stack backtrace:
         section = 'note: test did not panic as expected at src/supervisor/mod.rs:4184:8\n'
         found = lib.panics_of(section, self.ROOT, self.ROOT / lib.CRATE)
         self.assertEqual([x['stacks'] for x in found], [['src/supervisor/mod.rs:4184']])
+
+
+class OriginsTest(unittest.TestCase):
+    def test_marks_origins_without_text(self):
+        real, check.frozen = check.frozen, lambda _path: '/**\n * 關機時收掉\n */\n}\n'
+        self.addCleanup(setattr, check, 'frozen', real)
+        spec = {'proof': [{'id': i, 'behavior': 'b', 'origin': o} for i, o in (('a', 'x.ts:1'), ('b', 'x.ts:2'), ('c', 'x.ts:4'), ('d', 'none'))]}
+        self.assertEqual([empty for empty, _ in origins.rows(spec)], [True, False, True, False])
 
 
 if __name__ == '__main__':
