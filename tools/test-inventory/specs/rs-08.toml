@@ -1041,7 +1041,8 @@ proved = "沒葉子的那一個已經在收"
 [[proof]]
 id = "u-012"
 test = "rs:src/lib.rs > supervisor::tests::shutdown_leaves_the_cause_of_a_composition_already_collected"
-origin = "harness/native/sandbox-spawner/README.md:104"
+origin = "none"
+origin_note = "文件沒寫停機不改已連帶收掉的組合行程的死因與期限（README.md:104 只講稽核記 peer 的情況）；行為由測試名稱與程式看出"
 behavior = "已經連帶收掉（稽核記 peer）的組合行程，停機不改它的死因與拆除期限"
 mutation = "shutdown-cause-overwrites-collected"
 why = "cause 被寫成 shutdown，peer && cause.is_none() 不成立"
@@ -1517,7 +1518,7 @@ proved = "已指派那一筆進 Binding"
 [[proof]]
 id = "u-054"
 test = "rs:src/lib.rs > supervisor::tests::the_start_deadline_skips_an_unpaired_conversation_when_off_shutdown_or_stopping"
-origin = "harness/native/sandbox-spawner/README.md:117"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:340"
 behavior = "已經在收的不再判起動期限"
 mutation = "unpaired-start-ignores-stop"
 why = "在收的那一個又被記死因、標逾時"
@@ -1563,7 +1564,7 @@ proved = "第二筆（factor 2）"
 [[proof]]
 id = "u-058"
 test = "rs:src/lib.rs > supervisor::tests::warm_backoff_stops_growing_at_the_cap"
-origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:1773"
+origin = "harness/native/sandbox-spawner/README.md:77"
 behavior = "預熱退避長到上限就不再長"
 mutation = "warm-backoff-uncapped"
 why = "20 次後遠超過上限"
@@ -1801,7 +1802,7 @@ proved = "組合行程收屍後沒有多補一對"
 [[proof]]
 id = "u-079"
 test = "rs:src/lib.rs > supervisor::tests::an_assigned_pairs_leaf_does_not_hold_a_warm_slot"
-origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:2282"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:2283"
 behavior = "有 thread 的一對殘留葉子不佔預熱位子"
 mutation = "orphan-assigned-leaf-holds-slot"
 why = "指派中的葉子也被數進去，warm_slots 是 1"
@@ -2295,3 +2296,19 @@ why = "紅在 5794 是對的那個斷言（收屍與閘各一則 down）；預�
 [[note]]
 run = "rs-08-0121"
 why = "紅在 5929 的 assert_eq!；5926 是取值的 let，不是斷言，是行號換算抓錯。改 at"
+
+[[note]]
+run = "rs-08-0026"
+why = "紅的結果沒問題；改的是出處：README.md:104 沒寫停機不改已收掉那一個的死因，改成 none 並寫 origin_note，重跑"
+
+[[note]]
+run = "rs-08-0057"
+why = "紅的結果沒問題；改的是出處：README.md:117 沒寫已經在收的不判，改指 mod.rs:340（起算點的文件註解寫了「沒在收」），重跑"
+
+[[note]]
+run = "rs-08-0061"
+why = "紅的結果沒問題；改的是出處：mod.rs:1773 是下半句，加倍到上限寫在 README.md:77，重跑"
+
+[[note]]
+run = "rs-08-0078"
+why = "紅的結果沒問題；改的是出處行號：「有 thread 的葉子不算」在 mod.rs:2283 不是 2282，重跑"
