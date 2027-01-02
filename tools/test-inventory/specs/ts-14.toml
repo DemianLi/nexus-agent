@@ -1201,6 +1201,7 @@ mutation = "run-dir-named-by-date"
 why = "同一天兩次落在同一個目錄，第二次撞名拋錯"
 at = "src/session-log-durability.test.ts:132"
 at_note = "紅在第二次跑的那一行拋錯：不撞就是跑得完，撞名時這一行拋"
+top = "src/jsonl-session-store.ts:2764"
 asserts = 3
 rows = 2
 proved = "第二次跑得完"
@@ -1318,6 +1319,7 @@ mutation = "default-root-resolved-unconditionally"
 why = "續接也去解析預設根，被擋下拋錯"
 at = "src/session-log-durability.test.ts:227"
 at_note = "紅在續接那一行拋錯：接得回來就是這一行跑得完"
+top = "src/assembly-root.ts:512"
 asserts = 2
 proved = "續接跑得完"
 
@@ -1341,6 +1343,7 @@ mutation = "default-root-resolved-unconditionally"
 why = "照樣解析，啟動被擋下"
 at = "src/session-log-durability.test.ts:260"
 at_note = "紅在啟動那一行拋錯：不擋就是這一行跑得完"
+top = "src/assembly-root.ts:512"
 asserts = 2
 proved = "啟動跑得完"
 
@@ -1359,7 +1362,7 @@ origin = "docs/reference/session-log.md:51"
 behavior = "落盤關掉時 --resume 啟動失敗，訊息點名那一列"
 mutation = "off-message-drops-row-name"
 why = "訊息只剩「落盤關掉了」，比不到列名"
-at = "src/session-log-durability.test.ts:277"
+at = "src/session-log-durability.test.ts:279"
 literal_note = "改壞是把訊息裡的列名拿掉；跟測試比的是同一句產品訊息，不認任何輸入"
 asserts = 3
 proved = "第 1 個：拒絕訊息點名列"
@@ -1379,7 +1382,7 @@ origin = "docs/reference/session-log.md:51"
 behavior = "落盤關掉時給 --session-log 啟動失敗"
 mutation = "off-allows-session-log-flag"
 why = "矛盾的旗標被放行，跑完不拋"
-at = "src/session-log-durability.test.ts:288"
+at = "src/session-log-durability.test.ts:290"
 asserts = 2
 proved = "第 1 個：拒絕"
 
@@ -1398,7 +1401,7 @@ origin = "docs/reference/session-log.md:23"
 behavior = "--session-log 指到 --workspace 底下時啟動失敗"
 mutation = "flag-root-not-checked"
 why = "旗標給的目錄不檢查，跑完不拋"
-at = "src/session-log-durability.test.ts:299"
+at = "src/session-log-durability.test.ts:301"
 asserts = 2
 proved = "第 1 個：拒絕"
 
@@ -1438,6 +1441,7 @@ mutation = "workspace-parent-used-for-check"
 why = "兩個暫存目錄是兄弟，比上一層就被當成在裡面而拒絕"
 at = "src/session-log-durability.test.ts:315"
 at_note = "紅在啟動那一行拋錯：名稱的「跑得完」就是這一行"
+top = "src/assembly-root.ts:512"
 asserts = 4
 proved = "啟動跑得完"
 
@@ -1457,6 +1461,7 @@ behavior = "沒給 --workspace 時不做在不在裡面的檢查"
 mutation = "no-workspace-means-cwd"
 why = "相對路徑落在目前目錄底下，被拒絕"
 at = "src/session-log-durability.test.ts:327"
+top = "src/assembly-root.ts:512"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -1476,6 +1481,7 @@ behavior = "特殊字元用跳脫寫，不同 id 落在不同目錄"
 mutation = "special-chars-flattened-to-underscore"
 why = "三個 id 都變成 a_b，第二個 create 撞名"
 at = "src/session-log-durability.test.ts:363"
+top = "src/jsonl-session-store.ts:2764"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -1514,6 +1520,7 @@ behavior = "~ 本身也要編碼，字面帶跳脫樣子的 id 不撞別人"
 mutation = "escaped-sequences-not-reencoded"
 why = "a~007Eb 原樣通過，撞上 a~b 編出來的名字"
 at = "src/session-log-durability.test.ts:376"
+top = "src/jsonl-session-store.ts:2764"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -1533,6 +1540,7 @@ behavior = "分大小寫的檔案系統上只差大小寫的 id 各自一個目�
 mutation = "dir-name-lowercased"
 why = "兩個 id 落在同一個目錄，第二個撞名"
 at = "src/session-log-durability.test.ts:389"
+top = "src/jsonl-session-store.ts:2764"
 asserts = 2
 proved = "Linux 走的那一支"
 
@@ -1553,6 +1561,7 @@ mutation = "digest-of-truncated-prefix"
 why = "兩個長 id 前綴相同，摘要也相同，第二個撞名"
 at = "src/session-log-durability.test.ts:397"
 at_note = "紅在建兩份的那一行拋撞名：分得開就是兩份都建得出來"
+top = "src/jsonl-session-store.ts:2764"
 asserts = 2
 rows = 2
 proved = "兩個名字各自建得出來"
@@ -1571,10 +1580,10 @@ test = "ts:src/session-log-durability.test.ts > 後端的兩條拒絕 > 撞名�
 origin = "harness/apps/harness/src/jsonl-session-store.ts:28"
 behavior = "磁碟上已經有這份時 create 當下拒絕"
 mutation = "create-ignores-disk"
-why = "寫過第一批後 pending 已清掉，第二次 create 不拋"
-at = "src/session-log-durability.test.ts:422"
+why = "開著時 pending 還記著這個 id，:422 照樣拋；關掉之後只剩磁碟檢查能擋，:426 的 create 不拋"
+at = "src/session-log-durability.test.ts:426"
 asserts = 4
-proved = "第 1 個：開著時再 create"
+proved = "第 3 個：關掉後再 create 仍拒"
 
 [[mutation]]
 id = "contiguity-only-rejects-duplicates"
@@ -1591,7 +1600,7 @@ origin = "harness/apps/harness/src/jsonl-session-store.ts:492"
 behavior = "一批的 seq 要從 next-seq 接續，缺號拒絕"
 mutation = "contiguity-only-rejects-duplicates"
 why = "seq 3 比 0 大被放行"
-at = "src/session-log-durability.test.ts:436"
+at = "src/session-log-durability.test.ts:440"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -1641,14 +1650,91 @@ path = "harness/apps/harness/src/jsonl-session-store.ts"
 old = "      if (isUnreadableSessionEvent({ type, ignorable })) {"
 new = "      if (isUnreadableSessionEvent({ type, ignorable: undefined })) {"
 
+[[mutation]]
+id = "migration-drops-trailing-ignorable"
+how = "遷移換版時把尾端可忽略的事件當成不必搬的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  const prefix = body.subarray(0, validBytes);"
+new = """  let kept = events.length;
+  let keptBytes = validBytes;
+  while (kept > 0 && events[kept - 1]!.ignorable === true) {
+    keptBytes = body.lastIndexOf(0x0a, keptBytes - 2) + 1;
+    kept -= 1;
+  }
+  const prefix = body.subarray(0, keptBytes);"""
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "    events: events.length,\n  };"
+new = "    events: kept,\n  };"
+
 [[proof]]
 id = "ts14-080"
 test = "ts:src/session-log-durability.test.ts > --resume 碰到不認得的事件種類 > 標了 ignorable: true：接得回來，那一行原樣留著，新事件接在它後面、seq 連續"
-origin = "harness/apps/harness/src/jsonl-session-store.ts:1224"
-behavior = "標了 ignorable 的不認得事件不擋續接"
-mutation = "resume-ignores-ignorable-flag"
-why = "可忽略的那一行也被拒，續接拋錯"
-at = "src/session-log-durability.test.ts:500"
-at_note = "紅在續接那一行拋錯：名稱的「接得回來」就是這一行"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:2539"
+behavior = "換版續接把已接受的前綴原樣搬進新世代，可忽略的不認得事件那一行留著，新事件接在後面"
+mutation = "migration-drops-trailing-ignorable"
+why = "尾端可忽略的那一行沒搬過去，續接後那個位置是新事件"
+at = "src/session-log-durability.test.ts:509"
 asserts = 6
-proved = "續接跑得完"
+proved = "第 4 個：那一行原樣留著"
+
+[[note]]
+run = "ts-14-0067"
+why = "紅在續接那一行的拋錯，但非同步堆疊只剩輔助函式 runOnce，對不回測試的行。換成遷移漏搬尾端可忽略事件的改壞，紅在「那一行原樣留著」的斷言"
+
+[[note]]
+run = "ts-14-0069"
+why = "紅如預期的 :227；錯由產品在 assembly-root.ts:512 拋出，漏寫 top，補上重跑"
+
+[[note]]
+run = "ts-14-0093"
+why = "同 0069"
+
+[[note]]
+run = "ts-14-0084"
+why = "同 0069；at :327 不變"
+
+[[note]]
+run = "ts-14-0081"
+why = "同 0069"
+
+[[note]]
+run = "ts-14-0077"
+why = "紅如預期的 :132；錯由產品在 jsonl-session-store.ts:2764 拋出，漏寫 top，補上重跑"
+
+[[note]]
+run = "ts-14-0086"
+why = "同 0077"
+
+[[note]]
+run = "ts-14-0087"
+why = "同 0077"
+
+[[note]]
+run = "ts-14-0088"
+why = "同 0077"
+
+[[note]]
+run = "ts-14-0089"
+why = "同 0077"
+
+[[note]]
+run = "ts-14-0083"
+why = "紅的就是那個 rejects 斷言；多行的 expect 回報的是 matcher 那一行 :301，我寫成開頭 :299。改 at、重跑"
+
+[[note]]
+run = "ts-14-0091"
+why = "同 0083（:290）"
+
+[[note]]
+run = "ts-14-0090"
+why = "同 0083（:279）"
+
+[[note]]
+run = "ts-14-0078"
+why = "同 0083（:440）"
+
+[[note]]
+run = "ts-14-0079"
+why = "紅在 :426 不是 :422：開著時 pending 名額還在，第一個 create 檢查照樣拋，只有關掉之後那次靠磁碟檢查。這正是「不覆寫」要的，改 at 與 why、重跑"
