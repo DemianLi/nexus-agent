@@ -1465,13 +1465,14 @@ origin_note = "group 停用的掛載行為文件與程式註解都沒直接寫"
 [[proof]]
 id = "k-23"
 test = "rs:host/tests/kernel.rs > a_group_mounts_its_rows_in_order_unless_it_is_disabled"
-origin = "docs/internals/kernel-semantics.md:127"
+origin = "none"
 behavior = "group 裡的列照樹上的順序掛"
 mutation = "rows-mounted-reversed"
 why = "列反著掛，report 裡 fiber 的先後反了；apply 的先後沒變（nested 要先 apply 才掛得出自己的列），所以 827 仍過"
 at = "host/tests/kernel.rs:830"
 asserts = 5
 proved = "第 4 個：report 的列順序"
+origin_note = "啟動掛列照樹上順序，文件與程式註解沒直接寫（kernel-semantics.md:127 講的是 listener 呼叫順序）"
 
 [[proof]]
 id = "k-24"
@@ -1631,13 +1632,14 @@ proved = "第 1 個：新舊編號不同"
 [[proof]]
 id = "k-38"
 test = "rs:host/tests/kernel.rs > a_dependent_can_change_a_service_it_injected"
-origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1657"
+origin = "none"
 behavior = "依賴者能改它 inject 的服務"
 mutation = "only-provider-can-mutate"
 why = "消費者改不了，值還是 1"
 at = "host/tests/kernel.rs:1239"
 asserts = 1
 proved = "唯一的斷言"
+origin_note = "文件與程式註解只寫「改動不會通知依賴者」，沒寫依賴者可以改它 inject 的服務"
 
 [[proof]]
 id = "k-39"
@@ -2333,7 +2335,7 @@ rows = 5
 [[proof]]
 id = "r-7"
 test = "rs:host/tests/kernel_commit_replacement.rs > a_candidate_does_not_wait_for_itself"
-origin = "docs/internals/kernel-semantics.md:108"
+origin = "docs/internals/kernel-semantics.md:109"
 behavior = "候選自己提供的服務不算「有人提供」，不會因此卡住提交"
 mutation = "self-counts-as-provider"
 why = "w 把自己算成提供者，不是只缺服務，提交失敗"
@@ -2971,8 +2973,8 @@ proved = "第 2 個：c 在等 counter"
 [[proof]]
 id = "r-62"
 test = "rs:host/tests/kernel_commit_replacement.rs > a_service_a_child_provides_counts_as_declared_when_its_row_declares_it"
-origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:30"
-behavior = "列宣告、子插件提供的，算那一列宣告的"
+origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:503"
+behavior = "提供它的那一列宣告過、子插件提供的服務，照那一列的宣告判是不是換掉"
 mutation = "child-provisions-count-undeclared"
 why = "子插件提供的被當成沒宣告、有替代，依賴者重建，編號變了"
 at = "host/tests/kernel_commit_replacement.rs:2385"
@@ -3383,3 +3385,19 @@ why = "規格少了 at_note（紅在 expect_err 那一行），補上後重跑"
 [[note]]
 run = "rs-04-0202"
 why = "綠：改了 at_note 後重跑同一個改壞，理由同 rs-04-0192"
+
+[[note]]
+run = "rs-04-0051"
+why = "出處指的那一行沒有真的寫這個行為，改出處後重跑"
+
+[[note]]
+run = "rs-04-0098"
+why = "出處指的那一行沒有真的寫這個行為，改出處後重跑"
+
+[[note]]
+run = "rs-04-0181"
+why = "出處指的那一行沒有真的寫這個行為，改出處後重跑"
+
+[[note]]
+run = "rs-04-0101"
+why = "出處指的那一行沒有真的寫這個行為，改出處後重跑"
