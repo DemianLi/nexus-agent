@@ -1,0 +1,331 @@
+# ts-13：底座測試盤點（#4843）。格式見 ../README.md。
+
+# ── session-log-budget.test.ts（17 條）──
+
+[[mutation]]
+id = "b-msg-no-next-step"
+how = "單份超過上限的訊息漏了 heap 上限那個下一步"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-store.ts"
+old = "與跟著它的 --max-old-space-size）後重啟；"
+new = "後重啟；"
+
+[[proof]]
+id = "b01"
+test = "ts:src/session-log-budget.test.ts > 續接：佔到 release 為止，開著的 thread 佔滿就當場拒收 > 單份超過容量是 too-large，訊息寫出大小、上限與下一步"
+origin = "none"
+behavior = "單份超過容量的拒收訊息要寫出大小、上限與下一步（調高記憶體與跟著它的 --max-old-space-size）"
+mutation = "b-msg-no-next-step"
+why = "reason 與兩個 MiB 數字照舊，訊息裡少了 --max-old-space-size"
+at = "src/session-log-budget.test.ts:42"
+asserts = 4
+proved = "第 4 個：訊息含下一步"
+origin_note = "文件與程式註解都沒寫訊息要帶下一步；訊息本身在 session-store.ts 的建構子裡，只有測試檔寫了這個要求"
+
+[[mutation]]
+id = "b-release-twice"
+how = "release 漏了「叫過就不再還」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-budget.ts"
+old = "        if (released) return;\n"
+new = ""
+
+[[proof]]
+id = "b02"
+test = "ts:src/session-log-budget.test.ts > 續接：佔到 release 為止，開著的 thread 佔滿就當場拒收 > 剛好等於容量收得下；別的 thread 佔著時放不下是 busy，還掉之後同一份收得下"
+origin = "harness/apps/harness/src/session-log-budget.ts:25"
+behavior = "release 可以叫很多次，只有第一次算，不會把別人的額度也還掉"
+mutation = "b-release-twice"
+why = "第一筆 release 叫兩次扣了兩次 60，帳變少，beta 佔滿 100 之後 delta 的 1 位元組仍收得下，該拒的沒拒"
+at = "src/session-log-budget.test.ts:58"
+asserts = 2
+proved = "第 2 個：佔滿後 delta 被拒"
+
+[[mutation]]
+id = "b-session-ignores-reads"
+how = "續接放行時不看正在讀的唯讀佔了多少，不等它們讀完"
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-budget.ts"
+old = "if (ahead.every((waiting) => waiting.length === 0) && fits(logBytes)) {"
+new = "if (ahead.every((waiting) => waiting.length === 0) && (queue === waitingSessions || fits(logBytes))) {"
+
+[[proof]]
+id = "b03"
+test = "ts:src/session-log-budget.test.ts > 續接：佔到 release 為止，開著的 thread 佔滿就當場拒收 > 只是唯讀佔著：續接等它讀完，不拒收"
+origin = "harness/apps/harness/src/session-log-budget.ts:12"
+behavior = "只是正在讀的唯讀佔著時，續接要等它們讀完"
+mutation = "b-session-ignores-reads"
+why = "唯讀佔 60 時續接 60 直接放行，一個 microtask 後 resumed 已是 true"
+at = "src/session-log-budget.test.ts:71"
+asserts = 2
+proved = "第 1 個：讀完之前還沒接上"
+
+[[mutation]]
+id = "b-reads-drain-past-session"
+how = "有續接在等時，drain 仍放排隊的唯讀"
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-budget.ts"
+old = "    if (waitingSessions.length > 0) return;\n"
+new = ""
+
+[[proof]]
+id = "b04"
+test = "ts:src/session-log-budget.test.ts > 續接：佔到 release 為止，開著的 thread 佔滿就當場拒收 > 等著的續接排在已經排隊的唯讀前面，後來的唯讀也不插到它前面"
+origin = "harness/apps/harness/src/session-log-budget.ts:39"
+behavior = "等著的續接排在所有唯讀前面，排著的唯讀不能因為自己放得下就先走"
+mutation = "b-reads-drain-past-session"
+why = "d 讀完後續接仍在等 a，排隊的 b（40）卻先放行，order 在還沒讀完 a 時就有 b"
+at = "src/session-log-budget.test.ts:98"
+asserts = 2
+proved = "第 1 個：a 還沒讀完時沒人先走"
+
+[[mutation]]
+id = "b-read-jumps-queue"
+how = "唯讀放行時不看前面有沒有排隊的唯讀"
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-budget.ts"
+old = "admit(id, logBytes, waitingReads, [waitingSessions, waitingReads], readReservation)"
+new = "admit(id, logBytes, waitingReads, [waitingSessions], readReservation)"
+
+[[proof]]
+id = "b05"
+test = "ts:src/session-log-budget.test.ts > 唯讀：讀完就還，等得到的排隊、等不到的拒收 > 放得下就馬上給；被別的唯讀擋住的排隊，先來先放"
+origin = "harness/apps/harness/src/session-log-budget.ts:45"
+behavior = "唯讀排隊先來先放，後來的小份不插隊"
+mutation = "b-read-jumps-queue"
+why = "b（50）在排隊時，c（10）放得下就直接拿到，order 在 a 釋放前就有 c"
+at = "src/session-log-budget.test.ts:123"
+asserts = 2
+proved = "第 1 個：c 沒有插隊"
+
+[[mutation]]
+id = "b-too-large-counts-held"
+how = "判單份過大時把續接已佔的也扣掉，該是 busy 的報成 too-large"
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-budget.ts"
+old = "if (logBytes > limitBytes) {"
+new = "if (logBytes > limitBytes - heldBySessions) {"
+
+[[proof]]
+id = "b06"
+test = "ts:src/session-log-budget.test.ts > 唯讀：讀完就還，等得到的排隊、等不到的拒收 > 續接佔掉的扣掉之後還放不下，不排隊、當場 busy；單份超過容量是 too-large"
+origin = "harness/apps/harness/src/session-log-budget.ts:15"
+behavior = "扣掉續接佔的之後放不下是 busy；too-large 只給單份超過總容量的"
+mutation = "b-too-large-counts-held"
+why = "續接佔 80 時唯讀 30 被報成 too-large，不是 busy"
+at = "src/session-log-budget.test.ts:133"
+asserts = 2
+proved = "第 1 個：reason 是 busy"
+
+[[mutation]]
+id = "b-queued-refused-as-too-large"
+how = "排著的唯讀再也等不到時，用 too-large 拒掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-budget.ts"
+old = "        entry.refuse(busy(entry.id, entry.bytes));"
+new = "        entry.refuse(\n          new SessionLogTooLargeError(entry.id, 'too-large', entry.bytes, capacity(), heldBySessions),\n        );"
+
+[[proof]]
+id = "b07"
+test = "ts:src/session-log-budget.test.ts > 唯讀：讀完就還，等得到的排隊、等不到的拒收 > 排隊中途續接佔進來、排著的再也等不到：拒掉它，不擋後面的"
+origin = "harness/apps/harness/src/session-log-budget.ts:46"
+behavior = "排隊中途續接佔進來、再也等不到的唯讀以 busy 拒掉"
+mutation = "b-queued-refused-as-too-large"
+why = "排著的 b 被拒的原因變成 too-large"
+at = "src/session-log-budget.test.ts:148"
+asserts = 1
+proved = "唯一的斷言：reason 是 busy"
+
+[[mutation]]
+id = "b-ratios-swapped"
+how = "兩個倍率用反了：記憶體除以 heap 的倍率、heap 除以 RSS 的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-budget.ts"
+old = "rssBytes) / RSS_BYTES_PER_LOG_BYTE;"
+new = "rssBytes) / HEAP_BYTES_PER_LOG_BYTE;"
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-budget.ts"
+old = "heapUsedBytes) / HEAP_BYTES_PER_LOG_BYTE;"
+new = "heapUsedBytes) / RSS_BYTES_PER_LOG_BYTE;"
+
+[[proof]]
+id = "b08"
+test = "ts:src/session-log-budget.test.ts > 出廠容量 > 剩下的記憶體與剩下的 heap 各除以自己的倍率，取小的"
+origin = "docs/internals/capacity.md:49"
+behavior = "出廠額度是剩下的記憶體除以 13、剩下的 heap 除以 11，取小的"
+mutation = "b-ratios-swapped"
+why = "1g 那筆變成 min(764/11, 612/13)，約 47 MiB，不是 612/11"
+at = "src/session-log-budget.test.ts:164"
+asserts = 6
+proved = "第 1 個：1g 容器的值"
+
+[[mutation]]
+id = "b-no-zero-floor"
+how = "漏了不得小於 0 的下限"
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-budget.ts"
+old = "return Math.max(0, Math.floor(Math.min(byRss, byHeap)));"
+new = "return Math.floor(Math.min(byRss, byHeap));"
+
+[[proof]]
+id = "b09"
+test = "ts:src/session-log-budget.test.ts > 出廠容量 > 已經用超過上限算出 0，不是負數"
+origin = "harness/apps/harness/src/session-log-budget.ts:95"
+behavior = "出廠額度至少是 0，已用超過上限不能算出負數"
+mutation = "b-no-zero-floor"
+why = "RSS 200 超過上限 100，回負數"
+at = "src/session-log-budget.test.ts:188"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "b-capacity-throws-sync"
+how = "惰性容量算錯時，admit 沒接住，同步拋出"
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-budget.ts"
+old = "    try {\n      limitBytes = capacity();\n    } catch (error: unknown) {\n      return Promise.reject(error);\n    }\n"
+new = "    limitBytes = capacity();\n"
+
+[[proof]]
+id = "b10"
+test = "ts:src/session-log-budget.test.ts > 出廠容量 > 容量不是 0 以上的數就拋；惰性算的唯讀走 rejected Promise"
+origin = "harness/apps/harness/src/session-log-budget.ts:108"
+behavior = "容量不合法時，惰性算的唯讀要回 rejected Promise，不同步拋"
+mutation = "b-capacity-throws-sync"
+why = "reserveForRead 直接拋 RangeError，not.toThrow 不成立"
+at = "src/session-log-budget.test.ts:198"
+asserts = 4
+proved = "第 3 個：呼叫本身不拋"
+
+[[mutation]]
+id = "b-resume-size-by-reading"
+how = "續接量大小時把整份日誌讀進來算長度"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  const reservation = await context.logBudget.holdForSession(\n    id,\n    await logBytesOf(site.logPath, fs),"
+new = "  const reservation = await context.logBudget.holdForSession(\n    id,\n    (await fs.readFile(site.logPath)).byteLength,"
+
+[[proof]]
+id = "b11"
+test = "ts:src/session-log-budget.test.ts > JSONL 存放處 > 續接放不下：拋 too-large、日誌本文一個位元組都沒讀、租約放掉了（額度夠的後端接得起來）"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:2668"
+behavior = "續接放不下的在讀之前就拒收，日誌本文一個位元組都不讀"
+mutation = "b-resume-size-by-reading"
+why = "拒收的結果與 logBytes 相同，但注入的 fs 多讀了世代檔本文"
+at = "src/session-log-budget.test.ts:251"
+asserts = 2
+proved = "第 2 個：fs.read 只有墓碑兩次"
+
+[[mutation]]
+id = "b-resume-released-early"
+how = "續接像唯讀那樣，讀完就把額度還掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  held(reservation);\n"
+new = "  held(reservation);\n  reservation.release();\n"
+
+[[proof]]
+id = "b12"
+test = "ts:src/session-log-budget.test.ts > JSONL 存放處 > 續接佔到把手關掉：開著的時候別人放不下，關掉之後放得下"
+origin = "harness/apps/harness/src/session-log-budget.ts:10"
+behavior = "續接佔的額度到把手關掉為止才還"
+mutation = "b-resume-released-early"
+why = "把手還開著時別人就拿得到 1 位元組，該拒的沒拒"
+at = "src/session-log-budget.test.ts:264"
+asserts = 1
+proved = "唯一的斷言：開著時別人放不下"
+
+[[mutation]]
+id = "b-read-size-by-reading"
+how = "唯讀量大小時把整份日誌讀進來算長度"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "const reservation = await logBudget.reserveForRead(id, await logBytesOf(logPath, fs));"
+new = "const reservation = await logBudget.reserveForRead(id, (await fs.readFile(logPath)).byteLength);"
+
+[[proof]]
+id = "b13"
+test = "ts:src/session-log-budget.test.ts > JSONL 存放處 > 唯讀讀完就還；放不下拋 too-large、沒讀"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:2668"
+behavior = "唯讀放不下的在讀之前就拒收，不讀日誌本文"
+mutation = "b-read-size-by-reading"
+why = "仍拋 too-large，但注入的 fs 已經讀過世代檔"
+at = "src/session-log-budget.test.ts:287"
+asserts = 3
+proved = "第 3 個：本文沒讀"
+
+[[mutation]]
+id = "b-warn-every-time"
+how = "講過沒有記住，每次追加都講"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "if (this.#overBudgetWarned || limitBytes === undefined || logBytes <= limitBytes) return;"
+new = "if (limitBytes === undefined || logBytes <= limitBytes) return;"
+
+[[proof]]
+id = "b14"
+test = "ts:src/session-log-budget.test.ts > JSONL 存放處 > 開著的日誌長過額度（#2215） > 越過額度講一行，之後再寫不重複；說的是「以現在的額度」，而重開真的被拒收"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:812"
+behavior = "開著的日誌長過額度講一行，每個把手一次"
+mutation = "b-warn-every-time"
+why = "之後兩次追加又各講一次，warnings 變成 3 行"
+at = "src/session-log-budget.test.ts:317"
+asserts = 6
+proved = "第 5 個：再寫不重複"
+
+[[mutation]]
+id = "b-warn-at-equal"
+how = "比較寫成小於，剛好等於也講"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "logBytes <= limitBytes) return;"
+new = "logBytes < limitBytes) return;"
+
+[[proof]]
+id = "b15"
+test = "ts:src/session-log-budget.test.ts > JSONL 存放處 > 開著的日誌長過額度（#2215） > 剛好等於額度不講：這個大小重開還收得下"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:812"
+behavior = "日誌長過額度才講，剛好等於額度不講"
+mutation = "b-warn-at-equal"
+why = "大小等於額度時 warnings 多了一行"
+at = "src/session-log-budget.test.ts:327"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "b-unlimited-falls-through"
+how = "提早返回的條件寫成只有有限額度才比大小，不限的落到講一行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "limitBytes === undefined || logBytes <= limitBytes) return;"
+new = "limitBytes === undefined || (Number.isFinite(limitBytes) && logBytes <= limitBytes)) return;"
+
+[[proof]]
+id = "b16"
+test = "ts:src/session-log-budget.test.ts > JSONL 存放處 > 開著的日誌長過額度（#2215） > 額度不限不講"
+origin = "harness/apps/harness/src/session-log-budget.ts:32"
+behavior = "Infinity 是不限，開著的日誌再長也不講超過額度"
+mutation = "b-unlimited-falls-through"
+why = "不限的額度下寫一批就講了一行"
+at = "src/session-log-budget.test.ts:341"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "b-write-resolves-budget"
+how = "寫入路徑讀 limitBytes，把惰性額度提早算定"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "const limitBytes = this.#context.logBudget.knownLimitBytes;"
+new = "const limitBytes = this.#context.logBudget.limitBytes;"
+
+[[proof]]
+id = "b17"
+test = "ts:src/session-log-budget.test.ts > JSONL 存放處 > 開著的日誌長過額度（#2215） > 還沒算的出廠額度，寫入不替它算"
+origin = "harness/apps/harness/src/session-log-budget.ts:35"
+behavior = "寫入路徑不能替還沒算的出廠額度算值"
+mutation = "b-write-resolves-budget"
+why = "寫第一批就呼叫了容量函式，computed 是 1"
+at = "src/session-log-budget.test.ts:359"
+asserts = 4
+proved = "第 1 個：computed 是 0"
