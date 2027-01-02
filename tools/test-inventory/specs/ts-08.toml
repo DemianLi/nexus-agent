@@ -452,6 +452,7 @@ behavior = "連線沒建起來時 close 照樣落定"
 mutation = "mr-close-client-nonnull"
 why = "client 是 undefined，close() 以 TypeError 拒絕，收尾沒落定"
 at = "src/per-thread-mcp-report.test.ts:160"
+top = "src/per-thread-mcp-report.ts:142"
 at_note = "這一行是 await report.close()：它拒絕就是名稱講的「收尾照樣落定」不成立"
 asserts = 2
 proved = "無斷言那一行：收尾落定（await report.close 不拒絕）"
@@ -701,6 +702,7 @@ behavior = "選中的模型提供者是使用者插的列時，報告那次組�
 mutation = "mr-provider-disabled"
 why = "提供者被停用，選中的模型沒有人提供，報告那次組裝拋錯"
 at = "src/per-thread-mcp-report.test.ts:659"
+top = "src/model-provider.ts:67"
 at_note = "這一行是呼叫 serveLikeProbe：它拋就是名稱講的「照樣組得起來」不成立"
 asserts = 2
 proved = "無斷言那一行：組裝不拋"
@@ -708,3 +710,11 @@ proved = "無斷言那一行：組裝不拋"
 [[note]]
 run = "ts-08-0025"
 why = "原本的改壞（中止時當成就緒放行、漏 throwIfAborted）還是綠：handle.bridge 的 call 拿到已中止的 signal 就自己拒絕，不會走到假宿主，calls 仍是 1。改壞到不了可觀察的行為，換成拋錯那條路漏查 closed"
+
+[[note]]
+run = "ts-08-0014"
+why = "紅在預期的 659，只是規格沒寫 top：拋出的位置是 src/model-provider.ts:67（選中的提供者那一列被停用），正是被守的那件事"
+
+[[note]]
+run = "ts-08-0036"
+why = "紅在預期的 160，只是規格沒寫 top：拋出的位置是 close() 裡的 src/per-thread-mcp-report.ts:142"
