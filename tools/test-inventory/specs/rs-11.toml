@@ -861,7 +861,7 @@ behavior = "葉子在 bind 回 bound 之前死掉時整對收"
 mutation = "unbound-pair-kept"
 why = "組合行程留著沒被收，稽核等不到它那一行"
 at = "tests/supervisor.rs:4763"
-top = "tests/supervisor.rs:482"
+top = "tests/supervisor.rs:477"
 at_note = "audit_line 裡的 assert 驗的就是組合行程有被收掉並寫了稽核"
 asserts = 3
 proved = "輔助函式：稽核裡有組合行程那一行"
@@ -901,7 +901,7 @@ behavior = "葉子回 attach 錯、組合行程以 4 結束時整對當場收（
 mutation = "composition-exit-leaves-leaf"
 why = "葉子沒被殺，稽核等不到它那一行"
 at = "tests/supervisor.rs:4798"
-top = "tests/supervisor.rs:482"
+top = "tests/supervisor.rs:477"
 at_note = "audit_line 裡的 assert 驗的就是葉子也被收掉"
 asserts = 4
 proved = "輔助函式：稽核裡有葉子那一行"
@@ -925,25 +925,13 @@ at = "tests/supervisor.rs:4818"
 asserts = 3
 proved = "第 2 個：稽核還沒有一對的行"
 
-[[mutation]]
-id = "crashed-leaf-takes-composition"
-how = "葉子自己當掉也把組合行程當場殺掉"
-[[mutation.edits]]
-path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
-old = "DeathCause::Crash\n                    | DeathCause::Heap"
-new = "DeathCause::Heap"
-[[mutation.edits]]
-path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
-old = "            self.compositions[index].collect(now, self.args.eof_grace);\n        }"
-new = "            self.compositions[index].collect(now, self.args.eof_grace);\n            self.compositions[index].proc.kill_now();\n        }"
-
 [[proof]]
 id = "rs11-047"
 test = "rs:tests/supervisor.rs > killing_the_leaf_is_down_and_the_composition_stays"
 origin = "harness/native/sandbox-spawner/README.md:115"
 behavior = "殺葉子後前台收到 down，組合行程留著"
-mutation = "crashed-leaf-takes-composition"
-why = "組合行程也被 SIGKILL"
+mutation = "leaf-exit-kills-composition-first"
+why = "組合行程在回 down 之前就被 SIGKILL，前台收到 down 時它已經死了"
 at = "tests/supervisor.rs:4830"
 asserts = 7
 proved = "第 2 個：組合行程還活著"
@@ -1011,7 +999,7 @@ how = "補葉子那段逾時記成 crash"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
 old = "composition.cause.get_or_insert(DeathCause::Stalled);\n                composition.timed_out = true;"
-new = "composition.cause.get_or_insert(\n                    if matches!(composition.state(), PairState::Refilling { .. }) {\n                        DeathCause::Crash\n                    } else {\n                        DeathCause::Stalled\n                    },\n                );\n                composition.timed_out = true;"
+new = "composition.cause.get_or_insert(\n                    if matches!(composition.state, PairState::Refilling { .. }) {\n                        DeathCause::Crash\n                    } else {\n                        DeathCause::Stalled\n                    },\n                );\n                composition.timed_out = true;"
 
 [[proof]]
 id = "rs11-051"
@@ -1138,7 +1126,8 @@ behavior = "殺一對的葉子，另一對的 socket、葉子、組合行程都�
 mutation = "leaf-death-kills-all-leaves"
 why = "另一對的葉子也被殺"
 at = "tests/supervisor.rs:5117"
-at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+at_note = "紅在經「沒出事那一對」的 socket 讀葉子回話的 unwrap（same_pair 裡的 leaf_behind）：連線被重置就是那一對的葉子不見了；at 是測試走進輔助函式的唯一一行"
+top = "tests/supervisor.rs:4166"
 asserts = 0
 proved = "輔助函式：另一對沒被動到"
 
@@ -1158,7 +1147,8 @@ behavior = "殺一對的組合行程只收那一對"
 mutation = "composition-death-kills-other-leaves"
 why = "另一對的葉子也被殺"
 at = "tests/supervisor.rs:5122"
-at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+at_note = "紅在經「沒出事那一對」的 socket 讀葉子回話的 unwrap（same_pair 裡的 leaf_behind）：連線被重置就是那一對的葉子不見了；at 是測試走進輔助函式的唯一一行"
+top = "tests/supervisor.rs:4166"
 asserts = 0
 proved = "輔助函式：另一對沒被動到"
 
@@ -1194,7 +1184,7 @@ behavior = "殺先起的那一對的葉子，宿主只收到死掉的行程的 r
 mutation = "leaf-revoke-also-composition"
 why = "a 的葉子之外，a 的組合行程也被撤銷"
 at = "tests/supervisor.rs:5183"
-top = "tests/supervisor.rs:5163"
+top = "tests/supervisor.rs:5165"
 at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
 asserts = 0
 proved = "輔助函式：收到的 revoke 剛好是死掉的那幾個"
@@ -1207,7 +1197,7 @@ behavior = "殺後起的那一對的葉子，宿主只收到死掉的行程的 r
 mutation = "leaf-revoke-also-composition"
 why = "b 的葉子之外，b 的組合行程也被撤銷"
 at = "tests/supervisor.rs:5188"
-top = "tests/supervisor.rs:5163"
+top = "tests/supervisor.rs:5165"
 at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
 asserts = 0
 proved = "輔助函式：收到的 revoke 剛好是死掉的那幾個"
@@ -1220,7 +1210,7 @@ behavior = "殺先起的那一對的組合行程，宿主只收到死掉的行�
 mutation = "composition-revoke-also-others"
 why = "a 那一對之外，b 的組合行程也被撤銷"
 at = "tests/supervisor.rs:5193"
-top = "tests/supervisor.rs:5163"
+top = "tests/supervisor.rs:5165"
 at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
 asserts = 0
 proved = "輔助函式：收到的 revoke 剛好是死掉的那幾個"
@@ -1233,7 +1223,7 @@ behavior = "殺後起的那一對的組合行程，宿主只收到死掉的行�
 mutation = "composition-revoke-also-others"
 why = "b 那一對之外，a 的組合行程也被撤銷"
 at = "tests/supervisor.rs:5198"
-top = "tests/supervisor.rs:5163"
+top = "tests/supervisor.rs:5165"
 at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
 asserts = 0
 proved = "輔助函式：收到的 revoke 剛好是死掉的那幾個"
@@ -1391,3 +1381,51 @@ at = "tests/supervisor.rs:5359"
 literal_note = "pair 是稽核的欄位名，改壞是讓不成對也寫它，不是認測試案例"
 asserts = 2
 proved = "唯一的斷言"
+
+[[note]]
+run = "rs-11-0050"
+why = "紅的位置與原因都是預期的，只有 top（audit_line 裡 assert 的行）寫錯一行，更正成 477"
+
+[[note]]
+run = "rs-11-0053"
+why = "同上：top 更正成 477"
+
+[[note]]
+run = "rs-11-0060"
+why = "改壞編不過：用了不存在的方法 state()，改成直接讀欄位 state"
+
+[[note]]
+run = "rs-11-0070"
+why = "紅在輔助函式 leaf_behind 的 unwrap（連線被重置，另一對的葉子也被殺了），正是要驗的；補 top 與 at_note"
+
+[[note]]
+run = "rs-11-0065"
+why = "紅在輔助函式 leaf_behind 的 unwrap（連線被重置，另一對的葉子也被殺了），正是要驗的；補 top 與 at_note"
+
+[[note]]
+run = "rs-11-0071"
+why = "紅在預期的輔助函式比對，只有 top 行號寫成 5163，更正成 5165"
+
+[[note]]
+run = "rs-11-0072"
+why = "紅在預期的輔助函式比對，只有 top 行號寫成 5163，更正成 5165"
+
+[[note]]
+run = "rs-11-0066"
+why = "紅在預期的輔助函式比對，只有 top 行號寫成 5163，更正成 5165"
+
+[[note]]
+run = "rs-11-0067"
+why = "紅在預期的輔助函式比對，只有 top 行號寫成 5163，更正成 5165"
+
+[[mutation]]
+id = "leaf-exit-kills-composition-first"
+how = "葉子結束時先把它的組合行程 SIGKILL，才回 `down`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        self.count_death(cause);\n        match conversation.thread {"
+new = "        for composition in &mut self.compositions {\n            if Some(composition.serial) == conversation.pair {\n                composition.proc.kill_now();\n            }\n        }\n        self.count_death(cause);\n        match conversation.thread {"
+
+[[note]]
+run = "rs-11-0069"
+why = "原改壞是在回 down 之後才殺組合行程，「組合行程還活著」那一行會不會紅看時序，實際過了它、紅在停機後的死因。換成回 down 之前就殺，讓紅落在驗「留著」的那一行"
