@@ -2484,6 +2484,7 @@ why = "server 的父行程是中間那層 shell，不是宿主"
 at = "src/serve-composition.integration.test.ts:824"
 asserts = 6
 proved = "第 4 個：server 的父行程都是宿主"
+literal_note = "-c 與 /bin/sh 是包那層 shell 的寫法，改的是宿主起每一台 stdio server 的方式，不認這個案例"
 
 [[proof]]
 id = "sv-24"
@@ -2495,6 +2496,7 @@ why = "退到往上找監督行程，副本裡找不到，serve 起動失敗"
 at = "src/serve-composition.integration.test.ts:843"
 asserts = 2
 proved = "第 1 個：跑完一輪"
+top = "src/serve-composition.integration.test.ts:184"
 
 [[proof]]
 id = "sv-25"
@@ -2527,3 +2529,11 @@ why = "紅在等網址 90 秒（serve 沒結束），是等待不是結果；換
 [[note]]
 run = "ts-12-0126"
 why = "預期中的綠（不確定）；補 literal_note 後重跑"
+
+[[note]]
+run = "ts-12-0150"
+why = "紅在預期行；補 literal_note 後重跑"
+
+[[note]]
+run = "ts-12-0149"
+why = "紅在預期行（turnIn 拋在輔助函式 urlOf），規格沒寫 top；補上後重跑"
