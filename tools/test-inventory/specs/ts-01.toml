@@ -665,3 +665,221 @@ why = "這次本來就紅在預期的行；之後規格補了 literal_note，改
 [[note]]
 run = "ts-01-0028"
 why = "同上，重跑是 ts-01-0035"
+
+# ── conversation-process.test.ts ──
+
+[[mutation]]
+id = "cp1"
+how = "serve 的日誌沒接到 stderr，整個丟掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-process.ts"
+old = "      log: (line) => console.error(line),\n      conversation: {"
+new = "      log: () => undefined,\n      conversation: {"
+
+[[proof]]
+id = "cp-1"
+test = "ts:src/conversation-process.test.ts > 對話行程經 Unix socket 跑一整段對話 > 一般回覆串完；控制面送一輪的開始與結束，stdout 只有框，日誌在 stderr，EOF 回 0"
+origin = "harness/apps/harness/src/conversation-process.ts:6"
+behavior = "serve 的日誌交 stderr"
+mutation = "cp1"
+why = "起動那行「對話行程在…」沒印到任何地方"
+at = "src/conversation-process.test.ts:245"
+asserts = 6
+proved = "第 6 個：日誌在 stderr"
+
+[[mutation]]
+id = "cp2"
+how = "續接中斷時只把 decisions 陣列交下去，漏了外層的物件"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-handler.ts"
+old = "      response: params.response,\n    });"
+new = "      response: (params.response as { decisions?: unknown } | null)?.decisions,\n    });"
+
+[[proof]]
+id = "cp-2"
+test = "ts:src/conversation-process.test.ts > 對話行程經 Unix socket 跑一整段對話 > 核准中斷，按核准後這一輪結束"
+origin = "harness/apps/harness/src/conversation-process.test.ts:4"
+behavior = "核准中斷按核准後，這一輪做完"
+origin_note = "產品文件沒寫「按核准後這一輪結束」這句；出處是測試檔的檔頭"
+mutation = "cp2"
+why = "核准的回答接不回去，續接沒有跑出第二段回覆"
+at = "src/conversation-process.test.ts:270"
+asserts = 4
+proved = "第 2 個：有核准後的回覆"
+
+[[mutation]]
+id = "cp3"
+how = "沒有宿主通道時也交一個缺席的門面、並標成之後會補掛"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-process.ts"
+old = "mcp === undefined ? hostBridge?.bridge : mcp.bridge"
+new = "mcp === undefined ? (hostBridge?.bridge ?? ABSENT_HOST_BRIDGE) : mcp.bridge"
+
+[[proof]]
+id = "cp-3"
+test = "ts:src/conversation-process.test.ts > 對話行程經 Unix socket 跑一整段對話 > 沒有宿主通道：MCP 沒連上只說這一次沒有，不說之後會再試"
+origin = "harness/packages/nexus-plugin-mcp/src/index.ts:337"
+behavior = "只有宿主門面標了 `lateMount` 才說之後每次提問會再試；沒有宿主通道只說這一次沒有"
+mutation = "cp3"
+why = "警告改成「使用者每次提問會再試」，不再是「這一次沒有它的工具」"
+at = "src/conversation-process.test.ts:299"
+asserts = 4
+proved = "第 3 個：警告說這一次沒有"
+
+[[mutation]]
+id = "cp4"
+how = "只擋分叉別條 thread，自己綁的這條放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-handler.ts"
+old = "    if (options.boundThread !== undefined) {\n      return json(\n        errorResponse(id, 'not_supported', '對話行程不在自己這裡分叉：新 thread 要另起一個行程'),"
+new = "    if (options.boundThread !== undefined && sourceId !== options.boundThread()) {\n      return json(\n        errorResponse(id, 'not_supported', '對話行程不在自己這裡分叉：新 thread 要另起一個行程'),"
+
+[[proof]]
+id = "cp-4"
+test = "ts:src/conversation-process.test.ts > 對話行程經 Unix socket 跑一整段對話 > 分叉：回 not_supported，新 thread 要另起一個行程"
+origin = "harness/apps/harness/src/wire-handler.ts:4346"
+behavior = "對話行程不在自己這裡建子 thread"
+mutation = "cp4"
+why = "分叉自己這條時不回 not_supported"
+at = "src/conversation-process.test.ts:313"
+asserts = 2
+proved = "第 1 個：分叉回 not_supported"
+
+[[mutation]]
+id = "cp5"
+how = "起 serve 時漏把監督行程的模型請求閘交進去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-process.ts"
+old = "        requestGate: (warn) => (gate.current = new SupervisorRequestGate(warn)),\n"
+new = ""
+
+[[proof]]
+id = "cp-5"
+test = "ts:src/conversation-process.test.ts > 對話行程經 Unix socket 跑一整段對話 > 監督行程的 hello 帶模型請求上限：模型請求先經控制面向監督行程送 acquire"
+origin = "harness/apps/harness/src/conversation-process.ts:11"
+behavior = "模型請求的並行閘經監督行程數全機"
+mutation = "cp5"
+why = "請求沒經控制面就送出，這一輪結束了還沒看到 acquire"
+at = "src/conversation-process.test.ts:340"
+asserts = 2
+proved = "第 1 個：結束之前要先有 acquire"
+
+[[mutation]]
+id = "cp6"
+how = "起動失敗只印訊息、漏設退出碼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-process.ts"
+old = "    process.exitCode = 1;\n"
+new = ""
+
+[[proof]]
+id = "cp-6"
+test = "ts:src/conversation-process.test.ts > 對話行程經 Unix socket 跑一整段對話 > socket 目錄不是 0700：起不來、退出碼 1"
+origin = "harness/apps/harness/src/conversation-process.ts:5"
+behavior = "socket 目錄不是 0700 時起不來、退出碼 1"
+mutation = "cp6"
+why = "行程照樣結束但回 0"
+at = "src/conversation-process.test.ts:366"
+asserts = 3
+proved = "第 1 個：退出碼 1"
+
+[[mutation]]
+id = "cp7"
+how = "交給 serve 的是原始參數，--socket 沒抽掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-process.ts"
+old = "return { socketPath, serveArgv: rest };"
+new = "return { socketPath, serveArgv: argv };"
+
+[[proof]]
+id = "cp-7"
+test = "ts:src/conversation-process.test.ts > parseConversationArgs > 沒有 --pair-socket：不帶 pairSocketPath，其餘原樣交給 serve"
+origin = "harness/apps/harness/src/conversation-process.ts:3"
+behavior = "`--socket` 是對話行程自己的，其餘旗標交給 serve"
+mutation = "cp7"
+why = "serveArgv 裡還留著 --socket 與路徑"
+at = "src/conversation-process.test.ts:374"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cp8"
+how = "抽出 --pair-socket 的路徑後沒把它從參數裡拿掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-process.ts"
+old = "serveArgv: [...rest.slice(0, pairIndex), ...rest.slice(pairIndex + 2)],"
+new = "serveArgv: rest,"
+
+[[proof]]
+id = "cp-8"
+test = "ts:src/conversation-process.test.ts > parseConversationArgs > 有 --pair-socket：抽出路徑，不留在交給 serve 的旗標裡"
+origin = "none"
+behavior = "`--pair-socket` 的路徑抽出來，不留在交給 serve 的旗標裡"
+origin_note = "檔頭的參數列與監督行程 README 都沒寫 --pair-socket 要從 serve 的旗標裡抽掉，只有這支函式這樣做"
+mutation = "cp8"
+why = "serveArgv 裡還有 --pair-socket 與路徑"
+at = "src/conversation-process.test.ts:390"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cp9"
+how = "--kernel 沒從交給 serve 的參數裡拿掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-process.ts"
+old = "(arg) => arg !== '--kernel' && arg !== '--composition-session-log',"
+new = "(arg) => arg !== '--composition-session-log',"
+
+[[proof]]
+id = "cp-9"
+test = "ts:src/conversation-process.test.ts > parseConversationArgs > --kernel 是旗標（組合模式，#3027）：抽掉、不留給 serve；沒有 --pair-socket 就拋"
+origin = "none"
+behavior = "`--kernel` 抽掉、不留給 serve"
+origin_note = "檔頭的參數列與 README 沒寫 --kernel 要從 serve 的旗標裡抽掉"
+mutation = "cp9"
+why = "serveArgv 多了 --kernel"
+at = "src/conversation-process.test.ts:400"
+literal_note = "'--kernel' 是這個函式本來就在認的旗標名，改壞是過濾條件漏列它"
+asserts = 2
+proved = "第 1 個：抽掉 --kernel"
+
+[[mutation]]
+id = "cp10"
+how = "從 --kernel 推出要寫組合端會話日誌"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-process.ts"
+old = "...(compositionSessionLog && { compositionSessionLog: true as const }),"
+new = "...((compositionSessionLog || kernel) && { compositionSessionLog: true as const }),"
+
+[[proof]]
+id = "cp-10"
+test = "ts:src/conversation-process.test.ts > parseConversationArgs > --composition-session-log 是旗標（#2571）：抽掉、不從 --kernel 推；沒有 --pair-socket 就拋"
+origin = "none"
+behavior = "`--composition-session-log` 是獨立旗標，不從 `--kernel` 推"
+origin_note = "檔頭與 README 沒寫這個旗標不從 --kernel 推"
+mutation = "cp10"
+why = "只給 --kernel 也帶出 compositionSessionLog"
+at = "src/conversation-process.test.ts:419"
+asserts = 3
+proved = "第 2 個：不從 --kernel 推"
+
+[[mutation]]
+id = "cp11"
+how = "下一個旗標被當成路徑收下"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-process.ts"
+old = "if (pairSocketPath === undefined || pairSocketPath.startsWith('--')) {"
+new = "if (pairSocketPath === undefined) {"
+
+[[proof]]
+id = "cp-11"
+test = "ts:src/conversation-process.test.ts > parseConversationArgs > --pair-socket 沒給路徑就拋"
+origin = "none"
+behavior = "`--pair-socket` 後面接的是另一個旗標時算沒給路徑"
+origin_note = "檔頭與 README 沒寫"
+mutation = "cp11"
+why = "--live 被當成路徑，不拋"
+at = "src/conversation-process.test.ts:433"
+literal_note = "改壞是拿掉「下一個是旗標」的檢查，沒有加任何字面值"
+asserts = 2
+proved = "第 2 個：下一個是旗標時拋"
