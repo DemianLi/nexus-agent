@@ -175,26 +175,20 @@ why = "結果照預期紅在 :174；出處行號指到註解開頭的 /**，改�
 # ── session-log-json-snapshot.test.ts ──
 
 [[mutation]]
-id = "snapshot-assigns-object-keys"
-how = "快照拷物件屬性時用賦值寫進副本，自有的 __proto__ 鍵走了原型 setter"
+id = "snapshot-skips-prototype-keys"
+how = "快照拷物件時為了防原型污染，把跟 Object.prototype 同名的鍵整個跳過"
 [[mutation.edits]]
 path = "harness/packages/nexus-core/src/session-log.ts"
-old = """      Object.defineProperty(destination.target, destination.key, {
-        value: item,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });"""
-new = """      (destination.target as Record<string, unknown>)[destination.key as string] = item;"""
+old = "    const target: JsonObject = {};\n    assign(task.destination, target);"
+new = "    const target: JsonObject = {};\n    keys.splice(0, keys.length, ...keys.filter((key) => !(key in Object.prototype)));\n    assign(task.destination, target);"
 
 [[proof]]
 id = "ts14-009"
 test = "ts:src/session-log-json-snapshot.test.ts > A：自有的 \"__proto__\" 鍵照樣是自有鍵（#1526） > 記憶體裡那顆、落盤讀回的、接上 seed 的三份都留著這個鍵，原型都沒被換掉"
 origin = "harness/packages/nexus-core/src/session-log.ts:2160"
 behavior = "日誌快照裡自有的 __proto__ 鍵照樣是自有鍵，副本原型不變"
-mutation = "snapshot-assigns-object-keys"
-literal_note = "改壞沒有寫任何字面值進產品邏輯，只把寫屬性的方式換成賦值；對所有鍵一視同仁，出事的本來就只有 __proto__"
-why = "記憶體那一份拷貝時原型被換成 {x:1}，沒有自有的 __proto__ 鍵"
+mutation = "snapshot-skips-prototype-keys"
+why = "記憶體那一份拷貝時 __proto__ 鍵被跳掉，沒有這個自有鍵"
 at = "src/session-log-json-snapshot.test.ts:120"
 asserts = 5
 rows = 3
@@ -229,8 +223,8 @@ old = "        assertSessionEventEnvelope(value, `第 ${lineNumber} 行`, { chec
 new = "        assertSessionEventEnvelope(value, `第 ${lineNumber} 行`, { checkSeq: false });\n        snapshotJsonValue(value, `第 ${lineNumber} 行`, SESSION_EVENT_MAX_DEPTH);"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "  shareStoredEvents,\n  snapshotJsonValue,"
-new = "  SESSION_EVENT_MAX_DEPTH,\n  shareStoredEvents,\n  snapshotJsonValue,"
+old = "import type { FileHandle } from 'node:fs/promises';"
+new = "import type { FileHandle } from 'node:fs/promises';\nimport { SESSION_EVENT_MAX_DEPTH } from '@nexus/core';"
 
 [[proof]]
 id = "ts14-011"
@@ -294,3 +288,11 @@ at_note = "紅在 append 那一行拋錯，不是 expect：這一行就是「剛
 asserts = 1
 rows = 3
 proved = "寫入第 1 筆剛好上限的 meta"
+
+[[note]]
+run = "ts-14-0013"
+why = "紅在 roundTrip 的 flush：賦值讓副本原型變掉，寫出那一關自己就拒收這一批，走不到斷言。換成快照跳過原型同名鍵（snapshot-skips-prototype-keys），寫得出去、但鍵不見"
+
+[[note]]
+run = "ts-14-0014"
+why = "改壞沒生效：SESSION_EVENT_MAX_DEPTH 加進的是 @nexus/core/session-files 的匯入，那裡沒有這個匯出，值是 undefined，等於不設限（在副本裡印出來確認）。改成另外從 @nexus/core 匯入"
