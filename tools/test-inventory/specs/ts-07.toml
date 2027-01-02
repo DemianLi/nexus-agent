@@ -219,3 +219,658 @@ why = "第二次 boot 成功，rejects 拿到值"
 at = "src/leaf-root.test.ts:41"
 asserts = 1
 proved = "唯一的斷言"
+
+# ── per-thread-failure-report.test.ts ──
+# 被測的是測試用的 `per-thread-failure-report.fixture.ts`（check.py 當成測試自己，見卡上的報告）。
+
+[[mutation]]
+id = "pt-known-no-percent"
+how = "遮已知值時不認百分號編碼的寫法（所有字都當成不會被編）"
+[[mutation.edits]]
+path = "harness/packages/nexus-mcp-pool/src/redact.ts"
+old = "/^[A-Za-z0-9]$/u.test(raw)"
+new = "/^[\\s\\S]$/u.test(raw)"
+
+[[proof]]
+id = "pt-known"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 手上知道的值不管長什麼樣都遮，網址編碼過的也遮"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "出處在測試用 fixture 的檔頭；docs/ 沒寫這份測試輸出的遮法"
+behavior = "手上知道的值，連同網址編碼過的寫法，都換成 [redacted]"
+mutation = "pt-known-no-percent"
+why = "b= 那一段是百分號編碼的同一個值，認不出來就原樣留著"
+at = "src/per-thread-failure-report.test.ts:12"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-nvapi"
+how = "nvapi／sk 後面的字元漏了連字號"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "(?:nvapi|sk)-[\\w-]+"
+new = "(?:nvapi|sk)-\\w+"
+
+[[proof]]
+id = "pt-nvapi"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：nvapi- 開頭"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：nvapi- key 整個遮"
+feature = "nvapi- 開頭的 key"
+mutation = "pt-nvapi"
+why = "樣本 key 帶連字號，只遮到連字號前，尾巴 -x 漏出來"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-sk"
+how = "前綴清單漏了 sk"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "(?:nvapi|sk)-"
+new = "(?:nvapi)-"
+
+[[proof]]
+id = "pt-sk"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：sk- 開頭"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：sk- key"
+feature = "sk- 開頭的 key"
+mutation = "pt-sk"
+why = "sk- key 原樣留著"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-bearer"
+how = "Bearer／Basic 的值沒有在引號停下"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "(?:Bearer|Basic) )[^\\s\"]+"
+new = "(?:Bearer|Basic) )[^\\s]+"
+
+[[proof]]
+id = "pt-bearer"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：Bearer"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：Bearer 後面的值遮到引號前為止"
+feature = "Bearer 後面的值（在 JSON 字串裡，引號不算）"
+mutation = "pt-bearer"
+why = "把引號和後面的欄位一起吃掉"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-basic"
+how = "清單漏了 Basic"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "(?:Bearer|Basic) )"
+new = "(?:Bearer) )"
+
+[[proof]]
+id = "pt-basic"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：Basic"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：Basic 後面的值"
+feature = "Basic 後面的值"
+mutation = "pt-basic"
+why = "Basic 後面的值原樣留著"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-urlcred"
+how = "帳密那一段寫成不含冒號，帶密碼的認不出來"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "[^/\\s]+(?=@)"
+new = "[^/\\s:]+(?=@)"
+
+[[proof]]
+id = "pt-urlcred"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：網址裡的帳密"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：網址裡的帳密"
+feature = "網址裡的 使用者:密碼@"
+mutation = "pt-urlcred"
+why = "me:pw@ 帶冒號，整條規則對不上，原樣留著。一行兩個網址的 u:p、v:q 也帶冒號，會一起紅"
+at = "src/per-thread-failure-report.test.ts:39"
+also_red = ["ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：一行兩個網址"]
+also_red_why = "「網址裡的帳密」的特徵就是 使用者:密碼，兩個網址那條用的也是這種帳密，認不出帳密形式兩條都漏是同一個漏洞；這條紅是因為它的帳密原樣留著"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-query"
+how = "值沒有在 & 停下"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "[^\\s\"&]+/giu"
+new = "[^\\s\"]+/giu"
+
+[[proof]]
+id = "pt-query"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：網址的 query"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：query 裡的 token 值遮到 & 為止"
+feature = "query 裡的 token，& 之後的參數留著"
+mutation = "pt-query"
+why = "&x=1 一起被遮掉"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-json"
+how = "欄位名後面漏了收尾引號那一格"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "\"?[=:] ?\"?)"
+new = "[=:] ?\"?)"
+
+[[proof]]
+id = "pt-json"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：JSON 欄位"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：JSON 裡的憑證欄位"
+feature = "JSON 的 \"password\":\"…\""
+mutation = "pt-json"
+why = "欄位名後面先是引號才是冒號，對不上，密碼原樣留著"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-secret"
+how = "欄位名清單漏了 secret"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "token|secret|password"
+new = "token|password"
+
+[[proof]]
+id = "pt-secret"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：secret 欄位"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：secret 欄位"
+feature = "client_secret=…"
+mutation = "pt-secret"
+why = "client_secret 的值原樣留著"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-envvar"
+how = "欄位比對漏了不分大小寫的旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "[^\\s\"&]+/giu"
+new = "[^\\s\"&]+/gu"
+
+[[proof]]
+id = "pt-envvar"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：大寫的環境變數"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：大寫環境變數名也認"
+feature = "大寫的 NVIDIA_API_KEY="
+mutation = "pt-envvar"
+why = "API_KEY 大寫對不上，值原樣留著"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-auth"
+how = "欄位名清單漏了 authorization"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "api_key|authorization|cookie"
+new = "api_key|cookie"
+
+[[proof]]
+id = "pt-auth"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：authorization 標頭"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：authorization 標頭的值"
+feature = "authorization: 標頭"
+mutation = "pt-auth"
+why = "標頭值原樣留著。帶 Bearer 那條的輸出也跟著變"
+at = "src/per-thread-failure-report.test.ts:39"
+also_red = ["ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：authorization 標頭帶 Bearer：值遮掉，多遮一個字"]
+also_red_why = "帶 Bearer 那條也要靠 authorization 這個欄位名多遮一個字；這條紅是因為自己的標頭值沒遮"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-authbearer"
+how = "欄位規則排到 Bearer 規則前面，先把「Bearer」字樣換掉，後面的值就沒人認得"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "/((?:Bearer|Basic) )[^\\s\"]+/gu,\n"
+new = ""
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "/((?:token|secret|password|api_key|authorization|cookie)\"?[=:] ?\"?)[^\\s\"&]+/giu,"
+new = "/((?:token|secret|password|api_key|authorization|cookie)\"?[=:] ?\"?)[^\\s\"&]+/giu,\n  /((?:Bearer|Basic) )[^\\s\"]+/gu,"
+
+[[proof]]
+id = "pt-authbearer"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：authorization 標頭帶 Bearer：值遮掉，多遮一個字"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：authorization 帶 Bearer 時值仍要遮掉"
+feature = "authorization: Bearer …，值要遮掉"
+mutation = "pt-authbearer"
+why = "欄位規則先把 Bearer 換成 [redacted]，Bearer 規則找不到它，abc 漏出來"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-cookie"
+how = "欄位名清單漏了 cookie"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "authorization|cookie"
+new = "authorization"
+
+[[proof]]
+id = "pt-cookie"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：cookie 標頭"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：cookie 標頭的值"
+feature = "cookie: 標頭"
+mutation = "pt-cookie"
+why = "cookie 值原樣留著"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-two-keys"
+how = "key 規則漏了 g 旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "[\\w-]+/gu,"
+new = "[\\w-]+/u,"
+
+[[proof]]
+id = "pt-two-keys"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：一行兩個 key"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：一行有兩個 key 時都遮"
+feature = "同一行兩個 key 都遮"
+mutation = "pt-two-keys"
+why = "只遮第一個"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-two-bearer"
+how = "Bearer 規則漏了 g 旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "[^\\s\"]+/gu,"
+new = "[^\\s\"]+/u,"
+
+[[proof]]
+id = "pt-two-bearer"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：一行兩個 Bearer"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：一行兩個 Bearer 時都遮"
+feature = "同一行兩個 Bearer 都遮"
+mutation = "pt-two-bearer"
+why = "只遮第一個"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-two-urls"
+how = "網址帳密規則漏了 g 旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "(?=@)/gu"
+new = "(?=@)/u"
+
+[[proof]]
+id = "pt-two-urls"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：一行兩個網址"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：一行兩個網址的帳密都遮"
+feature = "同一行兩個網址都遮"
+mutation = "pt-two-urls"
+why = "只遮第一個"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-two-fields"
+how = "欄位規則漏了 g 旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "[^\\s\"&]+/giu"
+new = "[^\\s\"&]+/iu"
+
+[[proof]]
+id = "pt-two-fields"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：一行兩個欄位"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不知道的值照形狀遮掉：一行兩個欄位都遮"
+feature = "同一行兩個欄位都遮"
+mutation = "pt-two-fields"
+why = "只遮第一個"
+at = "src/per-thread-failure-report.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-long-digits"
+how = "長數字串也當成 key 遮（過度遮蔽的猜法）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "(?:nvapi|sk)-[\\w-]+"
+new = "(?:(?:nvapi|sk)-[\\w-]+|\\d{5,})"
+
+[[proof]]
+id = "pt-keep-boot"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：[nexus-supervisor] 對話行程 4242 起了 30000 ms 還沒 ready，殺掉"
+origin = "none"
+origin_note = "fixture 與 docs/ 都沒寫哪些行要原樣留著"
+behavior = "監督行程的日誌行（行程號、毫秒數）原樣留著"
+feature = "監督行程日誌裡的毫秒數"
+mutation = "pt-long-digits"
+why = "五位數的毫秒數被當成 key 換掉。另一條監督行程日誌也有五位毫秒數，會一起紅"
+at = "src/per-thread-failure-report.test.ts:51"
+also_red = ["ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：[nexus-supervisor] 對話行程 4242 已經 15000 ms 沒有回報（壓住時停住的時間不算），殺掉"]
+also_red_why = "兩條是同一種行、同一個特徵（毫秒數），照長度猜憑證的錯兩條一起中；這條紅是因為自己的毫秒數被換掉"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "pt-keep-silent"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：[nexus-supervisor] 對話行程 4242 已經 15000 ms 沒有回報（壓住時停住的時間不算），殺掉"
+origin = "none"
+origin_note = "fixture 與 docs/ 都沒寫哪些行要原樣留著"
+behavior = "監督行程的日誌行（行程號、毫秒數）原樣留著"
+feature = "監督行程日誌裡的毫秒數"
+mutation = "pt-long-digits"
+why = "五位數的毫秒數被當成 key 換掉。另一條監督行程日誌也有五位毫秒數，會一起紅"
+at = "src/per-thread-failure-report.test.ts:51"
+also_red = ["ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：[nexus-supervisor] 對話行程 4242 起了 30000 ms 還沒 ready，殺掉"]
+also_red_why = "兩條是同一種行、同一個特徵（毫秒數），照長度猜憑證的錯兩條一起中；這條紅是因為自己的毫秒數被換掉"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-keep-json"
+how = "任何加了引號的 JSON 欄位名都當成憑證欄位"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "(?:token|secret|password|api_key|authorization|cookie)\"?"
+new = "(?:token|secret|password|api_key|authorization|cookie|\\w+(?=\"))\"?"
+
+[[proof]]
+id = "pt-keep-json"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：{\"role\":\"conversation\",\"thread\":\"thread-lag-2\",\"pid\":4242,\"cause\":\"stalled\",\"signal\":9}"
+origin = "none"
+origin_note = "fixture 檔頭只寫「不知道的照形狀遮」，沒寫哪些要原樣留著；docs/ 也沒寫"
+behavior = "稽核檔的 JSON 欄位（role、thread、pid…）原樣留著"
+feature = "JSON 稽核行的欄位值"
+mutation = "pt-keep-json"
+why = "每個 JSON 字串值都被遮掉"
+at = "src/per-thread-failure-report.test.ts:51"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-keep-tokens"
+how = "sk- 前面漏了字界"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "(\\b)(?:nvapi|sk)-"
+new = "()(?:nvapi|sk)-"
+
+[[proof]]
+id = "pt-keep-tokens"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：[對話 4242] maxTokens: 4096, tokens=12, task-7"
+origin = "none"
+origin_note = "fixture 檔頭只寫「不知道的照形狀遮」，沒寫哪些要原樣留著；docs/ 也沒寫"
+behavior = "跟憑證形狀只是像的字（task- 裡的 sk-）原樣留著"
+feature = "maxTokens、tokens=、task-7 這些長得像的字"
+mutation = "pt-keep-tokens"
+why = "task-7 裡的 sk-7 被當成 key"
+at = "src/per-thread-failure-report.test.ts:51"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-keep-fullwidth"
+how = "欄位的分隔符號多收了全形冒號"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "\"?[=:] ?\"?)"
+new = "\"?[=:：] ?\"?)"
+
+[[proof]]
+id = "pt-keep-fullwidth"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：NVIDIA_API_KEY：來自啟動環境"
+origin = "none"
+origin_note = "fixture 檔頭只寫「不知道的照形狀遮」，沒寫哪些要原樣留著；docs/ 也沒寫"
+behavior = "key 名後面接全形冒號的說明文字原樣留著"
+feature = "全形冒號後面是說明文字，不是值"
+mutation = "pt-keep-fullwidth"
+why = "說明文字被當成值遮掉"
+at = "src/per-thread-failure-report.test.ts:51"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-keep-atpath"
+how = "帳密那一段漏了不跨斜線"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "[^/\\s]+(?=@)"
+new = "[^\\s]+(?=@)"
+
+[[proof]]
+id = "pt-keep-atpath"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：http://127.0.0.1:80/a@b"
+origin = "none"
+origin_note = "fixture 檔頭只寫「不知道的照形狀遮」，沒寫哪些要原樣留著；docs/ 也沒寫"
+behavior = "路徑裡有 @ 的網址原樣留著"
+feature = "路徑裡的 @"
+mutation = "pt-keep-atpath"
+why = "127.0.0.1:80/a 被當成帳密"
+at = "src/per-thread-failure-report.test.ts:51"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-keep-atspace"
+how = "帳密那一段漏了不跨空白"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "[^/\\s]+(?=@)"
+new = "[^/]+(?=@)"
+
+[[proof]]
+id = "pt-keep-atspace"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：http://127.0.0.1:80 寄給 a@b"
+origin = "none"
+origin_note = "fixture 檔頭只寫「不知道的照形狀遮」，沒寫哪些要原樣留著；docs/ 也沒寫"
+behavior = "網址後面隔著空白的 @ 不算帳密"
+feature = "網址後面的文字裡有 @"
+mutation = "pt-keep-atspace"
+why = "「127.0.0.1:80 寄給 a」被當成帳密"
+at = "src/per-thread-failure-report.test.ts:51"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-cut-before-redact"
+how = "先截尾段、後遮（順序寫反）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "redactReport(text, secrets).slice(-REPORT_TAIL_CHARS)"
+new = "redactReport(text.slice(-REPORT_TAIL_CHARS), secrets)"
+
+[[proof]]
+id = "pt-cut"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 先遮再截：憑證跨在截斷點上也不留半截"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:38"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "先遮再截，截斷點落在憑證中間也不留半截"
+mutation = "pt-cut-before-redact"
+why = "截完只剩憑證的後半，認不出來，原樣印出"
+at = "src/per-thread-failure-report.test.ts:64"
+asserts = 3
+proved = "第 3 個：不含 value"
+
+[[mutation]]
+id = "pt-audit-silent"
+how = "稽核檔沒讀到時印空字串，不講"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "audit ?? '（沒讀到）'"
+new = "audit ?? ''"
+
+[[proof]]
+id = "pt-render"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 每台一段日誌、每個 home 一份稽核檔；沒讀到稽核檔就講"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:41"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "每台一段日誌、每個 home 一份稽核檔，沒讀到稽核檔要講"
+mutation = "pt-audit-silent"
+why = "稽核段沒有「（沒讀到）」"
+at = "src/per-thread-failure-report.test.ts:73"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-cred-all"
+how = "只取第一個值"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "return Object.values(refs).filter((value) => typeof value === 'string');"
+new = "return Object.values(refs).filter((value) => typeof value === 'string').slice(0, 1);"
+
+[[proof]]
+id = "pt-cred-all"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 憑證檔：refs 的每個值"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:20"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "受管憑證檔 refs 的每個字串值都拿到"
+feature = "refs 裡每一個值都要拿到"
+mutation = "pt-cred-all"
+why = "少了第二個值"
+at = "src/per-thread-failure-report.test.ts:94"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-cred-number"
+how = "漏了只收字串的過濾"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "return Object.values(refs).filter((value) => typeof value === 'string');"
+new = "return Object.values(refs) as string[];"
+
+[[proof]]
+id = "pt-cred-number"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 憑證檔：值是數字的不收"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:20"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "不是字串的值不收"
+feature = "數字值不收"
+mutation = "pt-cred-number"
+why = "數字也收進來"
+at = "src/per-thread-failure-report.test.ts:94"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-cred-norefs"
+how = "把沒有 refs 的檔當成解不開"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "const refs = (parse(text) as { refs?: Record<string, unknown> } | null)?.refs ?? {};"
+new = "const doc = parse(text) as { refs?: Record<string, unknown> } | null;\n    if (doc && !doc.refs) return undefined;\n    const refs = doc?.refs ?? {};"
+
+[[proof]]
+id = "pt-cred-norefs"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 憑證檔：沒有 refs"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:20"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "沒有 refs 時回空清單（不是解不開）"
+feature = "檔裡沒有 refs"
+mutation = "pt-cred-norefs"
+why = "回 undefined 而不是 []"
+at = "src/per-thread-failure-report.test.ts:94"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-cred-empty"
+how = "漏了解出 null 的保護"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "| null)?.refs"
+new = "| null)!.refs"
+
+[[proof]]
+id = "pt-cred-empty"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 憑證檔：空的"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:20"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "空檔回空清單（不是解不開）"
+feature = "空檔"
+mutation = "pt-cred-empty"
+why = "空檔解出 null，取屬性拋錯、走進 catch，回 undefined"
+at = "src/per-thread-failure-report.test.ts:94"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pt-cred-broken"
+how = "解不開時回空清單"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-failure-report.fixture.ts"
+old = "return undefined;\n  }"
+new = "return [];\n  }"
+
+[[proof]]
+id = "pt-cred-broken"
+test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 憑證檔：解不開"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:20"
+origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
+behavior = "解不開時回 undefined（不知道要遮什麼）"
+feature = "解不開的檔"
+mutation = "pt-cred-broken"
+why = "回 [] 而不是 undefined，之後會照印沒遮的日誌"
+at = "src/per-thread-failure-report.test.ts:94"
+asserts = 1
+proved = "唯一的斷言"
