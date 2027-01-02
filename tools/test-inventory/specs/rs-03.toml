@@ -1397,7 +1397,27 @@ behavior = "失敗的候選還在收時斷線，新葉子送的 `tree` 拿得到
 why = "新葉子的那一則拿不到成功的回覆"
 asserts = 0
 proved = "resend_after_a_cut 裡的斷言"
-mutation = "leaf-loss-keeps-tree-call"
+mutation = "leaf-loss-revokes-nothing"
 at = "host/tests/composition_kernel.rs:1532"
 rows = 3
 at_note = "這一行叫輔助函式 resend_after_a_cut，斷言都在裡面"
+
+[[mutation]]
+id = "leaf-loss-revokes-nothing"
+how = "葉子斷線時換了世代，但沒把這棵樹的列交給內核卸掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = "                    let ids = self.row_fibers();"
+new = "                    let ids: Vec<FiberId> = Vec::new();"
+
+[[note]]
+run = "rs-03-0057"
+why = "第一版改壞是斷線不清等回覆的 tree 呼叫：仍綠。失敗的提交當場就回過了，這個情境斷線時沒有等回覆的呼叫。換成斷線不卸列"
+
+[[note]]
+run = "rs-03-0056"
+why = "紅在 resend_after_a_cut 裡（新葉子拿到「上一次提交還沒切換或失敗」），是要驗的行為；斷言全在輔助函式，工具認不出是測試哪一行走進去的（同 rs-03-0001），維持未證明"
+
+[[note]]
+run = "rs-03-0058"
+why = "紅在 resend_after_a_cut 裡（新葉子拿到 busy），是要驗的行為；工具認不出輔助函式的 panic（同 rs-03-0001），維持未證明"
