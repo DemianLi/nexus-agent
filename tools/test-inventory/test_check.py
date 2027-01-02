@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """`check.py` 自己的壞樣本：拿示範的規格與紀錄，一次弄壞一樣，都要不算數。`python3 tools/test-inventory/test_check.py`"""
 import copy
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 import check
 import lib
+import origins
 
 ITEMS = {x['id']: x for x in lib.rows(lib.INVENTORY)}
 SPEC = lib.load_spec((lib.SPECS / 'demo.toml').read_text())
@@ -146,6 +150,64 @@ class RunTest(unittest.TestCase):
         self.assertTrue(check.history_problems('demo', RUNS[1:], SPEC))
         green = [r | {'state': 'passed'} if r['proof'] == 'ts-1' else r for r in RUNS]
         self.assertTrue(check.history_problems('demo', green, SPEC | {'notes': {}}))
+
+
+class RustWhereTest(unittest.TestCase):
+    """回溯的路徑從 package 那一層算，panic 那一行從 workspace 算：都要換成同一種。"""
+    ROOT = lib.Path('/r')
+    SECTION = '''
+thread 'a::b' (12) panicked at {at}:434:9:
+等不到
+stack backtrace:
+   0: std::panicking::begin
+             at /rustc/abc/library/std/src/panicking.rs:1:2
+   1: nexus::pump
+             at ./{frame}:434:9
+   2: nexus::test
+             at ./{frame}:858:9
+'''
+
+    def stacks(self, at: str, frame: str, package: str) -> list[str]:
+        found = lib.panics_of(self.SECTION.format(at=at, frame=frame), self.ROOT, self.ROOT / lib.CRATE / package)
+        return found[0]['stacks']
+
+    def test_member_package(self):
+        self.assertEqual(self.stacks('host/src/x.rs', 'src/x.rs', 'host'), ['host/src/x.rs:434', 'host/src/x.rs:858'])
+
+    def test_root_package(self):
+        self.assertEqual(self.stacks('src/x.rs', 'src/x.rs', ''), ['src/x.rs:434', 'src/x.rs:858'])
+
+    def test_should_panic_did_not(self):
+        section = 'note: test did not panic as expected at src/supervisor/mod.rs:4184:8\n'
+        found = lib.panics_of(section, self.ROOT, self.ROOT / lib.CRATE)
+        self.assertEqual([x['stacks'] for x in found], [['src/supervisor/mod.rs:4184']])
+
+
+class OriginsTest(unittest.TestCase):
+    def test_marks_origins_without_text(self):
+        real, check.frozen = check.frozen, lambda _path: '/**\n * 關機時收掉\n */\n}\n'
+        self.addCleanup(setattr, check, 'frozen', real)
+        spec = {'proof': [{'id': i, 'behavior': 'b', 'origin': o} for i, o in (('a', 'x.ts:1'), ('b', 'x.ts:2'), ('c', 'x.ts:4'), ('d', 'none'))]}
+        self.assertEqual([empty for empty, _ in origins.rows(spec)], [True, False, True, False])
+
+
+class ResetTreeTest(unittest.TestCase):
+    def test_puts_back_what_a_killed_run_left_behind(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, root = Path(tmp, 'source'), Path(tmp, 'copy')
+            for top in (source, root):
+                (top / 'src').mkdir(parents=True)
+                (top / 'src/a.rs').write_text('好的')
+                (top / 'same').write_text('一樣')
+            subprocess.run('git init -q && git add .', shell=True, cwd=source, check=True)
+            (root / 'src/a.rs').write_text('改壞的')
+            (root / 'built').write_text('編譯產物')
+            kept = (root / 'same').stat().st_mtime_ns
+            self.assertEqual(lib.reset_tree(source, root), ['src/a.rs'])
+            self.assertEqual((root / 'src/a.rs').read_text(), '好的')
+            self.assertEqual((root / 'same').stat().st_mtime_ns, kept)
+            self.assertTrue((root / 'built').exists())
+            self.assertEqual(lib.reset_tree(source, root), [])
 
 
 if __name__ == '__main__':
