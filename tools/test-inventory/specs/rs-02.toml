@@ -289,7 +289,7 @@ mutation = "plugins-disabled-dropped"
 why = "第 2 列寫了 `disabled: true`，解出來是 false"
 at = "host/src/host/plugins.rs:150"
 asserts = 7
-proved = "第 5 個斷言（第 2 列是 disabled）"
+proved = "第 6 個斷言（第 2 列是 disabled）"
 
 [[mutation]]
 id = "plugins-unknown-keys-ignored"
@@ -402,16 +402,119 @@ proved = "第 1 筆（code 是 later）"
 rows = 3
 origin_note = "出處寫解不開要回 DecodeError；「拒絕碼認不得時不猜成其中一種」只有測試上方的註解寫"
 
+[[mutation]]
+id = "json-duplicate-first-wins"
+how = "`parse` 改用自己的訪問器解（想順便算層數的人會這樣寫），物件那一段寫成先到先贏：該 `insert` 寫成 `entry().or_insert`。訪問器要 `serde`，在副本裡的 `Cargo.toml`、`Cargo.lock` 加上（鎖定檔裡本來就有這個套件）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/Cargo.toml"
+old = '''
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+'''
+new = '''
+serde = "1"
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+'''
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/Cargo.lock"
+old = '''
+name = "nexus-host"
+version = "0.0.0"
+dependencies = [
+ "futures-core",
+ "libc",
+ "nexus-sandbox-spawner",
+ "reqwest",
+ "ring",
+ "rmcp",
+ "rustix",
+ "rustls",
+ "saphyr-parser",
+'''
+new = '''
+name = "nexus-host"
+version = "0.0.0"
+dependencies = [
+ "futures-core",
+ "libc",
+ "nexus-sandbox-spawner",
+ "reqwest",
+ "ring",
+ "rmcp",
+ "rustix",
+ "rustls",
+ "saphyr-parser",
+ "serde",
+'''
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/json.rs"
+old = "    let value = serde_json::from_slice(input).map_err(|err| match err.classify() {"
+new = "    let Parsed(value) = serde_json::from_slice(input).map_err(|err| match err.classify() {"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/json.rs"
+old = "fn depth(value: &Value) -> usize {"
+new = '''
+struct Parsed(Value);
+
+impl<'de> serde::Deserialize<'de> for Parsed {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Parsed, D::Error> {
+        from.deserialize_any(Build).map(Parsed)
+    }
+}
+
+struct Build;
+
+impl<'de> serde::de::Visitor<'de> for Build {
+    type Value = Value;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("JSON")
+    }
+    fn visit_unit<E>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+    fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
+        Ok(v.into())
+    }
+    fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
+        Ok(v.into())
+    }
+    fn visit_u64<E>(self, v: u64) -> Result<Value, E> {
+        Ok(v.into())
+    }
+    fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
+        Ok(v.into())
+    }
+    fn visit_str<E>(self, v: &str) -> Result<Value, E> {
+        Ok(v.into())
+    }
+    fn visit_seq<S: serde::de::SeqAccess<'de>>(self, mut seq: S) -> Result<Value, S::Error> {
+        let mut items = Vec::new();
+        while let Some(Parsed(item)) = seq.next_element()? {
+            items.push(item);
+        }
+        Ok(Value::Array(items))
+    }
+    fn visit_map<S: serde::de::MapAccess<'de>>(self, mut map: S) -> Result<Value, S::Error> {
+        let mut fields = Map::new();
+        while let Some((key, Parsed(item))) = map.next_entry::<String, Parsed>()? {
+            fields.entry(key).or_insert(item);
+        }
+        Ok(Value::Object(fields))
+    }
+}
+
+fn depth(value: &Value) -> usize {'''
+
 [[proof]]
 id = "hp-5"
 test = "rs:host/src/lib.rs > host_protocol::tests::duplicate_keys_decode_to_the_last_one"
 origin = "harness/native/sandbox-spawner/host/src/json.rs:3"
 behavior = "重複的鍵取後者"
-why = "取後者整個是 `serde_json` 解進 Map 時做的，`json::parse` 與 `decode_client_message` 拿到的已經是去重後的 Map，產品沒有一行決定取哪一個。要改壞只能把解析換成自己寫的訪問器，那是為了改壞另寫一套，不像真的程式錯誤，所以沒有跑改壞"
+why = "重複的鍵留下第一個，解出來的值跟預期（後者）不等"
 asserts = 2
-proved = "無：產品沒有可改壞的地方"
-verdict = "uncertain"
+proved = "第 2 個斷言（解出來的值是後者那份）"
 rows = 1
+mutation = "json-duplicate-first-wins"
+at = "host/src/host_protocol.rs:531"
 
 [[mutation]]
 id = "hp-limit-counts-header"
@@ -606,10 +709,12 @@ id = "js-4"
 test = "rs:host/src/lib.rs > json::tests::duplicate_keys_take_the_last_one"
 origin = "harness/native/sandbox-spawner/host/src/json.rs:3"
 behavior = "重複的鍵取後者"
-why = "取後者整個是 `serde_json` 解進 Map 時做的，`json::parse` 沒有一行決定取哪一個。要改壞只能另寫一套解析，不像真的程式錯誤，所以沒有跑改壞"
+why = "重複的鍵留下第一個，解出來的值跟預期（後者）不等"
 asserts = 1
-proved = "無：產品沒有可改壞的地方"
-verdict = "uncertain"
+proved = "唯一的斷言"
+mutation = "json-duplicate-first-wins"
+at = "host/src/json.rs:155"
+literal_note = "多出來的字面值是套件名 `serde`，只是跟測試裡的 `serde_json` 撞字，改壞沒有認任何輸入"
 
 [[mutation]]
 id = "js-depth-off-by-one"
@@ -849,11 +954,12 @@ id = "pp-6"
 test = "rs:host/src/lib.rs > pair_protocol::tests::duplicate_keys_decode_to_the_last_one"
 origin = "harness/native/sandbox-spawner/host/src/json.rs:3"
 behavior = "重複的鍵取後者"
-why = "取後者整個是 `serde_json` 解進 Map 時做的，`decode` 拿到的已經是去重後的 Map，產品沒有一行決定取哪一個。要改壞只能另寫一套解析，不像真的程式錯誤，所以沒有跑改壞"
+why = "重複的鍵留下第一個，解出來的值跟預期（後者）不等"
 asserts = 2
-proved = "無：產品沒有可改壞的地方"
-verdict = "uncertain"
+proved = "第 2 個斷言（解出來的值是後者那份）"
 rows = 2
+mutation = "json-duplicate-first-wins"
+at = "host/src/pair_protocol.rs:614"
 
 [[mutation]]
 id = "pp-limit-counts-header"
@@ -1445,16 +1551,24 @@ at = "host/src/wake.rs:100"
 asserts = 3
 proved = "第 2 個斷言（叫醒之後可讀）"
 
+[[mutation]]
+id = "wake-drain-once"
+how = "`drain` 只讀一次就回，沒有讀到 `EAGAIN` 為止"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/wake.rs"
+old = "                Ok(n) if n > 0 => {}"
+new = "                Ok(n) if n > 0 => return,"
+
 [[proof]]
 id = "wake-3"
 test = "rs:host/src/lib.rs > wake::tests::寫滿不卡"
-origin = "harness/native/sandbox-spawner/host/src/wake.rs:4"
-behavior = "管道滿了 `wake` 照樣回，不卡"
-mutation = "wake-write-blocking"
-why = "卡住的寫法只會整條逾時，沒有斷言會紅。試過：寫端不設非阻塞（這一份，逾時）；寫失敗直接 `unwrap`（wake-3b，panic 在產品裡，工具對不回測試的行）。其他讓它紅在斷言的改法弄壞的是「讀乾淨」，不是「不卡」"
+origin = "harness/native/sandbox-spawner/host/src/wake.rs:47"
+behavior = "管道寫滿之後，`drain` 讀到 `EAGAIN` 為止，讀完不可讀"
+mutation = "wake-drain-once"
+why = "寫滿的管道只讀掉 256 個位元組，`drain` 之後讀端還可讀；「不卡」那一半由 wake-3b 證明"
 asserts = 2
-proved = "無：改壞後沒有斷言會紅"
-verdict = "uncertain"
+proved = "第 2 個斷言（`drain` 之後不可讀）"
+at = "host/src/wake.rs:115"
 
 [[proof]]
 id = "wake-3b"
@@ -1462,10 +1576,12 @@ test = "rs:host/src/lib.rs > wake::tests::寫滿不卡"
 origin = "harness/native/sandbox-spawner/host/src/wake.rs:4"
 behavior = "管道滿了 `wake` 照樣回"
 mutation = "wake-unwrap-write"
-why = "同 wake-3"
+why = "管道滿了 `write` 回 `EAGAIN`，`unwrap` 讓 `wake` panic，呼叫回不來"
 asserts = 2
-proved = "無"
-verdict = "uncertain"
+proved = "「`wake` 回得來」（迴圈裡的呼叫）"
+at = "host/src/wake.rs:111"
+top = "host/src/wake.rs:64"
+at_note = "這條測的就是管道滿了 `wake` 還回得來：紅在呼叫 `wake` 的那一行，panic 在產品裡"
 
 [[proof]]
 id = "wake-4"
@@ -1473,21 +1589,33 @@ test = "rs:host/src/lib.rs > wake::tests::讀端先關_寫端照樣回"
 origin = "harness/native/sandbox-spawner/host/src/wake.rs:5"
 behavior = "讀端先關，`wake` 照樣回"
 mutation = "wake-unwrap-write"
-why = "這條沒有任何斷言，靠「呼叫回得來」；讀端關了就 panic 的改壞會讓它紅在產品裡，沒有測試的斷言行"
+why = "讀端關了 `write` 回 `EPIPE`，`unwrap` 讓 `wake` panic，呼叫回不來"
 asserts = 0
-proved = "無：沒有斷言"
-verdict = "uncertain"
+proved = "「`wake` 回得來」（第 1 次呼叫）"
+at = "host/src/wake.rs:123"
+top = "host/src/wake.rs:64"
+at_note = "這條沒有斷言，驗的就是呼叫回得來：壞掉就 panic 在呼叫的那一行"
+
+[[mutation]]
+id = "wake-drain-eagain-panics"
+how = "`drain` 把 `EAGAIN` 當成不該發生的錯，直接 panic"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/wake.rs"
+old = "                _ => return,\n            }\n        }\n    }\n}"
+new = "                Err(err) => panic!(\"叫醒用的管道讀不了：{err}\"),\n                _ => return,\n            }\n        }\n    }\n}"
 
 [[proof]]
 id = "wake-5"
 test = "rs:host/src/lib.rs > wake::tests::waker_先放掉_讀端照樣讀得乾淨"
 origin = "harness/native/sandbox-spawner/host/src/wake.rs:5"
 behavior = "寫端先放掉，讀端照樣 `drain` 得回來"
-mutation = "wake-read-blocking"
-why = "這條沒有任何斷言；`Wake` 自己握著一份寫端，`drain` 能不能回只看讀端非阻塞，壞了是卡住（逾時），不是紅在斷言"
+mutation = "wake-drain-eagain-panics"
+why = "讀乾淨之後的那次 `read` 回 `EAGAIN`，`drain` panic，讀端讀不回來"
 asserts = 0
-proved = "無：沒有斷言"
-verdict = "uncertain"
+proved = "「`drain` 回得來」"
+at = "host/src/wake.rs:133"
+top = "host/src/wake.rs:54"
+at_note = "這條沒有斷言，驗的就是 `drain` 回得來：壞掉就 panic 在呼叫的那一行"
 
 [[note]]
 run = "rs-02-0060"
@@ -1606,16 +1734,53 @@ new = '''
     walk(gates, call, Decision::Allow)
 }'''
 
+[[mutation]]
+id = "ap-decide-recursive-capped"
+how = "`decide` 改成遞迴走閘門，怕爆堆疊又加深度上限，超過 256 層就拒絕"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/approval.rs"
+old = '''
+    let mut held = Decision::Allow;
+    for gate in gates {
+        let Some(own) = gate.answer(call) else {
+            continue;
+        };
+        if !gate.tighten_only {
+            return stricter(held, own);
+        }
+        held = stricter(held, own);
+    }
+    held
+}'''
+new = '''
+    fn walk(gates: &[RuleSet], call: Call<'_>, held: Decision, depth: usize) -> Decision {
+        let Some((gate, rest)) = gates.split_first() else {
+            return held;
+        };
+        if depth == 256 {
+            return Decision::Deny("閘門鏈太長".to_string());
+        }
+        let Some(own) = gate.answer(call) else {
+            return walk(rest, call, held, depth + 1);
+        };
+        if !gate.tighten_only {
+            return stricter(held, own);
+        }
+        walk(rest, call, stricter(held, own), depth + 1)
+    }
+    walk(gates, call, Decision::Allow, 0)
+}'''
+
 [[proof]]
 id = "ap-4"
 test = "rs:host/tests/approval.rs > a_long_chain_of_gates_does_not_grow_the_stack"
 origin = "harness/native/sandbox-spawner/host/src/approval.rs:3"
 behavior = "判斷本身不遞迴，很長的閘門鏈也判得完"
-mutation = "ap-decide-recursive"
-why = "堆疊爆掉是整個測試行程當掉，不會紅在任何一個斷言；能讓它的斷言紅的改壞（判錯結果）弄壞的不是「不長堆疊」"
+mutation = "ap-decide-recursive-capped"
+why = "20 萬位閘門超過深度上限，整條被拒，不是預期的問人"
 asserts = 1
-proved = "無：改壞後行程當掉，沒有斷言會紅"
-verdict = "uncertain"
+proved = "唯一的斷言"
+at = "host/tests/approval.rs:99"
 
 [[note]]
 run = "rs-02-0067"
@@ -2417,14 +2582,13 @@ new = "if prefix.events <= *events {"
 [[proof]]
 id = "c34"
 test = "rs:host/tests/composition.rs > resume_refuses_a_different_event_count_and_names_stay_under_the_root"
-origin = "none"
+origin = "harness/native/sandbox-spawner/README.md:295"
 behavior = "磁碟上的顆數和葉子讀到的不一樣就拒絕接回"
 mutation = "c-resume-count-lenient"
 why = "磁碟 0 顆、葉子說 1 顆也接得上"
 at = "host/tests/composition.rs:924"
 asserts = 6
 proved = "第 1 個斷言（顆數不同要拒絕）"
-origin_note = "拒絕的理由字串寫在產品碼裡（log_port.rs 的 `open`），沒有文件或註解寫這個行為"
 rows = 4
 
 [[mutation]]
@@ -2663,7 +2827,7 @@ mutation = "c-refused-lines-written"
 why = "拒收的兩行也寫進檔案"
 at = "host/tests/composition.rs:1364"
 asserts = 7
-proved = "第 7 個斷言（只有之前收下的那一行）"
+proved = "第 5 個斷言（只有之前收下的那一行）"
 rows = 4
 
 [[proof]]
@@ -2675,7 +2839,7 @@ mutation = "c-refused-lines-written"
 why = "`always` 那一行寫進檔案"
 at = "host/tests/composition.rs:1426"
 asserts = 3
-proved = "第 4 個斷言（行數）"
+proved = "第 3 個斷言（行數）"
 
 [[proof]]
 id = "c46"
@@ -2686,7 +2850,7 @@ mutation = "c-refused-lines-written"
 why = "那一批寫進檔案"
 at = "host/tests/composition.rs:1461"
 asserts = 2
-proved = "第 3 個斷言（檔案內容）"
+proved = "第 2 個斷言（檔案內容）"
 
 [[mutation]]
 id = "c-older-source-ignored"
@@ -2720,15 +2884,44 @@ new = "let _ = key;"
 [[proof]]
 id = "c48"
 test = "rs:host/tests/composition.rs > a_forked_log_may_only_repeat_the_approvals_in_its_source"
-origin = "none"
+origin = "harness/native/sandbox-spawner/README.md:299"
 behavior = "分叉的日誌只能重抄來源裡有的核准"
 mutation = "c-inherited-never-allowed"
-why = "名稱講兩半：「抄得了」改壞會紅在測試本體（這一份）；「只能抄」的檢查全在 `refused_because` 這個輔助函式裡，工具對不回 host 套件回溯的行號，所以只證明得到一半"
+why = "「抄得了」那一半：來源裡的核准不認了，第 1 次抄來源的那一批被拒"
 asserts = 2
 proved = "「抄得了」那一半：第 1 次抄來源要成功"
-verdict = "uncertain"
-origin_note = "approval_gate.rs 與 log_port.rs 沒有註解寫「分叉只能重抄來源的核准」；只看得到 `admit` 的程式"
 rows = 6
+at = "host/tests/composition.rs:1532"
+at_note = "`unwrap` 就是「來源裡有的抄得了」的檢查"
+
+[[mutation]]
+id = "c-inherited-any-source"
+how = "`admit` 只看有沒有來源，沒核對來源裡有沒有這一顆"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = '''
+            if !inherited
+                .as_ref()
+                .is_some_and(|found| found.allowed.contains(&key))
+            {'''
+new = '''
+            let _ = &key;
+            if inherited.is_none()
+            {'''
+
+[[proof]]
+id = "c48b"
+test = "rs:host/tests/composition.rs > a_forked_log_may_only_repeat_the_approvals_in_its_source"
+origin = "harness/native/sandbox-spawner/README.md:299"
+behavior = "分叉的日誌只能重抄來源裡有的核准"
+mutation = "c-inherited-any-source"
+why = "「只能抄」那一半：只要有來源就放行，來源裡沒有的 `a3` 也寫得進去"
+asserts = 2
+proved = "「只能抄」那一半：第 1 個 `refused_because`（來源裡沒有的要拒）"
+rows = 6
+at = "host/tests/composition.rs:1530"
+top = "host/tests/composition.rs:1323"
+at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 
 [[mutation]]
 id = "c-ledger-always-on"
@@ -2814,18 +3007,7 @@ at = "host/tests/composition.rs:1401"
 asserts = 1
 proved = "`refused_because`：要被拒"
 at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
-
-[[proof]]
-id = "c50b"
-test = "rs:host/tests/composition.rs > an_unknown_outcome_answer_is_not_an_approval_for_the_log"
-origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:33"
-behavior = "「結果不明」的回答不算一張核准"
-mutation = "c-any-approval-counts"
-why = "任何核准都放行"
-at = "host/tests/composition.rs:1401"
-asserts = 1
-proved = "`refused_because`：要被拒"
-at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
+top = "host/tests/composition.rs:1323"
 
 [[proof]]
 id = "c50c"
@@ -2838,6 +3020,7 @@ at = "host/tests/composition.rs:1401"
 asserts = 1
 proved = "`refused_because`：要被拒"
 at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
+top = "host/tests/composition.rs:1323"
 
 [[proof]]
 id = "c51"
@@ -2851,6 +3034,7 @@ asserts = 1
 proved = "`refused_because`：要被拒"
 at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 origin_note = "沒有文件或註解寫「換葉子要忘掉收過的核准」，只看得到 `Gate::disconnected`"
+top = "host/tests/composition.rs:1323"
 
 [[proof]]
 id = "c51b"
@@ -2864,6 +3048,7 @@ asserts = 1
 proved = "`refused_because`：要被拒"
 at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 origin_note = "沒有文件或註解寫「換葉子要忘掉收過的核准」，只看得到 `Gate::disconnected`"
+top = "host/tests/composition.rs:1323"
 
 [[proof]]
 id = "c51c"
@@ -2877,6 +3062,7 @@ asserts = 1
 proved = "`refused_because`：要被拒"
 at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 origin_note = "沒有文件或註解寫「換葉子要忘掉收過的核准」，只看得到 `Gate::disconnected`"
+top = "host/tests/composition.rs:1323"
 
 [[mutation]]
 id = "c-nolog-approve-silent"
@@ -2900,8 +3086,8 @@ let request = if self.log.is_some() { request } else { 0 };
                 self.report(&ConversationReport::Approved { request, receipt });'''
 
 [[mutation]]
-id = "c-nolog-approve-heartbeat"
-how = "沒有日誌時回的是心跳不是 `approved`"
+id = "c-nolog-approve-ready"
+how = "沒有日誌時回的是 `ready` 不是 `approved`"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
 old = "self.report(&ConversationReport::Approved { request, receipt });"
@@ -2918,22 +3104,24 @@ origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:33"
 behavior = "沒有日誌也回 `approved`"
 mutation = "c-nolog-approve-wrong-request"
 why = "號碼是 0"
-at = "host/tests/composition.rs:1584"
+at = "host/tests/composition.rs:1585"
 asserts = 1
 proved = "`approve` 裡的斷言（在輔助函式裡）"
-at_note = "這條唯一要驗的「有回 approved」寫在 `approve` 裡；1584 是呼叫它那一行"
+at_note = "這條唯一要驗的「有回 approved」寫在 `approve` 裡；1585 是呼叫它那一行"
+top = "host/tests/composition.rs:1207"
 
 [[proof]]
 id = "c52b"
 test = "rs:host/tests/composition.rs > an_approval_with_no_log_to_write_is_still_answered"
 origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:33"
 behavior = "沒有日誌也回 `approved`"
-mutation = "c-nolog-approve-heartbeat"
+mutation = "c-nolog-approve-ready"
 why = "回的是別的回報"
-at = "host/tests/composition.rs:1584"
+at = "host/tests/composition.rs:1585"
 asserts = 1
 proved = "`approve` 裡的斷言（在輔助函式裡）"
-at_note = "這條唯一要驗的「有回 approved」寫在 `approve` 裡；1584 是呼叫它那一行"
+at_note = "這條唯一要驗的「有回 approved」寫在 `approve` 裡；1585 是呼叫它那一行"
+top = "host/tests/composition.rs:1207"
 
 [[proof]]
 id = "c52c"
@@ -2942,10 +3130,11 @@ origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:33"
 behavior = "沒有日誌也回 `approved`"
 mutation = "c-nolog-approve-silent"
 why = "沒回，等到逾時"
-at = "host/tests/composition.rs:1584"
+at = "host/tests/composition.rs:1585"
 asserts = 1
 proved = "`approve` 裡的斷言（在輔助函式裡）"
-at_note = "這條唯一要驗的「有回 approved」寫在 `approve` 裡；1584 是呼叫它那一行"
+at_note = "這條唯一要驗的「有回 approved」寫在 `approve` 裡；1585 是呼叫它那一行"
+top = "host/tests/common/composition_rig.rs:120"
 
 [[note]]
 run = "rs-02-0084"
