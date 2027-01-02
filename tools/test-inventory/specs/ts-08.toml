@@ -1,0 +1,126 @@
+# ts-08：TypeScript 109 條（per-thread 系列）。格式見 ../README.md。
+
+# ── per-thread-lib.global-setup.test.ts（6）──
+
+[[mutation]]
+id = "gs-moved-to-native-only"
+how = "編 lib 的 globalSetup 寫到 native 那份設定去了，出貨的那份漏掛"
+[[mutation.edits]]
+path = "harness/apps/harness/vitest.config.ts"
+old = "    globalSetup: ['./src/per-thread-lib.global-setup.ts'],\n"
+new = ""
+[[mutation.edits]]
+path = "harness/apps/harness/vitest.native.config.ts"
+old = "    setupFiles: ['./src/native-loop.setup.ts'],\n"
+new = "    setupFiles: ['./src/native-loop.setup.ts'],\n    globalSetup: ['./src/per-thread-lib.global-setup.ts'],\n"
+
+[[mutation]]
+id = "gs-native-shallow-merge"
+how = "native 設定用淺層合併代替 mergeConfig，base 的 test 區塊整個被蓋掉，globalSetup 沒繼承到"
+[[mutation.edits]]
+path = "harness/apps/harness/vitest.native.config.ts"
+old = "export default mergeConfig(base, {"
+new = "export default Object.assign({}, base, {"
+
+[[mutation]]
+id = "gs-every-instead-of-some"
+how = "判斷寫成全部選到的檔都是 per-thread 整合測試才編（some 寫成 every）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-lib.global-setup.ts"
+old = "testFiles.some((file)"
+new = "testFiles.every((file)"
+
+[[mutation]]
+id = "gs-env-not-checked"
+how = "漏了「沒設 NEXUS_SUPERVISOR_BIN 就不編」那一行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-lib.global-setup.ts"
+old = "  if (process.env.NEXUS_SUPERVISOR_BIN === undefined) return;\n"
+new = ""
+
+[[mutation]]
+id = "gs-rerun-uses-initial-paths"
+how = "watch 重跑時拿開跑時 vitest 的路徑清單判，不看這次重跑選到的檔"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-lib.global-setup.ts"
+old = "buildFor(specifications.map((spec) => spec.moduleId)));"
+new = "(void specifications, buildFor(project.vitest.state.getPaths())));"
+
+[[mutation]]
+id = "gs-register-after-build"
+how = "先編再登記重跑的回呼：第一次編失敗就沒登記到"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-lib.global-setup.ts"
+old = "  project.onTestsRerun((specifications) => buildFor(specifications.map((spec) => spec.moduleId)));\n  buildFor(project.vitest.state.getPaths());\n"
+new = "  buildFor(project.vitest.state.getPaths());\n  project.onTestsRerun((specifications) => buildFor(specifications.map((spec) => spec.moduleId)));\n"
+
+[[proof]]
+id = "gs-1"
+test = "ts:src/per-thread-lib.global-setup.test.ts > per-thread 整合測試開跑前編 lib > vitest.config.ts 掛著它"
+origin = "none"
+origin_note = "docs/ 與 README 沒寫哪份設定要掛；build-lib.ts 檔頭只說什麼時候編由各自的 globalSetup 決定"
+behavior = "vitest.config.ts 的 globalSetup 掛著 per-thread 編 lib 那一支"
+feature = "出貨的那份設定 vitest.config.ts"
+mutation = "gs-moved-to-native-only"
+why = "vitest.config.ts 沒有 globalSetup，拿到 undefined；native 那份自己掛了一條，合併後仍是那一條，只有本案例紅"
+literal_note = "新增的路徑字串是把原本那一行搬到另一份設定，不是只認這個案例"
+at = "src/per-thread-lib.global-setup.test.ts:44"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "gs-2"
+test = "ts:src/per-thread-lib.global-setup.test.ts > per-thread 整合測試開跑前編 lib > vitest.native.config.ts 掛著它"
+origin = "none"
+origin_note = "docs/ 沒寫哪份設定要掛；vitest.native.config.ts 的檔頭只說「同一套測試改跑 native agent loop」"
+behavior = "vitest.native.config.ts 也掛著 per-thread 編 lib 那一支"
+feature = "native 那份設定 vitest.native.config.ts"
+mutation = "gs-native-shallow-merge"
+why = "淺層合併讓 base 的 test（含 globalSetup）整個被 native 的 test 換掉，拿到 undefined；vitest.config.ts 不受影響"
+at = "src/per-thread-lib.global-setup.test.ts:44"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "gs-3"
+test = "ts:src/per-thread-lib.global-setup.test.ts > per-thread 整合測試開跑前編 lib > 選到 per-thread 整合測試就編一次"
+origin = "harness/apps/harness/src/per-thread-lib.global-setup.ts:8"
+behavior = "選到的檔裡有 per-thread 整合測試（還有其他檔）就編一次 lib"
+mutation = "gs-every-instead-of-some"
+why = "選到的檔混著兩個別的測試，every 不成立，一次都不編，toHaveBeenCalledOnce 拿到 0 次"
+at = "src/per-thread-lib.global-setup.test.ts:49"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "gs-4"
+test = "ts:src/per-thread-lib.global-setup.test.ts > per-thread 整合測試開跑前編 lib > 沒選到、或沒設 NEXUS_SUPERVISOR_BIN 時不編"
+origin = "harness/apps/harness/src/per-thread-lib.global-setup.ts:8"
+behavior = "沒設 NEXUS_SUPERVISOR_BIN 時，選到 per-thread 整合測試也不編"
+mutation = "gs-env-not-checked"
+why = "沒設環境變數那一段照編（開跑一次、重跑一次），not.toHaveBeenCalled 看到 2 次呼叫"
+at = "src/per-thread-lib.global-setup.test.ts:56"
+asserts = 1
+proved = "唯一的斷言，名稱的後半（沒設環境變數）"
+
+[[proof]]
+id = "gs-5"
+test = "ts:src/per-thread-lib.global-setup.test.ts > per-thread 整合測試開跑前編 lib > watch 重跑照那一次選到的檔再判一次"
+origin = "harness/apps/harness/src/per-thread-lib.global-setup.ts:9"
+behavior = "watch 模式每次重跑照那一次選到的檔判要不要編"
+mutation = "gs-rerun-uses-initial-paths"
+why = "開跑時沒選到 per-thread，照舊清單判就一直不編；兩次選到它的重跑應編 2 次，拿到 0 次"
+at = "src/per-thread-lib.global-setup.test.ts:65"
+asserts = 2
+proved = "第二個斷言 toHaveBeenCalledTimes(2)"
+
+[[proof]]
+id = "gs-6"
+test = "ts:src/per-thread-lib.global-setup.test.ts > per-thread 整合測試開跑前編 lib > 第一次編失敗，之後 watch 重跑照樣再編"
+origin = "harness/apps/harness/src/per-thread-lib.global-setup.ts:12"
+behavior = "第一次編失敗之後，watch 重跑仍要再編"
+mutation = "gs-register-after-build"
+why = "第一次就拋出時回呼還沒登記，rerun 是 undefined，rerun?.() 什麼都不做，第二個 toThrow 拿到沒有拋錯"
+at = "src/per-thread-lib.global-setup.test.ts:81"
+asserts = 3
+proved = "第二個斷言（重跑再編並拋）"
