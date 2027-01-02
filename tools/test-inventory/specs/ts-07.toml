@@ -2762,6 +2762,10 @@ origin = "harness/apps/harness/src/plugin-snapshot.ts:69"
 behavior = "停用的列在快照上是 disabled"
 mutation = "kc-snapshot-disabled"
 why = "停用的列顯示成 mounted"
-at = "src/kernel-tree-commit.integration.test.ts:205"
+at = "src/kernel-tree-commit.integration.test.ts:207"
 asserts = 4
 proved = "第 4 個：停用是 disabled"
+
+[[note]]
+run = "ts-07-0166"
+why = "多行的 expect(…).toMatchObject，at 該寫 toMatchObject 那一行（207），第一版寫敘述開頭的 205；紅的是同一個斷言（停用是 disabled），改 at 後重跑"
