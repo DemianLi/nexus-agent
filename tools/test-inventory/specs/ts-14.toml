@@ -152,7 +152,7 @@ new = ""
 [[proof]]
 id = "ts14-008"
 test = "ts:src/session-log-paths.test.ts > 會話事件日誌：CLI 那條路 > 一輪拋錯時記 turn/failed，錯誤照樣往外拋"
-origin = "harness/packages/nexus-core/src/session-log.ts:555"
+origin = "harness/packages/nexus-core/src/session-log.ts:556"
 behavior = "CLI 一輪拋錯結束時日誌上記一顆 turn/failed"
 mutation = "cli-failure-not-logged"
 why = "錯照樣往外拋，日誌只剩 turn/start 與 session/title"
@@ -167,3 +167,7 @@ why = "結果照預期紅在 :110；check 要求為改壞裡的字面值補 lite
 [[note]]
 run = "ts-14-0008"
 why = "結果照預期紅在 :160；同 0006，補 literal_note 之後重跑"
+
+[[note]]
+run = "ts-14-0003"
+why = "結果照預期紅在 :174；出處行號指到註解開頭的 /**，改成寫了行為的 556 行，重跑"
