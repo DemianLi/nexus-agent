@@ -1742,3 +1742,873 @@ why = "紅在 :426 不是 :422：開著時 pending 名額還在，第一個 crea
 [[note]]
 run = "ts-14-0095"
 why = "結果照預期紅在 :509；出處原本指到一行程式碼，沒寫這個行為，改指文件的換格式一節，重跑"
+
+# ── supervisor-client.test.ts ──
+
+[[mutation]]
+id = "up-not-recorded"
+how = "up 回來只了結在等的，漏了記進行程表"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        this.#live.set(event.threadId, event.socket);\n"
+new = ""
+
+[[proof]]
+id = "ts14-081"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > ensure 送出要求，up 回來就了結並記進行程表"
+origin = "harness/apps/harness/src/supervisor-client.ts:9"
+behavior = "活著的行程表由 up 記"
+mutation = "up-not-recorded"
+why = "up 了結了等待，表上卻沒有這條"
+at = "src/supervisor-client.test.ts:100"
+asserts = 3
+proved = "第 3 個：socketOf"
+
+[[mutation]]
+id = "upgrade-not-remembered"
+how = "升成 run 之後沒記下已經送過 run"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        pending.sent = 'run';\n"
+new = ""
+
+[[proof]]
+id = "ts14-082"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 同一條 thread 同時等的，一則回答全部了結；run 升級只多送一次"
+origin = "harness/apps/harness/src/supervisor-client.ts:66"
+behavior = "run 送過一次之後併進來的不再多送"
+mutation = "upgrade-not-remembered"
+why = "第二個 run 的 ensure 又送了一則"
+at = "src/supervisor-client.test.ts:110"
+asserts = 2
+proved = "第 1 個：送出的框"
+
+[[mutation]]
+id = "evicted-settles-waiters"
+how = "逐出的 down 也當成回答，把在等的了結掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        if (event.cause === 'evicted') return;\n"
+new = "        if (event.cause === 'evicted') {\n          this.#settle(event.threadId, { type: 'down', cause: event.cause });\n          return;\n        }\n"
+
+[[proof]]
+id = "ts14-083"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > down(evicted) 不了結在等的：接著的 up 才是回答"
+origin = "harness/apps/harness/src/supervisor-client.ts:6"
+behavior = "逐出的 down 不算回答"
+mutation = "evicted-settles-waiters"
+why = "在等的 ensure 被逐出的 down 了結"
+at = "src/supervisor-client.test.ts:130"
+asserts = 4
+proved = "第 1 個：還沒了結"
+
+[[mutation]]
+id = "down-rejects-waiters"
+how = "死訊當成錯誤丟給在等的，而不是回一個 down 的結果"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        this.#settle(event.threadId, { type: 'down', cause: event.cause });\n        return;\n"
+new = "        for (const waiter of this.#pending.get(event.threadId)?.waiters ?? []) {\n          waiter.reject(new Error('行程結束了'));\n        }\n        this.#pending.delete(event.threadId);\n        return;\n"
+
+[[proof]]
+id = "ts14-084"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 其他死因的 down 了結在等的"
+origin = "harness/apps/harness/src/supervisor-client.ts:5"
+behavior = "非逐出的 down 是回答：以結果了結在等的"
+mutation = "down-rejects-waiters"
+why = "在等的拿到的是拒絕，不是 down 的結果"
+at = "src/supervisor-client.test.ts:141"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "resend-drops-shared-root"
+how = "重送的那一框沒帶原本的 sharedRoot"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "            open: pending.sent,\n            sharedRoot: pending.sharedRoot,"
+new = "            open: pending.sent,\n            sharedRoot: false,"
+
+[[proof]]
+id = "ts14-085"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 舊 thread 的 sharedRoot：升成 run 與 down 之後重送的那一框照帶"
+origin = "harness/apps/harness/src/supervisor-client.ts:165"
+behavior = "舊 thread 的每一則 ensure 都帶 sharedRoot"
+mutation = "resend-drops-shared-root"
+why = "重送那一框的 sharedRoot 變 false"
+at = "src/supervisor-client.test.ts:152"
+asserts = 1
+proved = "唯一的斷言，第 3 框"
+
+[[mutation]]
+id = "old-down-not-resent"
+how = "舊行程的死訊不算回答，但忘了重送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "          this.#send({\n            type: 'ensure',\n            threadId: event.threadId,\n            open: pending.sent,\n            sharedRoot: pending.sharedRoot,\n          });\n"
+new = ""
+
+[[proof]]
+id = "ts14-086"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 舊行程的 down 在 ensure 之後才到：不了結、重送一次 ensure，接著的 up 才是回答"
+origin = "harness/apps/harness/src/supervisor-client.ts:8"
+behavior = "舊行程的 down 不算回答，前台重送一次 ensure"
+mutation = "old-down-not-resent"
+why = "沒重送，只送過一則"
+at = "src/supervisor-client.test.ts:170"
+asserts = 4
+proved = "第 2 個：送出兩則"
+
+[[mutation]]
+id = "table-guard-only-stops-return"
+how = "「表上沒有這條」的條件只擋了 return，沒擋重送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        if (pending !== undefined && socket !== undefined && event.cause !== 'shutdown') {\n"
+new = "        if (pending !== undefined && event.cause !== 'shutdown') {\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "          this.#send({\n            type: 'ensure',\n            threadId: event.threadId,\n            open: pending.sent,\n            sharedRoot: pending.sharedRoot,\n          });\n          return;\n"
+new = "          this.#send({\n            type: 'ensure',\n            threadId: event.threadId,\n            open: pending.sent,\n            sharedRoot: pending.sharedRoot,\n          });\n          if (socket !== undefined) return;\n"
+
+[[proof]]
+id = "ts14-087"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 重送過一次就不再重送：接著又來的 down 了結"
+origin = "harness/apps/harness/src/supervisor-client.ts:381"
+behavior = "重送過一次之後再來的 down 直接了結、不再送"
+mutation = "table-guard-only-stops-return"
+why = "第二顆 down 了結了，但又多送一則"
+at = "src/supervisor-client.test.ts:187"
+asserts = 2
+proved = "第 2 個：只送兩則"
+
+[[mutation]]
+id = "resend-once-per-thread-ever"
+how = "重送的額度記在 thread 上，整個生命週期只給一次"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "  #gone = false;\n"
+new = "  #gone = false;\n  readonly #resent = new Set<string>();\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        if (pending !== undefined && socket !== undefined && event.cause !== 'shutdown') {\n"
+new = "        if (pending !== undefined && socket !== undefined && event.cause !== 'shutdown' && !this.#resent.has(event.threadId)) {\n          this.#resent.add(event.threadId);\n"
+
+[[proof]]
+id = "ts14-088"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 重送之後新行程的第一顆 down 再重送一次，第二顆才了結"
+origin = "harness/apps/harness/src/supervisor-client.ts:382"
+behavior = "每一輪等待各有一次重送"
+mutation = "resend-once-per-thread-ever"
+why = "新行程之後的第一顆 down 沒重送"
+at = "src/supervisor-client.test.ts:201"
+asserts = 4
+proved = "第 2 個：送了四則"
+
+[[proof]]
+id = "ts14-089"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 送 ensure 時表上沒有這條（沒見過 up）：down 是真的回答，當場了結、不重送"
+origin = "harness/apps/harness/src/supervisor-client.ts:382"
+behavior = "沒見過 up 的 down 是回答，不重送"
+mutation = "table-guard-only-stops-return"
+why = "了結了，但多重送一則"
+at = "src/supervisor-client.test.ts:212"
+asserts = 2
+proved = "第 2 個：只送一則"
+
+[[mutation]]
+id = "shutdown-guard-only-stops-return"
+how = "shutdown 的例外只擋了 return，沒擋重送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        if (pending !== undefined && socket !== undefined && event.cause !== 'shutdown') {\n"
+new = "        if (pending !== undefined && socket !== undefined) {\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "          this.#send({\n            type: 'ensure',\n            threadId: event.threadId,\n            open: pending.sent,\n            sharedRoot: pending.sharedRoot,\n          });\n          return;\n"
+new = "          this.#send({\n            type: 'ensure',\n            threadId: event.threadId,\n            open: pending.sent,\n            sharedRoot: pending.sharedRoot,\n          });\n          if (event.cause !== 'shutdown') return;\n"
+
+[[proof]]
+id = "ts14-090"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > down(shutdown) 了結、不重送"
+origin = "harness/apps/harness/src/supervisor-client.ts:385"
+behavior = "shutdown 的 down 不重送"
+mutation = "shutdown-guard-only-stops-return"
+why = "了結了，但多重送一則"
+at = "src/supervisor-client.test.ts:222"
+asserts = 2
+proved = "第 2 個：只送一則"
+
+[[proof]]
+id = "ts14-091"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > down(evicted) 之後表上已無此條的 down：了結，只送過一則 ensure"
+origin = "harness/apps/harness/src/supervisor-client.ts:382"
+behavior = "逐出把表清掉之後再來的 down 直接了結、不重送"
+mutation = "table-guard-only-stops-return"
+why = "了結了，但多重送一則"
+at = "src/supervisor-client.test.ts:233"
+asserts = 2
+proved = "第 2 個：只送一則"
+
+[[mutation]]
+id = "evicted-also-resends"
+how = "逐出的 down 漏了先返回，照樣走重送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        if (event.cause === 'evicted') return;\n"
+new = ""
+
+[[proof]]
+id = "ts14-092"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > down(evicted) 不重送：監督行程自己會排隊重起"
+origin = "harness/apps/harness/src/supervisor-client.ts:6"
+behavior = "逐出的 down 之後前台不重送"
+mutation = "evicted-also-resends"
+why = "逐出的 down 也重送了"
+at = "src/supervisor-client.test.ts:243"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "ts14-093"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 只讀的 ensure 之後併進一個 run 的，重送的那則帶 run"
+origin = "harness/apps/harness/src/supervisor-client.ts:66"
+behavior = "重送用已送出的打開方式裡最強的"
+mutation = "upgrade-not-remembered"
+why = "重送那一框帶 read-only"
+at = "src/supervisor-client.test.ts:254"
+asserts = 1
+proved = "唯一的斷言，第 3 框"
+
+[[proof]]
+id = "ts14-094"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 重送之後併進來的等待：下一顆 down 一起了結，不再重送"
+origin = "harness/apps/harness/src/supervisor-client.ts:382"
+behavior = "重送之後併進來的等待由下一顆 down 一起了結，不再重送"
+mutation = "table-guard-only-stops-return"
+why = "兩個都了結，但又多一則 ensure"
+at = "src/supervisor-client.test.ts:274"
+asserts = 2
+proved = "第 2 個：共三則 ensure"
+
+[[mutation]]
+id = "close-rejects-pending-with-plain-error"
+how = "控制通道斷了時，在等的 ensure 拿到一般的 Error"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "      for (const waiter of pending.waiters) waiter.reject(error);"
+new = "      for (const waiter of pending.waiters) waiter.reject(new Error(error.message));"
+
+[[proof]]
+id = "ts14-095"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 重送之後控制通道斷了：在等的照舊以 SupervisorGoneError 拒絕"
+origin = "harness/apps/harness/src/supervisor-client.ts:10"
+behavior = "控制通道斷了，在等的以 SupervisorGoneError 拒絕"
+mutation = "close-rejects-pending-with-plain-error"
+why = "拿到的錯不是那個型別"
+at = "src/supervisor-client.test.ts:285"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "up-recorded-only-when-awaited"
+how = "有 ensure 掛著但沒人在等時，up 不記進行程表"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        this.#live.set(event.threadId, event.socket);\n"
+new = "        if (this.#pending.get(event.threadId)?.waiters.size !== 0) this.#live.set(event.threadId, event.socket);\n"
+
+[[proof]]
+id = "ts14-096"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 重送之後請求斷了：那個等待拿掉，之後的 up 只更新行程表"
+origin = "harness/apps/harness/src/supervisor-client.ts:164"
+behavior = "請求斷了之後回來的 up 照樣更新行程表"
+mutation = "up-recorded-only-when-awaited"
+why = "等待拿掉後 pending 沒人在等，up 沒記"
+at = "src/supervisor-client.test.ts:300"
+asserts = 2
+proved = "第 2 個：socketOf"
+
+[[mutation]]
+id = "up-recorded-only-when-requested"
+how = "只有要過的 thread 才記進行程表"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        this.#live.set(event.threadId, event.socket);\n"
+new = "        if (this.#pending.has(event.threadId)) this.#live.set(event.threadId, event.socket);\n"
+
+[[proof]]
+id = "ts14-097"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 沒人要的 up（前台重啟後的重建）也進行程表"
+origin = "harness/apps/harness/src/supervisor-client.ts:9"
+behavior = "沒人要的 up 也記進行程表"
+mutation = "up-recorded-only-when-requested"
+why = "兩條都沒記"
+at = "src/supervisor-client.test.ts:308"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "ts14-098"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 請求斷了就不等；回答照樣更新行程表"
+origin = "harness/apps/harness/src/supervisor-client.ts:164"
+behavior = "請求斷了就不等，回答照樣更新行程表"
+mutation = "up-recorded-only-when-awaited"
+why = "沒人在等時 up 沒記"
+at = "src/supervisor-client.test.ts:319"
+asserts = 2
+proved = "第 2 個：socketOf"
+
+[[mutation]]
+id = "ensure-after-gone-plain-error"
+how = "通道斷了之後的 ensure 丟一般的 Error"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "    if (this.#gone) return Promise.reject(new SupervisorGoneError());\n    if (signal?.aborted) return Promise.reject(signal.reason as Error);\n    return new Promise<EnsureOutcome>"
+new = "    if (this.#gone) return Promise.reject(new Error('監督行程走了'));\n    if (signal?.aborted) return Promise.reject(signal.reason as Error);\n    return new Promise<EnsureOutcome>"
+
+[[proof]]
+id = "ts14-099"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 控制通道斷了：在等的與之後的都丟 SupervisorGoneError"
+origin = "harness/apps/harness/src/supervisor-client.ts:10"
+behavior = "控制通道斷了之後的 ensure 丟 SupervisorGoneError"
+mutation = "ensure-after-gone-plain-error"
+why = "之後那一則丟的是一般 Error"
+at = "src/supervisor-client.test.ts:327"
+asserts = 2
+proved = "第 2 個：之後的 ensure"
+
+[[mutation]]
+id = "receipt-settles-every-approval"
+how = "一張回條拿去問所有在等的，不只同號那一則"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "    const approval = this.#approvals.get(request);\n    if (approval === undefined) return;\n"
+new = "    const approval = this.#approvals.get(request);\n    if (approval === undefined) return;\n    for (const other of [...this.#approvals.values()]) other.accept(receipt);\n"
+
+[[proof]]
+id = "ts14-100"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > approve 各帶自己的號，只有同號的 approved 了結它"
+origin = "harness/apps/harness/src/supervisor-client.ts:74"
+behavior = "回條只了結同號的那一則"
+mutation = "receipt-settles-every-approval"
+why = "第 2 號的回條把第 1 號也了結了"
+at = "src/supervisor-client.test.ts:354"
+asserts = 2
+proved = "第 2 個：只有 second"
+
+[[mutation]]
+id = "frame-limit-off-by-one"
+how = "超框的比較寫成大於等於"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "    if (payload.length > MAX_FRAME) {"
+new = "    if (payload.length >= MAX_FRAME) {"
+
+[[proof]]
+id = "ts14-101"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 編出來超過一框的 approve 不送、丟錯；剛好一框的照送（超框的監督行程會殺掉前台）"
+origin = "harness/apps/harness/src/supervisor-client.ts:307"
+behavior = "超過一框才不送，剛好一框照送"
+mutation = "frame-limit-off-by-one"
+why = "剛好一框的被擋下"
+at = "src/supervisor-client.test.ts:380"
+asserts = 6
+proved = "第 6 個：剛好一框的照送"
+
+[[mutation]]
+id = "oversize-approve-not-cleaned-up"
+how = "超框時直接拒絕，沒走收尾那一支"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        settle(() => reject(new Error('這顆核准編出來超過一框')));"
+new = "        reject(new Error('這顆核准編出來超過一框'));"
+
+[[proof]]
+id = "ts14-102"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 超框而拒絕的 approve 收掉自己：abort 監聽拆了，之後的 down 找不到它（#4261）"
+origin = "harness/apps/harness/src/supervisor-client.test.ts:383"
+origin_note = "產品的註解與文件沒寫超框要收掉自己，只有這條測試的名稱寫了"
+behavior = "超框拒絕的核准把自己收乾淨"
+mutation = "oversize-approve-not-cleaned-up"
+why = "錯照丟，abort 監聽還掛著"
+at = "src/supervisor-client.test.ts:389"
+asserts = 3
+proved = "第 2 個：監聽拆了"
+
+[[mutation]]
+id = "down-rejects-all-approvals"
+how = "行程結束時不分 thread，把在等的核准全拒掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "          if (approval.threadId !== event.threadId) continue;\n"
+new = ""
+
+[[proof]]
+id = "ts14-103"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 那條 thread 先 down 的 approve 丟錯，別條的照等"
+origin = "harness/apps/harness/src/supervisor-client.ts:209"
+behavior = "行程結束只拒那條 thread 的核准，別條照等"
+mutation = "down-rejects-all-approvals"
+why = "t2 的核准也被 t1 的 down 拒掉"
+at = "src/supervisor-client.test.ts:405"
+at_note = "紅在等 t2 那一則的那一行：它被拒絕就在這裡拋，這一行就是「照等」的驗法"
+asserts = 1
+proved = "別條照等到自己的回條"
+
+[[mutation]]
+id = "none-receipt-counts-as-recorded"
+how = "沒記到的回條也當成記到了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "      approval.reject(new Error('沒有可記這顆核准的組合行程'));"
+new = "      approval.accept({ kind: 'approval' });"
+
+[[proof]]
+id = "ts14-104"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 沒記到的 approved 讓那顆 approve 丟錯"
+origin = "harness/apps/harness/src/supervisor-client.ts:209"
+behavior = "沒記到的回條讓 approve 丟錯"
+mutation = "none-receipt-counts-as-recorded"
+why = "approve 變成成功"
+at = "src/supervisor-client.test.ts:410"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "evicted-counts-as-approved"
+how = "逐出時在等的核准當成已經記到"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "          approval.reject(new Error(`thread \"${event.threadId}\" 的行程結束了（${event.cause}）`));"
+new = "          if (event.cause === 'evicted') approval.accept({ kind: 'approval' });\n          else approval.reject(new Error(`thread \"${event.threadId}\" 的行程結束了（${event.cause}）`));"
+
+[[proof]]
+id = "ts14-105"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 逐出的 down 也讓那條 thread 在等的 approve 丟錯"
+origin = "harness/apps/harness/src/supervisor-client.ts:209"
+behavior = "行程結束（含逐出）時在等的核准丟錯"
+mutation = "evicted-counts-as-approved"
+why = "逐出時 approve 反而成功"
+at = "src/supervisor-client.test.ts:417"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "close-rejects-approvals-with-plain-error"
+how = "控制通道斷了時，在等的核准拿到一般的 Error"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "    for (const approval of [...this.#approvals.values()]) approval.reject(error);"
+new = "    for (const approval of [...this.#approvals.values()]) approval.reject(new Error(error.message));"
+
+[[proof]]
+id = "ts14-106"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > approve：請求斷了就不等；控制通道斷了丟 SupervisorGoneError"
+origin = "harness/apps/harness/src/supervisor-client.ts:209"
+behavior = "控制通道斷了，在等的核准丟 SupervisorGoneError"
+mutation = "close-rejects-approvals-with-plain-error"
+why = "拿到的是一般 Error"
+at = "src/supervisor-client.test.ts:433"
+asserts = 5
+proved = "第 4 個：等著的那一則"
+
+[[mutation]]
+id = "no-redraw-on-collision"
+how = "抽到還在等的號不重抽"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "    } while (this.#approvals.has(request));"
+new = "    } while (false);"
+
+[[proof]]
+id = "ts14-107"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 抽到還在等的號就重抽；一般核准也跳過被佔的號：每一則都等得到自己的回條"
+origin = "harness/apps/harness/src/supervisor-client.ts:245"
+behavior = "還在等的號不重用"
+mutation = "no-redraw-on-collision"
+why = "第二則拿到跟第一則同號"
+at = "src/supervisor-client.test.ts:462"
+asserts = 3
+proved = "第 1 個：四個號"
+
+[[mutation]]
+id = "answer-numbers-from-counter"
+how = "「結果不明」的編號也用從 1 數起的計數器"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "          : randomInt(2 ** 32);"
+new = "          : (this.#nextApproval = (this.#nextApproval + 1) >>> 0);"
+
+[[proof]]
+id = "ts14-108"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 前台重起：上一個前台同一題的 recorded 轉到這一個，不算這一份的"
+origin = "harness/apps/harness/src/supervisor-client.ts:244"
+behavior = "結果不明的編號不從 1 數起，重起前的回條對不上新的"
+mutation = "answer-numbers-from-counter"
+why = "兩個前台都編 1，舊回條了結了新的那一則"
+at = "src/supervisor-client.test.ts:492"
+asserts = 2
+proved = "第 1 個：舊回條不了結"
+
+[[mutation]]
+id = "recorded-reported-as-answered"
+how = "第一個記到的回成「已經有答案」並帶上這次送的選擇"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "      receipt.kind === 'unknown-outcome' && receipt.question === answer.question\n        ? receipt.result\n"
+new = "      receipt.kind === 'unknown-outcome' && receipt.question === answer.question\n        ? receipt.result.type === 'recorded'\n          ? { type: 'answered' as const, choices: answer.answers.map((a) => a.choice) }\n          : receipt.result\n"
+
+[[proof]]
+id = "ts14-109"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > answer 送出整份回答，回組合行程的結果：'recorded'"
+origin = "harness/apps/harness/src/supervisor-protocol.ts:50"
+behavior = "組合行程回 recorded 時 answer 原樣回它"
+feature = "recorded：第一個到的"
+mutation = "recorded-reported-as-answered"
+why = "回成 answered 帶選擇"
+at = "src/supervisor-client.test.ts:518"
+literal_note = "改壞是把兩種結果搞混（記下了當成已有答案），對任何 recorded 回條一樣，不看輸入內容"
+asserts = 2
+proved = "第 2 個：結果"
+
+[[mutation]]
+id = "repeated-collapsed-into-recorded"
+how = "跟記下的一樣的回成「記下了」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "      receipt.kind === 'unknown-outcome' && receipt.question === answer.question\n        ? receipt.result\n"
+new = "      receipt.kind === 'unknown-outcome' && receipt.question === answer.question\n        ? receipt.result.type === 'repeated'\n          ? { type: 'recorded' as const }\n          : receipt.result\n"
+
+[[proof]]
+id = "ts14-110"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > answer 送出整份回答，回組合行程的結果：'repeated'"
+origin = "harness/apps/harness/src/supervisor-protocol.ts:50"
+behavior = "組合行程回 repeated 時 answer 原樣回它"
+feature = "repeated：跟記下的一樣"
+mutation = "repeated-collapsed-into-recorded"
+why = "回成 recorded"
+at = "src/supervisor-client.test.ts:518"
+literal_note = "改壞是把 repeated 併進 recorded 這種正規化錯誤，不看輸入內容"
+asserts = 2
+proved = "第 2 個：結果"
+
+[[mutation]]
+id = "result-keeps-type-only"
+how = "結果只抄種類，漏了 choices"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "      receipt.kind === 'unknown-outcome' && receipt.question === answer.question\n        ? receipt.result\n"
+new = "      receipt.kind === 'unknown-outcome' && receipt.question === answer.question\n        ? ({ type: receipt.result.type } as UnknownOutcomeResult)\n"
+
+[[proof]]
+id = "ts14-111"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > answer 送出整份回答，回組合行程的結果：'answered'"
+origin = "harness/apps/harness/src/supervisor-protocol.ts:50"
+behavior = "answered 帶記下的 choices 回來"
+feature = "answered：別的答案先到了，帶 choices"
+mutation = "result-keeps-type-only"
+why = "choices 掉了"
+at = "src/supervisor-client.test.ts:518"
+asserts = 2
+proved = "第 2 個：結果"
+
+[[mutation]]
+id = "stale-reported-as-answered"
+how = "沒有這個問題的回成「別的答案先到了」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "      receipt.kind === 'unknown-outcome' && receipt.question === answer.question\n        ? receipt.result\n"
+new = "      receipt.kind === 'unknown-outcome' && receipt.question === answer.question\n        ? receipt.result.type === 'stale'\n          ? { type: 'answered' as const, choices: [] }\n          : receipt.result\n"
+
+[[proof]]
+id = "ts14-112"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > answer 送出整份回答，回組合行程的結果：'stale'"
+origin = "harness/apps/harness/src/supervisor-protocol.ts:50"
+behavior = "組合行程回 stale 時 answer 原樣回它"
+feature = "stale：沒有這個問題或清單對不上"
+mutation = "stale-reported-as-answered"
+why = "回成 answered"
+at = "src/supervisor-client.test.ts:518"
+literal_note = "改壞是把沒有這個問題併成已有答案，不看輸入內容"
+asserts = 2
+proved = "第 2 個：結果"
+
+[[proof]]
+id = "ts14-113"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > answer：沒有可記的組合行程、那條 thread 先 down、控制通道斷了都丟錯"
+origin = "harness/apps/harness/src/supervisor-client.ts:219"
+behavior = "控制通道斷了，answer 丟 SupervisorGoneError"
+mutation = "close-rejects-approvals-with-plain-error"
+why = "拿到的是一般 Error"
+at = "src/supervisor-client.test.ts:530"
+asserts = 3
+proved = "第 3 個：通道斷了"
+
+[[mutation]]
+id = "receipt-question-not-compared"
+how = "回條不比對是哪一題"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "      receipt.kind === 'unknown-outcome' && receipt.question === answer.question\n"
+new = "      receipt.kind === 'unknown-outcome'\n"
+
+[[proof]]
+id = "ts14-114"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 回條的種類或問題對不上在等的那一則：不了結它，記一行警告；對的到了照樣了結"
+origin = "harness/apps/harness/src/supervisor-client.ts:234"
+behavior = "問題對不上的回條不了結"
+mutation = "receipt-question-not-compared"
+why = "別題的回條了結了這一則"
+at = "src/supervisor-client.test.ts:549"
+asserts = 3
+proved = "第 1 個：還沒了結"
+
+[[mutation]]
+id = "down-resolves-every-nextdown"
+how = "任何一條 thread 的 down 都了結所有 nextDown"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "          if (waiter.threadId === event.threadId) waiter.resolve();"
+new = "          waiter.resolve();"
+
+[[proof]]
+id = "ts14-115"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > nextDown：只有那條的下一次 down 了結，逐出的也算；之前的不算"
+origin = "harness/apps/harness/src/supervisor-client.ts:278"
+behavior = "nextDown 只等那一條 thread 的 down"
+mutation = "down-resolves-every-nextdown"
+why = "b 的 down 了結了 a 的等待"
+at = "src/supervisor-client.test.ts:567"
+asserts = 2
+proved = "第 1 個：b 的不算"
+
+[[mutation]]
+id = "close-rejects-nextdown-with-plain-error"
+how = "控制通道斷了時，在等的 nextDown 拿到一般的 Error"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "    for (const waiter of [...this.#downWaiters]) waiter.reject(error);"
+new = "    for (const waiter of [...this.#downWaiters]) waiter.reject(new Error(error.message));"
+
+[[proof]]
+id = "ts14-116"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > nextDown：signal 中止以它的原因拒絕；控制通道斷了丟 SupervisorGoneError，之後的也是"
+origin = "harness/apps/harness/src/supervisor-client.ts:280"
+behavior = "控制通道斷了，在等的 nextDown 丟 SupervisorGoneError"
+mutation = "close-rejects-nextdown-with-plain-error"
+why = "拿到的是一般 Error"
+at = "src/supervisor-client.test.ts:581"
+asserts = 4
+proved = "第 3 個：等著的那一則"
+
+[[mutation]]
+id = "partial-frame-dropped"
+how = "不滿一框的剩餘位元組沒留到下一段"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "      this.#buffer = Buffer.from(taken.rest);"
+new = "      this.#buffer = Buffer.alloc(0);"
+
+[[proof]]
+id = "ts14-117"
+test = "ts:src/supervisor-client.test.ts > SupervisorClient > 一框拆成好幾段送來也解得開"
+origin = "harness/apps/harness/src/sandbox-protocol.ts:214"
+behavior = "控制通道的框拆段送來照樣解"
+mutation = "partial-frame-dropped"
+why = "每段剩下的位元組丟掉，一框也湊不齊"
+at = "src/supervisor-client.test.ts:596"
+asserts = 2
+proved = "第 1 個：token"
+
+[[mutation]]
+id = "hello-not-sent-on-construct"
+how = "建構時漏了先送自己的 hello"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "    this.#send({ type: 'hello', version: PROTOCOL_VERSION });\n"
+new = ""
+
+[[proof]]
+id = "ts14-118"
+test = "ts:src/supervisor-client.test.ts > hello > 一建構就先送自己的 hello；監督行程的 hello 帶來 token"
+origin = "harness/apps/harness/src/supervisor-client.ts:11"
+behavior = "建構時先送自己的 hello"
+mutation = "hello-not-sent-on-construct"
+why = "什麼都沒送"
+at = "src/supervisor-client.test.ts:605"
+asserts = 3
+proved = "第 1 個：送出的 hello"
+
+[[mutation]]
+id = "bad-first-frame-still-applied"
+how = "第一框不是 hello 時，斷線之後還把那一框當事件套用"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "          this.#close();\n          return;\n        }\n        this.#hostToken = event.token;"
+new = "          this.#close();\n          if (event.type !== 'hello') this.#apply(event);\n          return;\n        }\n        this.#hostToken = event.token;"
+
+[[proof]]
+id = "ts14-119"
+test = "ts:src/supervisor-client.test.ts > hello > 第一框不是 hello：控制通道當成斷了"
+origin = "harness/apps/harness/src/supervisor-client.ts:12"
+behavior = "第一框不是 hello 時通道當壞的，那一框不生效"
+feature = "第一框是別的事件（up）"
+mutation = "bad-first-frame-still-applied"
+why = "那顆 up 進了行程表"
+at = "src/supervisor-client.test.ts:620"
+asserts = 4
+proved = "第 2 個：表上沒有"
+
+[[mutation]]
+id = "token-taken-before-version-check"
+how = "先收下 token 才驗版本"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        if (event.type !== 'hello' || event.version !== PROTOCOL_VERSION) {\n"
+new = "        if (event.type === 'hello') this.#hostToken = event.token;\n        if (event.type !== 'hello' || event.version !== PROTOCOL_VERSION) {\n"
+
+[[proof]]
+id = "ts14-120"
+test = "ts:src/supervisor-client.test.ts > hello > 第一框版本不對：控制通道當成斷了"
+origin = "harness/apps/harness/src/supervisor-client.ts:12"
+behavior = "版本不對的 hello 不收它的 token"
+feature = "hello 的版本不對"
+mutation = "token-taken-before-version-check"
+why = "通道斷了，token 卻留著"
+at = "src/supervisor-client.test.ts:621"
+asserts = 4
+proved = "第 3 個：沒有 token"
+
+[[mutation]]
+id = "undecodable-first-frame-falls-through"
+how = "第一框解不開、斷線後漏了 return"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "          this.#warn(`[supervisor] 第一框解不開：${String(error)}`);\n          this.#close();\n          return;\n"
+new = "          this.#warn(`[supervisor] 第一框解不開：${String(error)}`);\n          this.#close();\n"
+
+[[proof]]
+id = "ts14-121"
+test = "ts:src/supervisor-client.test.ts > hello > 第一框解不開：控制通道當成斷了"
+origin = "harness/apps/harness/src/supervisor-client.ts:12"
+behavior = "第一框解不開當控制通道壞了，之後不再當一般事件處理"
+mutation = "undecodable-first-frame-falls-through"
+why = "又多記一行「略過」"
+at = "src/supervisor-client.test.ts:630"
+asserts = 2
+proved = "第 2 個：只有一行警告"
+
+[[mutation]]
+id = "later-hello-replaces-token"
+how = "之後又來的 hello 換掉了 token"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "        this.#warn('[supervisor] 又收到一次 hello，略過');\n"
+new = "        this.#hostToken = event.token;\n        this.#warn('[supervisor] 又收到一次 hello，略過');\n"
+
+[[proof]]
+id = "ts14-122"
+test = "ts:src/supervisor-client.test.ts > hello > 之後又來的 hello 不換 token、記一行"
+origin = "harness/apps/harness/src/supervisor-client.ts:11"
+behavior = "只認第一框 hello 帶的 token"
+mutation = "later-hello-replaces-token"
+why = "token 被第二顆換掉"
+at = "src/supervisor-client.test.ts:637"
+asserts = 2
+proved = "第 1 個：token 不變"
+
+[[mutation]]
+id = "ready-not-sent"
+how = "ready 沒有送出任何框"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "    this.#send({ type: 'ready' });\n"
+new = ""
+
+[[proof]]
+id = "ts14-123"
+test = "ts:src/supervisor-client.test.ts > ready > 送一顆 ready"
+origin = "harness/apps/harness/src/supervisor-client.ts:125"
+behavior = "serve 起好時送一顆 ready"
+mutation = "ready-not-sent"
+why = "沒送"
+at = "src/supervisor-client.test.ts:647"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "stop-callback-not-called"
+how = "收到停機直接回，沒叫停收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "      await this.#onStopAdmission?.();\n"
+new = ""
+
+[[proof]]
+id = "ts14-124"
+test = "ts:src/supervisor-client.test.ts > stop-admission > 先停收，再回 admission-stopped"
+origin = "harness/apps/harness/src/supervisor-client.ts:13"
+behavior = "收到 stop-admission 先叫停收"
+mutation = "stop-callback-not-called"
+why = "回呼沒被叫到"
+at = "src/supervisor-client.test.ts:657"
+asserts = 2
+proved = "第 1 個：停收叫過"
+
+[[mutation]]
+id = "stop-callback-not-awaited"
+how = "停收回的 Promise 沒等就回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "      await this.#onStopAdmission?.();\n"
+new = "      void this.#onStopAdmission?.();\n"
+
+[[proof]]
+id = "ts14-125"
+test = "ts:src/supervisor-client.test.ts > stop-admission > onStopAdmission 回的 Promise 落定之前不回 admission-stopped"
+origin = "harness/apps/harness/src/supervisor-client.ts:55"
+behavior = "停收的 Promise 落定之前不回"
+mutation = "stop-callback-not-awaited"
+why = "還沒落定就回了"
+at = "src/supervisor-client.test.ts:671"
+asserts = 2
+proved = "第 1 個：還沒回"
+
+[[mutation]]
+id = "stop-failure-skips-reply"
+how = "停收失敗就不回 admission-stopped"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "      this.#warn(`[supervisor] 停准入失敗：${String(error)}`);\n"
+new = "      this.#warn(`[supervisor] 停准入失敗：${String(error)}`);\n      return;\n"
+
+[[proof]]
+id = "ts14-126"
+test = "ts:src/supervisor-client.test.ts > stop-admission > onStopAdmission 失敗照樣回，不讓監督行程等到逾時"
+origin = "harness/apps/harness/src/supervisor-client.ts:55"
+behavior = "停收失敗也照樣回"
+mutation = "stop-failure-skips-reply"
+why = "失敗就不回"
+at = "src/supervisor-client.test.ts:683"
+asserts = 2
+proved = "第 1 個：照樣回"
+
+[[mutation]]
+id = "reply-only-with-callback"
+how = "沒給回呼就不回 admission-stopped"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "    try {\n      await this.#onStopAdmission?.();"
+new = "    if (this.#onStopAdmission === undefined) return;\n    try {\n      await this.#onStopAdmission?.();"
+
+[[proof]]
+id = "ts14-127"
+test = "ts:src/supervisor-client.test.ts > stop-admission > 沒給 onStopAdmission 也照回"
+origin = "harness/apps/harness/src/supervisor-client.ts:55"
+behavior = "沒給回呼時收到就回"
+mutation = "reply-only-with-callback"
+why = "沒給回呼就不回"
+at = "src/supervisor-client.test.ts:691"
+asserts = 1
+proved = "唯一的斷言"
