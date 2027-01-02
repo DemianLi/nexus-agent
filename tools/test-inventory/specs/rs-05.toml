@@ -797,7 +797,7 @@ why = "換樹後跟冷啟動後一棵的樣子真的不同（b、c 綁到的依�
 at = "host/tests/kernel_cycles.rs:504"
 asserts = 1
 proved = "swap 裡樣子的比對"
-top = "host/tests/kernel_cycles.rs:428"
+top = "host/tests/kernel_cycles.rs:427"
 at_note = "比對寫在輔助函式 swap 裡，由第 504 行呼叫"
 rows = 20000
 
@@ -2927,3 +2927,7 @@ why = "紅在預期的行，但改壞弄壞的是宿主不經綁定讀服務，�
 [[note]]
 run = "rs-05-0152"
 why = "紅在預期的行，但改壞弄壞的是「必要依賴繞成一圈要整份退回」，不是名稱講的「都停得下來」（覆核退回）；改用 cuts-never-cut"
+
+[[note]]
+run = "rs-05-0160"
+why = "紅在第 504 行呼叫的 swap，但比對是第 427 行（樹的樣子），規格的 top 還寫著切邊清單那一行 428；樣子真的不同，照 427 改掉重跑"
