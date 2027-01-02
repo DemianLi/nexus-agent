@@ -1124,3 +1124,531 @@ why = "同 0035"
 [[note]]
 run = "ts-14-0059"
 why = "紅如預期；check 要求為改壞裡的 utf8 補 literal_note，指紋改了，重跑"
+
+# ── session-log-durability.test.ts ──
+
+[[mutation]]
+id = "lines-numbered-per-batch"
+how = "寫檔時把批內的索引當成 seq 寫出去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  return events.map((event) => `${JSON.stringify(event)}\\n`).join('');"
+new = "  return events.map((event, seq) => `${JSON.stringify({ ...event, seq })}\\n`).join('');"
+
+[[proof]]
+id = "ts14-053"
+test = "ts:src/session-log-durability.test.ts > --session-log 給了 > 日誌寫成 jsonl，seq 從 0 連續，事件讀得回來"
+origin = "docs/reference/session-log.md:29"
+behavior = "落盤的事件一行一筆，seq 從 0 連續"
+mutation = "lines-numbered-per-batch"
+why = "每一批都從 0 重編，檔裡的 seq 重複"
+at = "src/session-log-durability.test.ts:102"
+asserts = 5
+proved = "第 3 個：seq 連續"
+
+[[mutation]]
+id = "header-line-drops-cwd"
+how = "header 行漏寫 cwd"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  const line: JsonlHeaderLine = { type: 'session', ...header };"
+new = "  const line: JsonlHeaderLine = { type: 'session', ...header, cwd: undefined };"
+
+[[proof]]
+id = "ts14-054"
+test = "ts:src/session-log-durability.test.ts > --session-log 給了 > header 行帶格式版本與身分"
+origin = "docs/reference/session-log.md:65"
+behavior = "header 記下執行目錄與身分"
+mutation = "header-line-drops-cwd"
+why = "讀回的 header 沒有 cwd"
+at = "src/session-log-durability.test.ts:117"
+asserts = 5
+proved = "第 3 個：header.cwd"
+
+[[mutation]]
+id = "banner-prints-dir-name"
+how = "啟動那一行只印 run 目錄的名字，不印完整路徑"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli.ts"
+old = "          ? `會話日誌：${sessionStore.directory}`\n"
+new = "          ? `會話日誌：${sessionStore.directory.split('/').pop()}`\n"
+
+[[proof]]
+id = "ts14-055"
+test = "ts:src/session-log-durability.test.ts > --session-log 給了 > 披露那一行說得出寫去哪"
+origin = "docs/operations/session-log.md:48"
+behavior = "啟動輸出的「會話日誌：」那一行指得出寫到哪"
+mutation = "banner-prints-dir-name"
+why = "只印目錄名，給的根不在輸出裡"
+at = "src/session-log-durability.test.ts:126"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "run-dir-named-by-date"
+how = "run 目錄只用日期命名，拿掉時分秒與隨機尾碼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "    `${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`,"
+new = "    new Date().toISOString().slice(0, 10),"
+
+[[proof]]
+id = "ts14-056"
+test = "ts:src/session-log-durability.test.ts > --session-log 給了 > 跑兩次不會撞——每一次組裝各自一個 run 目錄"
+origin = "docs/reference/session-log.md:33"
+behavior = "CLI 每次啟動各建一個自己的目錄"
+mutation = "run-dir-named-by-date"
+why = "同一天兩次落在同一個目錄，第二次撞名拋錯"
+at = "src/session-log-durability.test.ts:132"
+at_note = "紅在第二次跑的那一行拋錯：不撞就是跑得完，撞名時這一行拋"
+asserts = 3
+rows = 2
+proved = "第二次跑得完"
+
+[[mutation]]
+id = "banner-prints-sessions-root"
+how = "啟動那一行印的是日誌根，不是這一次的 run 目錄"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli.ts"
+old = "          ? `會話日誌：${sessionStore.directory}`\n"
+new = "          ? `會話日誌：${dirname(sessionStore.directory)}`\n"
+
+[[proof]]
+id = "ts14-057"
+test = "ts:src/session-log-durability.test.ts > --session-log 沒給 > 寫進 harness home 底下的 sessions，披露講得出那個位置，cwd 裡什麼都沒有"
+origin = "docs/operations/session-log.md:82"
+behavior = "沒給 --session-log 時寫進 home 的 sessions 底下，啟動輸出講得出是哪一個 run 目錄"
+mutation = "banner-prints-sessions-root"
+why = "印出的是 sessions 根，後面沒有 run 目錄那一段"
+at = "src/session-log-durability.test.ts:168"
+asserts = 4
+proved = "第 2 個：輸出含完整的 run 目錄"
+
+[[mutation]]
+id = "session-dir-mode-world-readable"
+how = "建日誌目錄的權限寫成 0755"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "const DIR_MODE = 0o700;"
+new = "const DIR_MODE = 0o755;"
+
+[[proof]]
+id = "ts14-058"
+test = "ts:src/session-log-durability.test.ts > --session-log 沒給 > home 是這一次才建的話，一路都是 0700，檔是 0600"
+origin = "docs/reference/session-log.md:7"
+behavior = "自己建的日誌目錄是 0700"
+mutation = "session-dir-mode-world-readable"
+why = "home 底下建出來的目錄是 0755"
+at = "src/session-log-durability.test.ts:184"
+asserts = 3
+rows = 7
+proved = "目錄迴圈的第 1 個"
+
+[[mutation]]
+id = "default-dir-created-eagerly"
+how = "給了 --session-log 也先把預設的日誌目錄建起來"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "  if (invocation.sessionLog !== undefined) {\n    return outsideWorkspace("
+new = "  if (invocation.sessionLog !== undefined) {\n    process.getBuiltinModule('node:fs').mkdirSync(harnessSessionsDir(env), { recursive: true });\n    return outsideWorkspace("
+
+[[proof]]
+id = "ts14-059"
+test = "ts:src/session-log-durability.test.ts > --session-log 沒給 > 給了 --session-log 就只寫那裡，home 底下一個目錄都不開"
+origin = "docs/reference/session-log.md:11"
+behavior = "--session-log 換了位置，預設的 sessions 不建"
+mutation = "default-dir-created-eagerly"
+why = "給了旗標仍建了 home/sessions"
+at = "src/session-log-durability.test.ts:196"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "default-root-not-checked"
+how = "預設的日誌根漏了「不能在 --workspace 底下」那道檢查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "  return outsideWorkspace(\n    harnessSessionsDir(env),"
+new = "  if (env !== undefined) return harnessSessionsDir(env);\n  return outsideWorkspace(\n    harnessSessionsDir(env),"
+
+[[proof]]
+id = "ts14-060"
+test = "ts:src/session-log-durability.test.ts > --session-log 沒給 > 預設值指到 --workspace 底下時當場拒絕，訊息講得出路徑從哪來、怎麼繞"
+origin = "docs/reference/session-log.md:23"
+behavior = "預設的日誌根落在 --workspace 底下時拒絕"
+mutation = "default-root-not-checked"
+why = "預設根不檢查就回傳，不拋"
+at = "src/session-log-durability.test.ts:202"
+asserts = 2
+proved = "第 1 個：拒絕"
+
+[[mutation]]
+id = "journal-created-when-absent"
+how = "CLI 啟動時照 serve 那樣建空的變更紀錄"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli.ts"
+old = "    createWhenAbsent: false,\n  });"
+new = "    createWhenAbsent: true,\n  });"
+
+[[proof]]
+id = "ts14-061"
+test = "ts:src/session-log-durability.test.ts > --session-log 沒給 > 端到端：預設的根落在 --workspace 底下時，什麼都還沒建就拒絕"
+origin = "harness/apps/harness/src/cli.ts:1080"
+behavior = "預設根被拒絕的啟動，home 連目錄都不建"
+mutation = "journal-created-when-absent"
+why = "拒絕照舊，但工作區底下的 home 已經被建出來"
+at = "src/session-log-durability.test.ts:217"
+asserts = 2
+proved = "第 2 個：工作區仍是空的"
+
+[[mutation]]
+id = "default-root-resolved-unconditionally"
+how = "不管續接或落盤關掉，啟動都先解析一次日誌根"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli.ts"
+old = "  const resumeDir = resolveResumeDir(invocation, options.cwd ?? process.cwd());\n  // 後端講話"
+new = "  const resumeDir = resolveResumeDir(invocation, options.cwd ?? process.cwd());\n  resolveSessionLogDir(invocation, options.cwd ?? process.cwd(), options.env ?? process.env);\n  // 後端講話"
+
+[[proof]]
+id = "ts14-062"
+test = "ts:src/session-log-durability.test.ts > --session-log 沒給 > --resume 不看預設的根：它落在 --workspace 底下也照樣接得回來"
+origin = "harness/apps/harness/src/cli.ts:1146"
+behavior = "續接不解析預設根，預設根在工作區裡也接得回來"
+mutation = "default-root-resolved-unconditionally"
+why = "續接也去解析預設根，被擋下拋錯"
+at = "src/session-log-durability.test.ts:227"
+at_note = "紅在續接那一行拋錯：接得回來就是這一行跑得完"
+asserts = 2
+proved = "續接跑得完"
+
+[[proof]]
+id = "ts14-063"
+test = "ts:src/session-log-durability.test.ts > 清單把落盤關掉 > 一個位元組都不寫：home 不建、cwd 是空的，披露講只在記憶體裡與是哪一列"
+origin = "harness/apps/harness/src/cli.ts:1080"
+behavior = "落盤關掉時 home 連目錄都不建"
+mutation = "journal-created-when-absent"
+why = "啟動時建了變更紀錄，home 出現"
+at = "src/session-log-durability.test.ts:253"
+asserts = 5
+proved = "第 4 個：home 不存在"
+
+[[proof]]
+id = "ts14-064"
+test = "ts:src/session-log-durability.test.ts > 清單把落盤關掉 > 預設的根落在 --workspace 底下也不擋：關掉的時候根本不解析它"
+origin = "harness/apps/harness/src/cli.ts:1147"
+behavior = "落盤關掉時不解析日誌根，不因它在工作區裡而擋下"
+mutation = "default-root-resolved-unconditionally"
+why = "照樣解析，啟動被擋下"
+at = "src/session-log-durability.test.ts:260"
+at_note = "紅在啟動那一行拋錯：不擋就是這一行跑得完"
+asserts = 2
+proved = "啟動跑得完"
+
+[[mutation]]
+id = "off-message-drops-row-name"
+how = "續接被擋的訊息不再點名是哪一列關掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "      ? '清單上 `session-persistence` 那一列關掉了（`disabled: true`），這一次會話日誌只在記憶體裡'"
+new = "      ? '落盤關掉了（`disabled: true`），這一次會話日誌只在記憶體裡'"
+
+[[proof]]
+id = "ts14-065"
+test = "ts:src/session-log-durability.test.ts > 清單把落盤關掉 > --resume 當場拒絕，點名那一列；那個 run 目錄一個位元組都沒動"
+origin = "docs/reference/session-log.md:51"
+behavior = "落盤關掉時 --resume 啟動失敗，訊息點名那一列"
+mutation = "off-message-drops-row-name"
+why = "訊息只剩「落盤關掉了」，比不到列名"
+at = "src/session-log-durability.test.ts:277"
+literal_note = "改壞是把訊息裡的列名拿掉；跟測試比的是同一句產品訊息，不認任何輸入"
+asserts = 3
+proved = "第 1 個：拒絕訊息點名列"
+
+[[mutation]]
+id = "off-allows-session-log-flag"
+how = "落盤關掉時 --session-log 的矛盾檢查寫成只擋空字串"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "  if (invocation.sessionLog !== undefined) {\n    throw new Error(\n      `--session-log 跟設定矛盾"
+new = "  if (invocation.sessionLog === '') {\n    throw new Error(\n      `--session-log 跟設定矛盾"
+
+[[proof]]
+id = "ts14-066"
+test = "ts:src/session-log-durability.test.ts > 清單把落盤關掉 > --session-log 當場拒絕，那個目錄沒被建出來"
+origin = "docs/reference/session-log.md:51"
+behavior = "落盤關掉時給 --session-log 啟動失敗"
+mutation = "off-allows-session-log-flag"
+why = "矛盾的旗標被放行，跑完不拋"
+at = "src/session-log-durability.test.ts:288"
+asserts = 2
+proved = "第 1 個：拒絕"
+
+[[mutation]]
+id = "flag-root-not-checked"
+how = "--session-log 給的目錄漏了工作區檢查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "    return outsideWorkspace(invocation.sessionLog, invocation.workspace, cwd, '--session-log');"
+new = "    return resolve(cwd, invocation.sessionLog);"
+
+[[proof]]
+id = "ts14-067"
+test = "ts:src/session-log-durability.test.ts > 日誌不落在 agent 的工作區裡 > 指到 --workspace 底下時當場拒絕，訊息指得出兩個路徑"
+origin = "docs/reference/session-log.md:23"
+behavior = "--session-log 指到 --workspace 底下時啟動失敗"
+mutation = "flag-root-not-checked"
+why = "旗標給的目錄不檢查，跑完不拋"
+at = "src/session-log-durability.test.ts:299"
+asserts = 2
+proved = "第 1 個：拒絕"
+
+[[mutation]]
+id = "workspace-itself-allowed"
+how = "日誌目錄等於工作區本身時放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "  if (isWithin(workspace, directory)) {"
+new = "  if (directory !== workspace && isWithin(workspace, directory)) {"
+
+[[proof]]
+id = "ts14-068"
+test = "ts:src/session-log-durability.test.ts > 日誌不落在 agent 的工作區裡 > 工作區本身也算在底下"
+origin = "docs/reference/session-log.md:23"
+behavior = "日誌目錄就是工作區本身也算在底下"
+mutation = "workspace-itself-allowed"
+why = "相等的情形被放行"
+at = "src/session-log-durability.test.ts:307"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "workspace-parent-used-for-check"
+how = "比對的範圍取成工作區的上一層"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "  if (isWithin(workspace, directory)) {"
+new = "  if (isWithin(resolve(workspace, '..'), directory)) {"
+
+[[proof]]
+id = "ts14-069"
+test = "ts:src/session-log-durability.test.ts > 日誌不落在 agent 的工作區裡 > 兩個目錄分開時跑得完，而且工作區裡一個日誌檔都沒有"
+origin = "docs/reference/session-log.md:23"
+behavior = "兩個目錄分開時不擋"
+mutation = "workspace-parent-used-for-check"
+why = "兩個暫存目錄是兄弟，比上一層就被當成在裡面而拒絕"
+at = "src/session-log-durability.test.ts:315"
+at_note = "紅在啟動那一行拋錯：名稱的「跑得完」就是這一行"
+asserts = 4
+proved = "啟動跑得完"
+
+[[mutation]]
+id = "no-workspace-means-cwd"
+how = "沒給 --workspace 時拿目前目錄當工作區"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "  const workspace = resolveWorkspaceRoot(workspacePath, cwd);\n  if (workspace === undefined) return directory;"
+new = "  const workspace = resolveWorkspaceRoot(workspacePath ?? '.', cwd);\n  if (workspace === undefined) return directory;"
+
+[[proof]]
+id = "ts14-070"
+test = "ts:src/session-log-durability.test.ts > 日誌不落在 agent 的工作區裡 > 沒有 --workspace 時不擋——沒有圍籬就沒有「在裡面」"
+origin = "harness/apps/harness/src/assembly-root.ts:523"
+behavior = "沒給 --workspace 時不做在不在裡面的檢查"
+mutation = "no-workspace-means-cwd"
+why = "相對路徑落在目前目錄底下，被拒絕"
+at = "src/session-log-durability.test.ts:327"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "special-chars-flattened-to-underscore"
+how = "目錄名的特殊字元壓成底線，不做跳脫"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-filename.ts"
+old = "      : `~${code.toString(16).toUpperCase().padStart(4, '0')}`;"
+new = "      : '_';"
+
+[[proof]]
+id = "ts14-071"
+test = "ts:src/session-log-durability.test.ts > 檔名基底是單射的 > 壓平後同名的 id 各自一個檔"
+origin = "docs/reference/session-log.md:35"
+behavior = "特殊字元用跳脫寫，不同 id 落在不同目錄"
+mutation = "special-chars-flattened-to-underscore"
+why = "三個 id 都變成 a_b，第二個 create 撞名"
+at = "src/session-log-durability.test.ts:363"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "slash-flattened-to-underscore"
+how = "斜線另外壓成底線"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-filename.ts"
+old = "    out += /^[A-Za-z0-9._-]$/.test(char)\n      ? char"
+new = "    out += char === '/'\n      ? '_'\n      : /^[A-Za-z0-9._-]$/.test(char)\n      ? char"
+
+[[proof]]
+id = "ts14-072"
+test = "ts:src/session-log-durability.test.ts > 檔名基底是單射的 > subagent 的斜線還是不會變成子目錄，而且還讀得懂"
+origin = "docs/reference/session-log.md:35"
+behavior = "斜線寫成 ~ 加四位十六進位，不變成子目錄"
+mutation = "slash-flattened-to-underscore"
+why = "目錄名變成 cli_run-1"
+at = "src/session-log-durability.test.ts:368"
+asserts = 2
+proved = "第 1 個：目錄名"
+
+[[mutation]]
+id = "escaped-sequences-not-reencoded"
+how = "看起來已經跳脫過的 ~XXXX 不再編碼"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-filename.ts"
+old = "    out += /^[A-Za-z0-9._-]$/.test(char)\n"
+new = "    out += /^[A-Za-z0-9._-]$/.test(char) || (char === '~' && /^[0-9A-F]{4}/.test(raw.slice(index + 1)))\n"
+
+[[proof]]
+id = "ts14-073"
+test = "ts:src/session-log-durability.test.ts > 檔名基底是單射的 > 自己就帶跳脫字元的 id 不會撞上被編碼出來的那個"
+origin = "harness/packages/nexus-core/src/session-filename.ts:74"
+behavior = "~ 本身也要編碼，字面帶跳脫樣子的 id 不撞別人"
+mutation = "escaped-sequences-not-reencoded"
+why = "a~007Eb 原樣通過，撞上 a~b 編出來的名字"
+at = "src/session-log-durability.test.ts:376"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "dir-name-lowercased"
+how = "目錄名一律轉小寫"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-filename.ts"
+old = "  const encoded = encodeSegment(id);\n  if (encoded.length <= MAX_DIRECTORY_NAME_LENGTH) return encoded;"
+new = "  const encoded = encodeSegment(id).toLowerCase();\n  if (encoded.length <= MAX_DIRECTORY_NAME_LENGTH) return encoded;"
+
+[[proof]]
+id = "ts14-074"
+test = "ts:src/session-log-durability.test.ts > 檔名基底是單射的 > 只差大小寫的短 id：分大小寫的檔案系統上各自一個目錄，不分的上面後建的那一份報撞名、不覆寫"
+origin = "harness/packages/nexus-core/src/session-filename.ts:77"
+behavior = "分大小寫的檔案系統上只差大小寫的 id 各自一個目錄"
+mutation = "dir-name-lowercased"
+why = "兩個 id 落在同一個目錄，第二個撞名"
+at = "src/session-log-durability.test.ts:389"
+asserts = 2
+proved = "Linux 走的那一支"
+
+[[mutation]]
+id = "digest-of-truncated-prefix"
+how = "摘要算在截短後的前綴上"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-filename.ts"
+old = "  const digest = createHash('sha256').update(id)"
+new = "  const digest = createHash('sha256').update(encoded.slice(0, TRUNCATED_PREFIX_LENGTH))"
+
+[[proof]]
+id = "ts14-075"
+test = "ts:src/session-log-durability.test.ts > 檔名基底是單射的 > 超長的 id 截短之後仍然分得開"
+origin = "harness/packages/nexus-core/src/session-filename.ts:117"
+behavior = "長 id 的摘要算在原始 id 上，截短後仍分得開"
+mutation = "digest-of-truncated-prefix"
+why = "兩個長 id 前綴相同，摘要也相同，第二個撞名"
+at = "src/session-log-durability.test.ts:397"
+at_note = "紅在建兩份的那一行拋撞名：分得開就是兩份都建得出來"
+asserts = 2
+rows = 2
+proved = "兩個名字各自建得出來"
+
+[[mutation]]
+id = "create-ignores-disk"
+how = "create 的撞名檢查只看行程內還沒寫出的，不看磁碟"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      if (context.pending.has(snapshot.id) || existsOnDisk(directory, snapshot.id)) {"
+new = "      if (context.pending.has(snapshot.id)) {"
+
+[[proof]]
+id = "ts14-076"
+test = "ts:src/session-log-durability.test.ts > 後端的兩條拒絕 > 撞名時拒絕：不覆寫、也不續寫——create 當下就拒，開著時續接被租約擋"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:28"
+behavior = "磁碟上已經有這份時 create 當下拒絕"
+mutation = "create-ignores-disk"
+why = "寫過第一批後 pending 已清掉，第二次 create 不拋"
+at = "src/session-log-durability.test.ts:422"
+asserts = 4
+proved = "第 1 個：開著時再 create"
+
+[[mutation]]
+id = "contiguity-only-rejects-duplicates"
+how = "連續性檢查只擋重號，不擋缺號"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "    if (event.seq !== expected) {\n      throw new Error(\n        `會話 \"${id}\" 的這一批不連續"
+new = "    if (event.seq < expected) {\n      throw new Error(\n        `會話 \"${id}\" 的這一批不連續"
+
+[[proof]]
+id = "ts14-077"
+test = "ts:src/session-log-durability.test.ts > 後端的兩條拒絕 > seq 不連續時拒絕，訊息說得出應該是幾"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:492"
+behavior = "一批的 seq 要從 next-seq 接續，缺號拒絕"
+mutation = "contiguity-only-rejects-duplicates"
+why = "seq 3 比 0 大被放行"
+at = "src/session-log-durability.test.ts:436"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "flush-open-check-missing"
+how = "flush 漏了檢查把手是否已關"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  async flush(): Promise<void> {\n    this.#assertOpen();"
+new = "  async flush(): Promise<void> {"
+
+[[proof]]
+id = "ts14-078"
+test = "ts:src/session-log-durability.test.ts > 後端的兩條拒絕 > 關掉之後每個操作都拒絕"
+origin = "harness/packages/nexus-core/src/session-store.ts:964"
+behavior = "把手關掉後再叫 flush 要拒絕"
+mutation = "flush-open-check-missing"
+why = "關掉後 flush 正常完成"
+at = "src/session-log-durability.test.ts:450"
+asserts = 1
+proved = "唯一的斷言（flush）"
+
+[[mutation]]
+id = "unknown-event-treated-as-torn-tail"
+how = "不認得的必需事件當成壞行，照撕裂尾巴丟掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "        throw new SessionEventUnsupportedError(\n          id,\n          options.version,\n          seq as number,\n          type,\n          options.location,\n        );"
+new = "        problem ??= `第 ${lineNumber} 行的種類不認得`;"
+
+[[proof]]
+id = "ts14-079"
+test = "ts:src/session-log-durability.test.ts > --resume 碰到不認得的事件種類 > 沒標可忽略：當場拒絕，點名種類與第幾筆；日誌一個位元組都沒動"
+origin = "docs/internals/session-log.md:95"
+behavior = "尾端一行是不認得又沒標可忽略的事件時拒絕續接，不當壞尾丟掉"
+mutation = "unknown-event-treated-as-torn-tail"
+why = "那一行被當撕裂尾巴丟掉，續接成功"
+at = "src/session-log-durability.test.ts:477"
+asserts = 2
+proved = "第 1 個：拒絕"
+
+[[mutation]]
+id = "resume-ignores-ignorable-flag"
+how = "讀盤判不認得的種類時漏傳 ignorable"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      if (isUnreadableSessionEvent({ type, ignorable })) {"
+new = "      if (isUnreadableSessionEvent({ type, ignorable: undefined })) {"
+
+[[proof]]
+id = "ts14-080"
+test = "ts:src/session-log-durability.test.ts > --resume 碰到不認得的事件種類 > 標了 ignorable: true：接得回來，那一行原樣留著，新事件接在它後面、seq 連續"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1224"
+behavior = "標了 ignorable 的不認得事件不擋續接"
+mutation = "resume-ignores-ignorable-flag"
+why = "可忽略的那一行也被拒，續接拋錯"
+at = "src/session-log-durability.test.ts:500"
+at_note = "紅在續接那一行拋錯：名稱的「接得回來」就是這一行"
+asserts = 6
+proved = "續接跑得完"
