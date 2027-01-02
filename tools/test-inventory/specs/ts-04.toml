@@ -1791,3 +1791,229 @@ why = "收掉之後工具還在"
 at = "src/kernel-conformance.integration.batch5a.test.ts:280"
 asserts = 10
 proved = "第六個：工具歸零"
+
+# ── kernel-conformance.integration.batch5b.test.ts ──
+
+[[mutation]]
+id = "workspace-changes-not-listening"
+how = "workspace-changes 的 `apply` 漏了掛事件的訂閱"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-workspace-changes/src/index.ts"
+old = "      listenWorkspaceChanges(handles.events, recorders);\n"
+new = "      void listenWorkspaceChanges;\n"
+
+[[mutation]]
+id = "leaf-allows-any-subscription"
+how = "葉子交給 handle 的訂閱清單不照宣告，什麼事件都放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = "subscribes: module.subscribes ?? [],"
+new = "subscribes: { includes: () => true } as never,"
+
+[[mutation]]
+id = "workspace-changes-diff-empty"
+how = "逐檔比較的讀取沒接到記錄器，一律回沒有"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-workspace-changes/src/index.ts"
+old = "recorders.get(log.sessionId)?.diff(seq, index, abort) ?? Promise.resolve(undefined),"
+new = "Promise.resolve(undefined),"
+
+[[proof]]
+id = "b5b-1"
+test = "ts:src/kernel-conformance.integration.batch5b.test.ts > 批 5b 的新一致性套件：真的內核加真的葉子（#3554） > workspace-changes（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:14"
+behavior = "workspace-changes 過全部格子；其中宣告的事件都要接上"
+mutation = "workspace-changes-not-listening"
+why = "宣告了 hook 卻沒接，`hooks-schema` 紅"
+at = "src/kernel-conformance.integration.batch5b.test.ts:144"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b5b-2"
+test = "ts:src/kernel-conformance.integration.batch5b.test.ts > 批 5b 的新一致性套件：真的內核加真的葉子（#3554） > 突變：manifest 的 subscribes 拿掉 agent/turn-stopping → 掛不上來，unload 紅"
+origin = "harness/apps/harness/src/kernel-conformance.ts:11"
+behavior = "沒宣告訂閱的事件掛不上，插件掛不起來"
+mutation = "leaf-allows-any-subscription"
+why = "沒宣告也訂得到，掛得上來，`unload` 格不紅"
+at = "src/kernel-conformance.integration.batch5b.test.ts:159"
+asserts = 3
+proved = "第二個：unload 紅"
+
+[[proof]]
+id = "b5b-3"
+test = "ts:src/kernel-conformance.integration.batch5b.test.ts > 批 5b 在組合模式的 serve（真的組合行程加真的對話行程） > 掛上、跑一輪改檔、兩條路由讀得到那一輪的摘要與比較"
+origin = "harness/packages/nexus-plugin-workspace-changes/src/index.ts:9"
+behavior = "那一輪的逐檔比較讀得到"
+mutation = "workspace-changes-diff-empty"
+why = "比較路由回不出比較"
+at = "src/kernel-conformance.integration.batch5b.test.ts:244"
+asserts = 6
+proved = "第四個：比較的形狀"
+
+[[proof]]
+id = "b5b-4"
+test = "ts:src/kernel-conformance.integration.batch5b.test.ts > 批 5b 在組合模式的樹：掛上、卸載（真的樹、真的葉子薄層、真的內核） > 掛上後服務與三顆訂閱都在；列拿掉之後都不在"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "列拿掉之後訂閱撤掉"
+mutation = "leaf-release-keeps-registrations"
+why = "收掉之後訂閱還在"
+at = "src/kernel-conformance.integration.batch5b.test.ts:321"
+asserts = 6
+proved = "第五個：訂閱歸零"
+
+# ── kernel-conformance.integration.batch6.test.ts ──
+
+[[mutation]]
+id = "mcp-source-not-registered"
+how = "mcp 的 `apply` 沒登記逐條 thread 的來源"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-mcp/src/index.ts"
+old = "    registry.threadSource((thread) => mountServer(thread, config, hosts), {"
+new = "    [].push((thread) => mountServer(thread, config, hosts), {"
+
+[[proof]]
+id = "b6-1"
+test = "ts:src/kernel-conformance.integration.batch6.test.ts > 批 6 的新一致性套件：真的內核加真的葉子（#3414） > mcp（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "mcp 過全部格子；其中掛上後要有活資源"
+mutation = "mcp-source-not-registered"
+why = "沒有登記任何來源，格不過"
+at = "src/kernel-conformance.integration.batch6.test.ts:83"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b6-2"
+test = "ts:src/kernel-conformance.integration.batch6.test.ts > 批 6 的新一致性套件：真的內核加真的葉子（#3414） > 突變：把 tools 從 manifest 拿掉、apply 仍用 → 掛不上來，unload 紅"
+origin = "harness/apps/harness/src/kernel-conformance.ts:11"
+behavior = "插件只拿得到 manifest 宣告過的 handle，沒宣告卻用就掛不上來"
+mutation = "leaf-gives-every-handle"
+why = "沒宣告 tools 也拿得到，掛得上來，`unload` 格不紅"
+at = "src/kernel-conformance.integration.batch6.test.ts:93"
+asserts = 3
+proved = "第二個：unload 紅"
+
+[[proof]]
+id = "b6-3"
+test = "ts:src/kernel-conformance.integration.batch6.test.ts > 批 6 的新一致性套件：真的內核加真的葉子（#3414） > 突變：卸載後不撤逐條 thread 的來源 → unload 紅，指名活資源沒回到掛載前"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "卸載後活資源沒回到掛載前，`unload` 紅"
+mutation = "conf-residue-only-shrink"
+why = "沒撤的來源沒人報，`failures` 是空的"
+at = "src/kernel-conformance.integration.batch6.test.ts:100"
+asserts = 3
+proved = "第二個：只有 unload 紅"
+
+# ── kernel-conformance.integration.batch7.test.ts ──
+
+[[mutation]]
+id = "repeat-reminder-returns-nothing"
+how = "repeat-reminder 的 `apply` 回傳空物件，沒把宣告的服務交出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-repeat-reminder/src/index.ts"
+old = "return { [REPEAT_REMINDER_SERVICE]: resolveRepeatReminderSettings(config) };"
+new = "return {};"
+
+[[mutation]]
+id = "tool-result-pruner-returns-nothing"
+how = "tool-result-pruner 的 `apply` 回傳空物件，沒把宣告的服務交出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-tool-result-pruner/src/index.ts"
+old = "return { [TOOL_RESULT_PRUNE_SERVICE]: assertToolResultPruneConfig(config) };"
+new = "return {};"
+
+[[mutation]]
+id = "summarization-returns-nothing"
+how = "summarization 的 `apply` 回傳空物件，沒把宣告的服務交出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-summarization/src/index.ts"
+old = "return { [SUMMARIZATION_SERVICE]: resolveSummarizationSettings(config) };"
+new = "return {};"
+
+[[mutation]]
+id = "observation-policy-returns-nothing"
+how = "observation-policy 的 `apply` 回傳空物件，沒把宣告的服務交出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-observation-policy/src/index.ts"
+old = "return { observationPolicy: { id: 'observation-policy' as const } };"
+new = "return {};"
+
+[[mutation]]
+id = "model-usage-returns-nothing"
+how = "model-usage 的 `apply` 回傳空物件，沒把宣告的服務交出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-model-usage/src/index.ts"
+old = "return { modelUsage: { id: 'model-usage' as const } };"
+new = "return {};"
+
+[[proof]]
+id = "b7-1"
+test = "ts:src/kernel-conformance.integration.batch7.test.ts > 批 7 的新一致性套件：真的內核加真的葉子 > repeat-reminder（contract: v2）十格全綠，而且真的跑了"
+origin = "docs/internals/plugin-contract.md:219"
+behavior = "repeat-reminder 過全部格子；其中宣告提供的服務要交得出來"
+feature = "repeat-reminder 這一顆插件"
+mutation = "repeat-reminder-returns-nothing"
+why = "repeat-reminder 宣告的服務沒回傳，掛不上來；別的插件不受影響"
+at = "src/kernel-conformance.integration.batch7.test.ts:46"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b7-2"
+test = "ts:src/kernel-conformance.integration.batch7.test.ts > 批 7 的新一致性套件：真的內核加真的葉子 > tool-result-pruner（contract: v2）十格全綠，而且真的跑了"
+origin = "docs/internals/plugin-contract.md:219"
+behavior = "tool-result-pruner 過全部格子；其中宣告提供的服務要交得出來"
+feature = "tool-result-pruner 這一顆插件"
+mutation = "tool-result-pruner-returns-nothing"
+why = "tool-result-pruner 宣告的服務沒回傳，掛不上來；別的插件不受影響"
+at = "src/kernel-conformance.integration.batch7.test.ts:46"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b7-3"
+test = "ts:src/kernel-conformance.integration.batch7.test.ts > 批 7 的新一致性套件：真的內核加真的葉子 > summarization（contract: v2）十格全綠，而且真的跑了"
+origin = "docs/internals/plugin-contract.md:219"
+behavior = "summarization 過全部格子；其中宣告提供的服務要交得出來"
+feature = "summarization 這一顆插件"
+mutation = "summarization-returns-nothing"
+why = "summarization 宣告的服務沒回傳，掛不上來；別的插件不受影響"
+at = "src/kernel-conformance.integration.batch7.test.ts:46"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b7-4"
+test = "ts:src/kernel-conformance.integration.batch7.test.ts > 批 7 的新一致性套件：真的內核加真的葉子 > observation-policy（contract: v2）十格全綠，而且真的跑了"
+origin = "docs/internals/plugin-contract.md:219"
+behavior = "observation-policy 過全部格子；其中宣告提供的服務要交得出來"
+feature = "observation-policy 這一顆插件"
+mutation = "observation-policy-returns-nothing"
+why = "observation-policy 宣告的服務沒回傳，掛不上來；別的插件不受影響"
+at = "src/kernel-conformance.integration.batch7.test.ts:46"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b7-5"
+test = "ts:src/kernel-conformance.integration.batch7.test.ts > 批 7 的新一致性套件：真的內核加真的葉子 > model-usage（contract: v2）十格全綠，而且真的跑了"
+origin = "docs/internals/plugin-contract.md:219"
+behavior = "model-usage 過全部格子；其中宣告提供的服務要交得出來"
+feature = "model-usage 這一顆插件"
+mutation = "model-usage-returns-nothing"
+why = "model-usage 宣告的服務沒回傳，掛不上來；別的插件不受影響"
+at = "src/kernel-conformance.integration.batch7.test.ts:46"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b7-6"
+test = "ts:src/kernel-conformance.integration.batch7.test.ts > 批 7 的新一致性套件：真的內核加真的葉子 > 突變（卡的〈判斷表〉） > repeat-reminder 的 manifest 宣告提供設定服務、apply 卻不回傳它 → 紅"
+origin = "docs/internals/plugin-contract.md:219"
+behavior = "宣告提供的服務 `apply` 沒交出來，套件要紅"
+mutation = "leaf-provide-missing-allowed"
+why = "沒交出服務也照掛，`failures` 是空的"
+at = "src/kernel-conformance.integration.batch7.test.ts:61"
+asserts = 2
+proved = "第二個：有不合格"
