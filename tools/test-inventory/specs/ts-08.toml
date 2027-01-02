@@ -296,18 +296,6 @@ old = "new Set(['host_lost', 'host_unavailable'])"
 new = "new Set(['host_lost'])"
 
 [[mutation]]
-id = "mr-abort-asks-again"
-how = "中止時等就緒的那一步當成就緒放行，又問一次宿主"
-[[mutation.edits]]
-path = "harness/apps/harness/src/per-thread-mcp-report.ts"
-old = "      reject(signal.reason as Error);"
-new = "      void reject;\n      resolve();"
-[[mutation.edits]]
-path = "harness/apps/harness/src/per-thread-mcp-report.ts"
-old = "      aborted.throwIfAborted();\n      try {"
-new = "      try {"
-
-[[mutation]]
 id = "mr-call-without-signal"
 how = "叫宿主的 probe 時漏傳 signal"
 [[mutation.edits]]
@@ -617,12 +605,12 @@ proved = "第二個斷言（不報）"
 id = "mr-22"
 test = "ts:src/per-thread-mcp-report.test.ts > startCompositionMcpReport > 等下一次就緒的期間收尾：停下，一行都不印"
 origin = "docs/internals/mcp-host.md:218"
-behavior = "serve 停止時中止等就緒的那一次，不再問"
-mutation = "mr-abort-asks-again"
-why = "中止後又叫了一次 probe，calls 長度 2"
-at = "src/per-thread-mcp-report.test.ts:473"
+behavior = "serve 停止時中止等就緒的那一次，之後一行都不印"
+mutation = "mr-catch-ignores-closed"
+why = "中止讓等待那一步拋出，走到記錄失敗那一條；漏查 closed 就在收尾之後印了一行，not.toHaveBeenCalled 看到一次"
+at = "src/per-thread-mcp-report.test.ts:474"
 asserts = 2
-proved = "第一個斷言（停下、不再問）"
+proved = "第二個斷言（一行都不印）"
 
 [[proof]]
 id = "mr-23"
@@ -716,3 +704,7 @@ at = "src/per-thread-mcp-report.test.ts:659"
 at_note = "這一行是呼叫 serveLikeProbe：它拋就是名稱講的「照樣組得起來」不成立"
 asserts = 2
 proved = "無斷言那一行：組裝不拋"
+
+[[note]]
+run = "ts-08-0025"
+why = "原本的改壞（中止時當成就緒放行、漏 throwIfAborted）還是綠：handle.bridge 的 call 拿到已中止的 signal 就自己拒絕，不會走到假宿主，calls 仍是 1。改壞到不了可觀察的行為，換成拋錯那條路漏查 closed"
