@@ -1017,19 +1017,19 @@ proved = "第 2 個"
 origin_note = "docs/internals/process-model.md:201-204 與 approval_gate.rs 的註解都沒寫這一點"
 
 [[mutation]]
-id = "ag-4-m"
+id = "ag-4-m2"
 how = "漏了檢查這一批以換行結尾"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
-old = "        if !batch.is_empty() && !batch.ends_with(b\"\\n\") {"
-new = "        if batch.is_empty() && !batch.ends_with(b\"\\n\") {"
+old = "        if !batch.is_empty() && !batch.ends_with(b\"\\n\") {\n            return Err(\"這一批不是以換行結尾\".to_string());\n        }\n"
+new = ""
 
 [[proof]]
 id = "ag-4"
 test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_batch_has_to_end_on_a_line"
 origin = "docs/internals/process-model.md:202"
 behavior = "沒有以換行結尾的批整批拒收"
-mutation = "ag-4-m"
+mutation = "ag-4-m2"
 why = "沒換行的那一行照樣被收"
 at = "host/src/composition/approval_gate.rs:284"
 asserts = 4
@@ -1115,6 +1115,7 @@ at = "host/src/composition/approval_gate.rs:330"
 asserts = 1
 proved = "唯一的斷言"
 origin_note = "docs/internals/process-model.md:201-204 與 approval_gate.rs 的註解都沒寫這一點"
+literal_note = "`data`、`id` 是事件欄位名，改壞是把非字串的 id 轉成文字，不是認這個案例"
 
 [[mutation]]
 id = "ag-9-m"
@@ -1178,19 +1179,19 @@ rows = 7
 at_note = "`unwrap_err()` 就是驗「這個來源要被拒」"
 
 [[mutation]]
-id = "ag-12-m"
+id = "ag-12-m2"
 how = "舊版的檔挑到最舊的，不是最新的"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
 old = "        latest = latest.max(version);"
-new = "        latest = match (latest, version) {\n            (Some(seen), Some(found)) => Some(seen.min(found)),\n            (seen, found) => seen.or(found),\n        };"
+new = "        latest = match (latest, version) {\n            (Some(seen), Some(found)) => Some(u64::min(seen, found)),\n            (seen, found) => seen.or(found),\n        };"
 
 [[proof]]
 id = "ag-12"
 test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_source_that_was_never_resumed_is_read_from_its_latest_older_log"
 origin = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs:41"
 behavior = "這一版的檔不在時讀目錄裡最新的舊版"
-mutation = "ag-12-m"
+mutation = "ag-12-m2"
 why = "讀到 v52，v57 裡核准的 `new` 被拒"
 at = "host/src/composition/approval_gate.rs:485"
 asserts = 9
@@ -1337,3 +1338,15 @@ at = "host/src/composition/approval_gate.rs:735"
 asserts = 2
 proved = "第 2 個"
 origin_note = "docs/internals/process-model.md:201-204 與 approval_gate.rs 的註解都沒寫這一點"
+
+[[note]]
+run = "rs-01-0053"
+why = "改壞寫錯了：把條件改成 `batch.is_empty() && …`，空的批反而被拒（紅在 :282），沒有弄壞「沒換行要拒」。改成整段拿掉這個檢查"
+
+[[note]]
+run = "rs-01-0064"
+why = "改壞編不過（`seen.min(found)` 推不出型別），改寫成 `u64::min`"
+
+[[note]]
+run = "rs-01-0065"
+why = "跑之前的規格少寫 `literal_note`（check.py 指出改壞裡的 `data`、`id` 也出現在測試裡）。補上後重跑"
