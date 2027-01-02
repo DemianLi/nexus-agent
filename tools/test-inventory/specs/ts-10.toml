@@ -98,7 +98,7 @@ behavior = "擋得住工具的列直接缺提供者而掉了，對話不開"
 feature = "直接用它：缺的服務沒有任何列提供"
 mutation = "fatal-only-when-provider-listed"
 why = "直接用它時 a.svc 沒有任何列宣告，這一列不再算擋對話，對話開得起來；隔一層時 b.svc 有 row-b 宣告，照樣擋"
-at = "src/per-thread.integration.missing-provider.test.ts:123"
+at = "src/per-thread.integration.missing-provider.test.ts:124"
 asserts = 2
 proved = "第 1 個：開對話要被拒"
 
@@ -118,7 +118,7 @@ behavior = "隔一層缺提供者的列也掉在 requires；它擋得住工具�
 feature = "隔一層：缺的服務有列宣告，但那一列自己也缺"
 mutation = "fatal-not-when-provider-listed"
 why = "row-c 缺的 b.svc 有 row-b 宣告，被當成只是在等，對話開得起來；直接用它的那一案沒有列宣告 a.svc，照樣擋"
-at = "src/per-thread.integration.missing-provider.test.ts:123"
+at = "src/per-thread.integration.missing-provider.test.ts:124"
 asserts = 2
 proved = "第 1 個：開對話要被拒"
 
@@ -161,7 +161,7 @@ behavior = "擋得住工具的列組 thread 時來源拋錯，對話不開"
 feature = "source，組合模式 true"
 mutation = "leaf-swallows-source-errors"
 why = "只有組合模式的葉子走 adoptKernelThreadSource；錯被吞掉，這一列看起來掛好了，對話開得起來"
-at = "src/per-thread.integration.missing-provider.test.ts:156"
+at = "src/per-thread.integration.missing-provider.test.ts:157"
 asserts = 2
 proved = "第 1 個：開對話要被拒"
 
@@ -181,7 +181,7 @@ behavior = "擋得住工具的列組 thread 時來源拋錯，對話不開"
 feature = "source，組合模式 false"
 mutation = "tree-swallows-source-errors"
 why = "只有非組合模式的對話行程從 PluginTree 拿這一列的來源；錯被吞掉，對話開得起來"
-at = "src/per-thread.integration.missing-provider.test.ts:156"
+at = "src/per-thread.integration.missing-provider.test.ts:157"
 asserts = 2
 proved = "第 1 個：開對話要被拒"
 
@@ -205,7 +205,7 @@ behavior = "擋得住工具的列組 thread 時撞到保留的工具名，對話
 feature = "reserved-tool，組合模式 true"
 mutation = "leaf-skips-reserved-tools"
 why = "只有組合模式走 adoptKernelTool；撞名的工具沒登記，撞名檢查看不到，對話開得起來"
-at = "src/per-thread.integration.missing-provider.test.ts:156"
+at = "src/per-thread.integration.missing-provider.test.ts:157"
 asserts = 2
 proved = "第 1 個：開對話要被拒"
 
@@ -229,25 +229,53 @@ behavior = "擋得住工具的列組 thread 時撞到保留的工具名，對話
 feature = "reserved-tool，組合模式 false"
 mutation = "tree-skips-reserved-tools"
 why = "只有非組合模式從 PluginTree 拿這一列的工具；撞名的被濾掉，對話開得起來"
-at = "src/per-thread.integration.missing-provider.test.ts:156"
+at = "src/per-thread.integration.missing-provider.test.ts:157"
 asserts = 2
 proved = "第 1 個：開對話要被拒"
 
 [[mutation]]
-id = "every-late-drop-closes"
-how = "組 thread 時掉的列一律當成不能少掛，忘了看它是不是可少掛的那幾列"
+id = "thread-list-has-no-optional-rows"
+how = "每條 thread 重讀清單時，可少掛的那份集合交成空的：組裝時掉了的列一律當成不能少掛"
 [[mutation.edits]]
-path = "harness/apps/harness/src/agent-factory.ts"
-old = "            !(optional?.has(entry) ?? false) && !dropsWithoutClosing(entry, drop.cause),"
-new = "            !dropsWithoutClosing(entry, drop.cause),"
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "optionalEntries: optionalEntriesOf(view, audit),"
+new = "optionalEntries: new Set<PluginEntry>(),"
 
 [[proof]]
 id = "mp-12"
 test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 組 thread 時才掉、不擋工具的列：對話照開"
 origin = "harness/apps/harness/src/agent-factory.ts:237"
 behavior = "可少掛的列組裝時掉了，只讓它掉，對話照開"
-mutation = "every-late-drop-closes"
-why = "row-late 不擋工具，本來可以少掛；一律當不能少掛就建不起來，開對話那一步拋錯"
+mutation = "thread-list-has-no-optional-rows"
+why = "row-late 不擋工具，本來可以少掛；這一條的可少掛集合是空的，就建不起來，開對話那一步拋錯。啟動試組走另一份集合，serve 照樣起得來"
 at = "src/per-thread.integration.missing-provider.test.ts:169"
 asserts = 1
 proved = "唯一的斷言（開得起來且只剩 row-other）"
+
+[[note]]
+run = "ts-10-0001"
+why = "規格的行號抄錯一行（實際是 `.rejects.toMatchObject` 那一行，上一行是起 serve）。預期的斷言與改壞都沒變，改行號後重跑"
+
+[[note]]
+run = "ts-10-0003"
+why = "規格的行號抄錯一行（實際是 `.rejects.toMatchObject` 那一行，上一行是起 serve）。預期的斷言與改壞都沒變，改行號後重跑"
+
+[[note]]
+run = "ts-10-0009"
+why = "規格的行號抄錯一行（實際是 `.rejects.toMatchObject` 那一行，上一行是起 serve）。預期的斷言與改壞都沒變，改行號後重跑"
+
+[[note]]
+run = "ts-10-0010"
+why = "規格的行號抄錯一行（實際是 `.rejects.toMatchObject` 那一行，上一行是起 serve）。預期的斷言與改壞都沒變，改行號後重跑"
+
+[[note]]
+run = "ts-10-0011"
+why = "規格的行號抄錯一行（實際是 `.rejects.toMatchObject` 那一行，上一行是起 serve）。預期的斷言與改壞都沒變，改行號後重跑"
+
+[[note]]
+run = "ts-10-0012"
+why = "規格的行號抄錯一行（實際是 `.rejects.toMatchObject` 那一行，上一行是起 serve）。預期的斷言與改壞都沒變，改行號後重跑"
+
+[[note]]
+run = "ts-10-0007"
+why = "改壞放在 agent-factory，啟動試組也走這裡：row-late 在啟動就被當成不能少掛，監督行程以 6 結束，紅在起 serve，不是在它的斷言。換成只弄壞逐條 thread 交給組裝的可少掛集合"
