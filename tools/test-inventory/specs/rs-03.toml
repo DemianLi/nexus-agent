@@ -2936,3 +2936,1085 @@ why = "紅在 refused 裡等宿主結束（「宿主沒結束」），是名稱�
 [[note]]
 run = "rs-03-0143"
 why = "第二版改壞（參數錯就斷線）讓測試端送下一個呼叫時收到 BrokenPipe，紅在輔助函式 send 的 unwrap，不是斷言。兩種改壞都沒紅在這條自己的斷言，維持未證明"
+
+# ── host.rs（mcp 插件）──
+
+[[mutation]]
+id = "composition-only-means-front"
+how = "只收組合行程的服務寫成只收前台"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+        (Role::Composition, service.to_string())'''
+new = '''
+        (Role::Front, service.to_string())'''
+
+[[proof]]
+id = "m-1"
+test = "rs:host/tests/host.rs > calls::mcp::帶_mcp_composition_only_時組合行程經名字_open_再_call_放行"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:33"
+behavior = "帶旗標時 `mcp/client` 只收組合行程，組合行程放行"
+why = "組合行程自己被拒"
+asserts = 3
+proved = "open 成功拿到工具"
+mutation = "composition-only-means-front"
+at = "host/tests/host.rs:1904"
+
+[[mutation]]
+id = "names-only-repairs-bad-config"
+how = "補 namesOnly 時把不是物件的設定換成合法的物件"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        // 不是物件的設定照舊交給 `build` 拒收：這裡不把壞設定改成合法的。
+        _ => {}'''
+new = '''
+        _ => {
+            let mut fields = crate::json::Map::new();
+            fields.insert("namesOnly".into(), true.into());
+            *config = crate::json::Value::Object(fields);
+        }'''
+
+[[proof]]
+id = "m-2"
+test = "rs:host/tests/host.rs > calls::mcp::帶_mcp_composition_only_時不是物件的設定照舊被拒收_不會被改成合法"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:246"
+behavior = "不是物件的設定照舊被拒收"
+why = "mcp 照掛起來了"
+asserts = 1
+proved = "回 unknown_service"
+mutation = "names-only-repairs-bad-config"
+at = "host/tests/host.rs:1936"
+
+[[mutation]]
+id = "denied-report-loses-generation"
+how = "被拒的稽核沒帶那條連線的序號"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+let (pid, generation, count) = (conn.pid.unwrap_or(0), conn.generation, conn.denied);'''
+new = '''
+let (pid, generation, count) = (conn.pid.unwrap_or(0), 0, conn.denied);'''
+
+[[proof]]
+id = "m-3"
+test = "rs:host/tests/host.rs > calls::mcp::帶_mcp_composition_only_時對話行程叫_mcp_client_被拒_連線不斷_稽核有一筆"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:357"
+behavior = "被拒時回報給監督行程的那一筆帶該連線的 pid 與序號"
+why = "序號是 0"
+asserts = 7
+proved = "回報的 (pid, generation)"
+mutation = "denied-report-loses-generation"
+at = "host/tests/host.rs:1970"
+
+[[mutation]]
+id = "refused-row-still-probed"
+how = "拒絕整列 server 之前先拿它去試連"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+            (Some(_), None) if self.names_only => {
+                return'''
+new = '''
+            (Some(server), None) if self.names_only => {
+                if let Ok(server) = Server::parse(server) {
+                    let id = self.next_id(key);
+                    self.bridge.send(Command::Probe {
+                        id,
+                        server: Box::new(server),
+                        elicitation,
+                    });
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                return'''
+
+[[proof]]
+id = "m-4"
+test = "rs:host/tests/host.rs > calls::mcp::帶_mcp_composition_only_時_open_只收名字_整列_server_被拒"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:3"
+behavior = "只收名字：整列 server 拒絕，不照它連線"
+why = "server 收到了請求"
+asserts = 3
+proved = "server 沒收到請求"
+mutation = "refused-row-still-probed"
+at = "host/tests/host.rs:1994"
+
+[[mutation]]
+id = "unknown-name-is-service-error"
+how = "名字不認得也回服務錯，跟列不能用分不開"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+None => return Err((Fault::BadPayload, format!("servers 裡沒有 {name}"))),'''
+new = '''
+None => return Err((Fault::Failed, format!("servers 裡沒有 {name}"))),'''
+
+[[proof]]
+id = "m-5"
+test = "rs:host/tests/host.rs > calls::mcp::open_的名字不認得_或那一列不能用_回的錯分得開_也不連線"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:262"
+behavior = "名字不認得是 `BadPayload`；列不能用是 `Failed`"
+why = "錯誤碼是 service_error"
+asserts = 8
+proved = "名字不認得的錯誤碼"
+mutation = "unknown-name-is-service-error"
+at = "host/tests/host.rs:2014"
+
+[[mutation]]
+id = "missing-credential-unnamed"
+how = "找不到憑證的訊息沒講是哪一把"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/named.rs"
+old = '''
+                            let raw = lookup(credential).ok_or_else(|| {
+                                format!("憑證 {credential} 不在受管憑證檔裡（宿主只讀受管檔，不讀環境變數）")'''
+new = '''
+                            let raw = lookup(credential).ok_or_else(|| {
+                                format!("憑證不在受管憑證檔裡（宿主只讀受管檔，不讀環境變數）")'''
+
+[[proof]]
+id = "m-6"
+test = "rs:host/tests/host.rs > calls::mcp::憑證由宿主從受管檔讀_沒有的名字以憑證名報錯_改了檔下一次_open_就用新的"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:261"
+behavior = "取不到憑證時訊息指名那把憑證"
+why = "訊息沒有憑證名"
+asserts = 6
+proved = "訊息含 FAKE_TOKEN"
+mutation = "missing-credential-unnamed"
+at = "host/tests/host.rs:2052"
+
+[[mutation]]
+id = "repeated-header-not-caught-early"
+how = "代入前不查同一個 header 寫兩次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/named.rs"
+old = '''
+                        return Err(same_header_twice(first, second));'''
+new = '''
+                        let _ = same_header_twice(first, second);'''
+
+[[proof]]
+id = "m-7"
+test = "rs:host/tests/host.rs > calls::mcp::憑證太短_與同一個_header_寫兩次_照訊息改就連得上"
+origin = "harness/native/sandbox-spawner/host/src/mcp/named.rs:1"
+behavior = "同一個 header 寫兩次要講成重複"
+why = "訊息不是「寫了兩次」"
+asserts = 5
+proved = "訊息含照著改的那一句；twice 那一筆"
+mutation = "repeated-header-not-caught-early"
+at = "host/tests/host.rs:2113"
+rows = 2
+
+[[mutation]]
+id = "literal-auth-no-advice"
+how = "拒絕授權字面值時沒教改法"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/named.rs"
+old = '''
+                                    authorization_reference_advice(name)
+'''
+new = '''
+                                    ""
+'''
+
+[[proof]]
+id = "m-8"
+test = "rs:host/tests/host.rs > calls::mcp::授權_header_寫成字串的列開不起來_照訊息改成憑證引用就連得上"
+origin = "harness/native/sandbox-spawner/host/src/mcp/named.rs:1"
+behavior = "拒絕訊息講得出範本收的寫法"
+why = "訊息沒有改法"
+asserts = 8
+proved = "訊息含憑證引用的寫法"
+mutation = "literal-auth-no-advice"
+at = "host/tests/host.rs:2153"
+rows = 2
+
+[[mutation]]
+id = "names-only-by-default"
+how = "清單沒寫 namesOnly 時當 true"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+let names_only = fields.opt_bool("namesOnly")?.unwrap_or(false);'''
+new = '''
+let names_only = fields.opt_bool("namesOnly")?.unwrap_or(true);'''
+
+[[proof]]
+id = "m-9"
+test = "rs:host/tests/host.rs > calls::mcp::沒帶_mcp_composition_only_時_整列_server_與名字兩條路都通"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:3"
+behavior = "沒帶旗標時整列 server 與名字兩條路都收"
+why = "整列 server 被拒"
+asserts = 2
+proved = "整列 server 拿到工具"
+mutation = "names-only-by-default"
+at = "host/tests/host.rs:2201"
+
+[[mutation]]
+id = "audit-first-16"
+how = "前 16 次每次都寫稽核"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+    count.is_power_of_two()'''
+new = '''
+    count <= 16'''
+
+[[proof]]
+id = "m-10"
+test = "rs:host/tests/host.rs > calls::mcp::同一條連線反覆被拒_稽核只寫第_1_2_4_8_16_次_每次都照樣回_denied"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:129"
+behavior = "同一條連線只在第 1、2、4、8… 次寫稽核"
+why = "第 3 次也寫了"
+asserts = 5
+proved = "回報的順序與次數"
+mutation = "audit-first-16"
+at = "host/tests/host.rs:2241"
+
+[[mutation]]
+id = "composition-only-always-on"
+how = "沒帶旗標也套用只收組合行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        composition_only: if mcp_composition_only {'''
+new = '''
+        composition_only: if true {'''
+
+[[proof]]
+id = "m-11"
+test = "rs:host/tests/host.rs > calls::mcp::沒帶_mcp_composition_only_時對話行程照舊放行"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:33"
+behavior = "沒帶旗標時對話行程照舊放行"
+why = "對話行程被拒"
+asserts = 1
+proved = "open 拿到工具"
+mutation = "composition-only-always-on"
+at = "host/tests/host.rs:2254"
+
+[[mutation]]
+id = "giving-up-hides-tools"
+how = "監督者放棄就藏工具，不管有沒有開重連"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/pool.rs"
+old = '''
+            if unclosed || (stopped && !wiring.server.reconnect.enabled) {'''
+new = '''
+            if unclosed || stopped {'''
+
+[[proof]]
+id = "m-12"
+test = "rs:host/tests/host.rs > calls::mcp::放棄之後_掛著的_open_不藏工具_帶額度的呼叫自己重連"
+origin = "harness/native/sandbox-spawner/host/src/mcp/pool.rs:16"
+behavior = "開著重連的放棄了不藏工具"
+why = "第二個 open 拿到 hidden"
+asserts = 8
+proved = "放棄後 hidden 仍是 false"
+mutation = "giving-up-hides-tools"
+at = "host/tests/host.rs:2296"
+
+[[mutation]]
+id = "wait-extra-field-ignored"
+how = "wait 多了欄位照收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+        (Some(turn), Some(ms), None) => Ok(Some(Wait {'''
+new = '''
+        (Some(turn), Some(ms), _) => Ok(Some(Wait {'''
+
+[[proof]]
+id = "m-13"
+test = "rs:host/tests/host.rs > calls::mcp::call_的_wait_形狀不對就拒"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:10"
+behavior = "`wait` 只收 turn 與 ms 兩個非負整數"
+why = "多一個欄位的那筆照做了"
+asserts = 2
+proved = "該拒；x:1 那一筆"
+mutation = "wait-extra-field-ignored"
+at = "host/tests/host.rs:2330"
+rows = 4
+
+[[mutation]]
+id = "release-keeps-binding"
+how = "放掉綁定時沒從表上拿掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/bridge.rs"
+old = '''
+                    opens.remove(&open);
+'''
+new = '''
+'''
+
+[[proof]]
+id = "m-14"
+test = "rs:host/tests/host.rs > calls::mcp::最後一個_open_取消或斷線之後_放棄的那一份不再試"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:9"
+behavior = "取消或斷線放掉綁定，沒人用的不再試"
+why = "放棄的那一份一直在試"
+asserts = 3
+proved = "assert_settles 裡的斷言"
+mutation = "release-keeps-binding"
+at = "host/tests/host.rs:2396"
+rows = 2
+at_note = "這一行叫輔助函式，斷言在裡面"
+
+[[mutation]]
+id = "late-binding-not-released"
+how = "取消之後才落定的綁定沒放掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+                    None => self.bridge.send(Command::Release { open }),'''
+new = '''
+                    None => {}'''
+
+[[proof]]
+id = "m-15"
+test = "rs:host/tests/host.rs > calls::mcp::open_還在等連線就取消_之後放棄的那一份不再試"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:533"
+behavior = "呼叫端在取用落定前就取消了：落定時放掉"
+why = "放棄的那一份一直在試"
+asserts = 2
+proved = "assert_settles 裡的斷言"
+mutation = "late-binding-not-released"
+at = "host/tests/host.rs:2431"
+at_note = "這一行叫輔助函式，斷言在裡面"
+
+[[mutation]]
+id = "too-large-list-keeps-binding"
+how = "清單太大回錯時沒放掉綁定"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+                    self.forget_open(key, bridge);
+                    return Progress::Err(Fault::Failed, error);'''
+new = '''
+                    let _ = bridge;
+                    return Progress::Err(Fault::Failed, error);'''
+
+[[proof]]
+id = "m-16"
+test = "rs:host/tests/host.rs > calls::mcp::清單太大而_open_以錯收尾_之後放棄的那一份不再試"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:515"
+behavior = "`open` 以錯收尾時放掉綁定"
+why = "放棄的那一份一直在試"
+asserts = 2
+proved = "assert_settles 裡的斷言"
+mutation = "too-large-list-keeps-binding"
+at = "host/tests/host.rs:2484"
+at_note = "這一行叫輔助函式，斷言在裡面"
+
+[[mutation]]
+id = "probe-swallows-startup-error"
+how = "試連把 failOnStartupError 的錯也當警告回"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/bridge.rs"
+old = '''
+                    let result =
+                        pool.acquire_connected(&server, elicitation)
+                            .await
+                            .map(|acquired| {
+                                serde_json::json!({ "warning": acquired.error }).to_string()
+                            });'''
+new = '''
+                    let result: Result<String, String> =
+                        match pool.acquire_connected(&server, elicitation).await {
+                            Ok(acquired) => {
+                                Ok(serde_json::json!({ "warning": acquired.error }).to_string())
+                            }
+                            Err(error) => Ok(serde_json::json!({ "warning": error }).to_string()),
+                        };'''
+
+[[proof]]
+id = "m-17"
+test = "rs:host/tests/host.rs > calls::mcp::前台叫_probe_連得上回_null_連不上帶原因_寫了_fail_on_startup_error_回服務錯"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:12"
+behavior = "寫了 `failOnStartupError` 的列，試連失敗以服務的錯收尾"
+why = "strict 回成功"
+asserts = 12
+proved = "strict 回錯"
+mutation = "probe-swallows-startup-error"
+at = "host/tests/host.rs:2538"
+
+[[mutation]]
+id = "probe-ignores-row-elicitation"
+how = "試連沒看列有沒有關掉反問"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+        let elicitation = elicitation && server.elicitation;
+        let id'''
+new = '''
+        let id'''
+
+[[proof]]
+id = "m-18"
+test = "rs:host/tests/host.rs > calls::mcp::probe_與_open_共用同一份_列關掉反問時也一樣"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:12"
+behavior = "列關掉反問時試連與 open 是同一份連線"
+why = "池裡變兩份"
+asserts = 2
+proved = "狀態只有一份"
+mutation = "probe-ignores-row-elicitation"
+at = "host/tests/host.rs:2586"
+
+[[mutation]]
+id = "probe-skips-root-check"
+how = "試連沒先查根憑證"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+        if let Some(refusal) = refuse_https(&server, &self.trust, &self.proxy) {
+            return Progress::Err(Fault::Failed, refusal);
+        }
+        let elicitation = elicitation && server.elicitation;
+        let id'''
+new = '''
+        let elicitation = elicitation && server.elicitation;
+        let id'''
+
+[[proof]]
+id = "m-19"
+test = "rs:host/tests/host.rs > calls::mcp::probe_https_的列而宿主沒設根憑證_回服務錯"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:4"
+behavior = "要驗憑證而沒設根憑證的，直接回服務錯"
+why = "試連照做，回成功帶警告"
+asserts = 3
+proved = "回錯"
+mutation = "probe-skips-root-check"
+at = "host/tests/host.rs:2601"
+
+[[mutation]]
+id = "probe-enables-disabled"
+how = "試連順手把停用的啟用"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/bridge.rs"
+old = '''
+                    let result =
+                        pool.acquire_connected'''
+new = '''
+                    for shared in pool.connections() {
+                        let _ = shared.enable();
+                    }
+                    let result =
+                        pool.acquire_connected'''
+
+[[proof]]
+id = "m-20"
+test = "rs:host/tests/host.rs > calls::mcp::probe_不啟用停用中的"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:12"
+behavior = "試連不啟用停用中的"
+why = "停用中的被啟用，原因裡沒有 disabled"
+asserts = 3
+proved = "down 的警告講 disabled"
+mutation = "probe-enables-disabled"
+at = "host/tests/host.rs:2636"
+
+[[mutation]]
+id = "first-connect-wait-longer"
+how = "第一次連線的等待上限拉到 9 秒"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/pool.rs"
+old = '''
+pub const FIRST_CONNECT_WAIT: Duration = Duration::from_secs(5);'''
+new = '''
+pub const FIRST_CONNECT_WAIT: Duration = Duration::from_secs(9);'''
+
+[[proof]]
+id = "m-21"
+test = "rs:host/tests/host.rs > calls::mcp::握手卡住時_probe_與_open_都照上限回_server_恢復後下一次_open_有工具"
+origin = "harness/native/sandbox-spawner/host/src/mcp/pool.rs:6"
+behavior = "取用最多等 5 秒就回"
+why = "9 秒才回"
+asserts = 9
+proved = "耗時在 4～8 秒"
+mutation = "first-connect-wait-longer"
+at = "host/tests/host.rs:2677"
+rows = 2
+
+[[mutation]]
+id = "disabled-reported-as-unclosed"
+how = "停用中的狀態報成 unclosed"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/bridge.rs"
+old = '''
+                Status::Disabled => ("disabled", None),'''
+new = '''
+                Status::Disabled => ("unclosed", None),'''
+
+[[proof]]
+id = "m-22"
+test = "rs:host/tests/host.rs > calls::mcp::前台叫_control_停用與啟用_掛著的_open_收到藏起與放回_狀態照池回"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:11"
+behavior = "`control` 回的狀態照池的"
+why = "停用後回的不是 disabled"
+asserts = 16
+proved = "停用後的 status"
+mutation = "disabled-reported-as-unclosed"
+at = "host/tests/host.rs:2751"
+
+[[mutation]]
+id = "control-not-front-only"
+how = "只收前台的清單漏了 control"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+pub const FRONT_ONLY: &[(&str, &str)] = &[("mcp/client", "control"), ("mcp/client", "probe")];'''
+new = '''
+pub const FRONT_ONLY: &[(&str, &str)] = &[("mcp/client", "probe")];'''
+
+[[proof]]
+id = "m-23"
+test = "rs:host/tests/host.rs > calls::mcp::control_只收前台_帶不帶_mcp_composition_only_都一樣_被拒的寫稽核"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:36"
+behavior = "`control` 只收前台"
+why = "對話行程叫得到"
+asserts = 9
+proved = "被拒；第一種角色"
+mutation = "control-not-front-only"
+at = "host/tests/host.rs:2801"
+rows = 4
+
+[[mutation]]
+id = "composition-rule-before-front"
+how = "先套只收組合行程，再看只收前台的方法"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+    let (only, subject) = if FRONT_ONLY.contains(&(service, method)) {
+        (Role::Front, format!("{service}/{method}"))
+    } else if composition_only.contains(&service) {
+        (Role::Composition, service.to_string())
+    } else {'''
+new = '''
+    let (only, subject) = if composition_only.contains(&service) {
+        (Role::Composition, service.to_string())
+    } else if FRONT_ONLY.contains(&(service, method)) {
+        (Role::Front, format!("{service}/{method}"))
+    } else {'''
+
+[[proof]]
+id = "m-24"
+test = "rs:host/tests/host.rs > calls::mcp::帶_mcp_composition_only_時前台叫得到_control_叫不到_open"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:33"
+behavior = "只收前台的方法在帶旗標時前台照樣叫得到"
+why = "前台叫 control 被拒"
+asserts = 3
+proved = "前台的 control 成功"
+mutation = "composition-rule-before-front"
+at = "host/tests/host.rs:2827"
+
+[[mutation]]
+id = "summary-counts-chars"
+how = "摘要的位元組數用字元數算"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+            self.bytes += piece.len() as u64;'''
+new = '''
+            self.bytes += piece.chars().count() as u64;'''
+
+[[proof]]
+id = "m-25"
+test = "rs:host/tests/host.rs > calls::mcp::open_送清單_call_的大結果分多步送_拼得回來"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:19"
+behavior = "收尾的摘要帶塊數與 UTF-8 位元組數"
+why = "拼回時位元組數對不上"
+asserts = 8
+proved = "拼得回來"
+mutation = "summary-counts-chars"
+at = "host/tests/host.rs:2863"
+
+[[mutation]]
+id = "bad-params-is-service-error"
+how = "params 解不開回服務錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+return Progress::Err(Fault::BadPayload, format!("params 解不開：{error}"))'''
+new = '''
+return Progress::Err(Fault::Failed, format!("params 解不開：{error}"))'''
+
+[[proof]]
+id = "m-26"
+test = "rs:host/tests/host.rs > calls::mcp::參數不合與沒有綁定_回參數錯"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:10"
+behavior = "參數不合回參數錯"
+why = "那一筆回 service_error"
+asserts = 4
+proved = "迴圈裡的錯誤碼；params 不是合法 JSON"
+mutation = "bad-params-is-service-error"
+at = "host/tests/host.rs:2908"
+rows = 4
+
+[[mutation]]
+id = "cancel-not-forwarded"
+how = "取消沒轉給橋"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+            self.bridge.send(Command::Cancel { id: request.bridge });
+'''
+new = '''
+'''
+
+[[proof]]
+id = "m-27"
+test = "rs:host/tests/host.rs > calls::mcp::取消與斷線_都告訴_server_不用做了"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:21"
+behavior = "呼叫端取消就送 `notifications/cancelled` 給 server"
+why = "server 沒收到取消"
+asserts = 3
+proved = "收到兩則取消通知"
+mutation = "cancel-not-forwarded"
+at = "host/tests/host.rs:2937"
+
+[[mutation]]
+id = "oversize-reported-interrupted"
+how = "回應太大算成中斷"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/bridge.rs"
+old = '''
+        failed(
+            Failure::Unusable,
+            format!(
+                "{label}: {} — this call failed; the connection stays up",'''
+new = '''
+        failed(
+            Failure::Interrupted,
+            format!(
+                "{label}: {} — this call failed; the connection stays up",'''
+
+[[proof]]
+id = "m-28"
+test = "rs:host/tests/host.rs > calls::mcp::超過一則回應上限的結果_算結果不能用_連線照用"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:20"
+behavior = "回應超過上限是「結果不能用」"
+why = "code 是 interrupted"
+asserts = 3
+proved = "code 是 unusable"
+mutation = "oversize-reported-interrupted"
+at = "host/tests/host.rs:2968"
+
+[[mutation]]
+id = "capability-drops-url"
+how = "反問能力只宣告 form"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/connection.rs"
+old = '''
+CLIENT_CAPABILITIES_META_KEY: { "elicitation": { "form": {}, "url": {} } }'''
+new = '''
+CLIENT_CAPABILITIES_META_KEY: { "elicitation": { "form": {} } }'''
+
+[[proof]]
+id = "m-29"
+test = "rs:host/tests/host.rs > calls::mcp::反問_一次呼叫問一題_答完拿到結果"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:9"
+behavior = "開反問的呼叫帶反問能力（form 與 url）"
+why = "能力少了 url"
+asserts = 12
+proved = "每一輪的能力"
+mutation = "capability-drops-url"
+at = "host/tests/host.rs:3122"
+
+[[mutation]]
+id = "open-ignores-request-elicitation"
+how = "open 只看列，不看呼叫端要不要反問"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+        let elicitation = elicitation && server.elicitation;
+        let open'''
+new = '''
+        let _ = elicitation;
+        let elicitation = server.elicitation;
+        let open'''
+
+[[proof]]
+id = "m-30"
+test = "rs:host/tests/host.rs > calls::mcp::open_沒開反問_呼叫不帶反問能力_server_不問"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:9"
+behavior = "`open` 沒開反問就不帶反問能力"
+why = "server 問了"
+asserts = 3
+proved = "結果是「沒問」"
+mutation = "open-ignores-request-elicitation"
+at = "host/tests/host.rs:3149"
+
+[[mutation]]
+id = "open-ignores-row-elicitation"
+how = "open 只看呼叫端，不看列關掉了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+        let elicitation = elicitation && server.elicitation;
+        let open'''
+new = '''
+        let open'''
+
+[[proof]]
+id = "m-31"
+test = "rs:host/tests/host.rs > calls::mcp::列關掉反問時_open_開反問也不帶反問能力"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:9"
+behavior = "列關掉反問時不帶反問能力"
+why = "server 問了"
+asserts = 1
+proved = "結果是「沒問」"
+mutation = "open-ignores-row-elicitation"
+at = "host/tests/host.rs:3174"
+
+[[mutation]]
+id = "call-drops-request-state"
+how = "轉送前只留認得的欄位，漏了 requestState"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+        let target = CallKey {
+            conn: key.conn,
+            id: open,'''
+new = '''
+        let mut params = params;
+        if let Some(fields) = params.as_object_mut() {
+            fields.remove("requestState");
+        }
+        let target = CallKey {
+            conn: key.conn,
+            id: open,'''
+
+[[proof]]
+id = "m-32"
+test = "rs:host/tests/host.rs > calls::mcp::反問_等答時宿主被殺_補起後第二輪經新的綁定送到"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:10"
+behavior = "`params` 原樣送給 server"
+why = "server 沒收到 requestState"
+asserts = 7
+proved = "第二輪的 requestState"
+mutation = "call-drops-request-state"
+at = "host/tests/host.rs:3219"
+
+[[mutation]]
+id = "stdio-server-no-process-group"
+how = "起 server 時沒讓它自成行程組"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/stdio.rs"
+old = '''
+    command.process_group(0);
+'''
+new = '''
+'''
+
+[[proof]]
+id = "m-33"
+test = "rs:host/tests/host.rs > calls::mcp::領頭被殺後一直是殭屍_關宿主時整組收掉"
+origin = "harness/native/sandbox-spawner/host/src/mcp/stdio.rs:289"
+behavior = "領頭自成一組，關宿主時整組收掉"
+why = "子行程沒被收掉"
+asserts = 0
+proved = "輔助函式裡的 Reaping 比對"
+mutation = "stdio-server-no-process-group"
+at = "host/tests/host.rs:3376"
+at_note = "這一行叫輔助函式，斷言在裡面"
+
+[[mutation]]
+id = "sigchld-not-restored"
+how = "起來時沒把 SIGCHLD 設回預設"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/main.rs"
+old = '''
+    nexus_host::host::restore_sigchld();
+'''
+new = '''
+'''
+
+[[proof]]
+id = "m-34"
+test = "rs:host/tests/host.rs > calls::mcp::起宿主的行程忽略_sigchld_領頭被殺後照樣一直是殭屍_關宿主時整組收掉"
+origin = "harness/native/sandbox-spawner/host/src/mcp/stdio.rs:18"
+behavior = "繼承到忽略 SIGCHLD 也不讓核心自動收屍"
+why = "領頭被自動收掉"
+asserts = 0
+proved = "輔助函式裡的 Reaping 比對"
+mutation = "sigchld-not-restored"
+at = "host/tests/host.rs:3382"
+at_note = "這一行叫輔助函式，斷言在裡面"
+
+[[mutation]]
+id = "no-roots-message-swapped"
+how = "沒設根憑證的 https server 回代理那一句"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+(HttpsTrust::NotConfigured, TlsHop::Server) => Some(NO_ROOTS.to_string()),'''
+new = '''
+(HttpsTrust::NotConfigured, TlsHop::Server) => Some(NO_ROOTS_PROXY.to_string()),'''
+
+[[proof]]
+id = "m-35"
+test = "rs:host/tests/host.rs > calls::mcp::沒設根憑證_http_與_stdio_照常_https_當場被拒"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:4"
+behavior = "沒設根憑證時 https 的 server 被拒，訊息是 NO_ROOTS"
+why = "訊息是代理那一句"
+asserts = 6
+proved = "訊息等於 NO_ROOTS"
+mutation = "no-roots-message-swapped"
+at = "host/tests/host.rs:3420"
+
+[[mutation]]
+id = "bad-roots-no-warning"
+how = "根憑證檔不能用時啟動不印警告"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+        if let HttpsTrust::Unusable(reason) = &trust {
+            errln!('''
+new = '''
+        if let (HttpsTrust::Unusable(reason), true) = (&trust, false) {
+            errln!('''
+
+[[proof]]
+id = "m-36"
+test = "rs:host/tests/host.rs > calls::mcp::根憑證檔不能用_宿主照常起來_啟動時印一行警告_stdio_照常_https_指名檔案"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:5"
+behavior = "根憑證檔不能用時啟動印一行警告"
+why = "沒有警告"
+asserts = 5
+proved = "警告恰好一行"
+mutation = "bad-roots-no-warning"
+at = "host/tests/host.rs:3437"
+
+[[mutation]]
+id = "refused-server-still-probed"
+how = "回拒絕之前先試連一次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+        if let Some(refusal) = refuse_https(&server, &self.trust, &self.proxy) {
+            return Progress::Err(Fault::Failed, refusal);
+        }
+        let elicitation = elicitation && server.elicitation;
+        let open'''
+new = '''
+        if let Some(refusal) = refuse_https(&server, &self.trust, &self.proxy) {
+            let id = self.next_id(key);
+            self.bridge.send(Command::Probe {
+                id,
+                server,
+                elicitation: false,
+            });
+            std::thread::sleep(Duration::from_millis(500));
+            return Progress::Err(Fault::Failed, refusal);
+        }
+        let elicitation = elicitation && server.elicitation;
+        let open'''
+
+[[proof]]
+id = "m-37"
+test = "rs:host/tests/host.rs > calls::mcp::https_的_server_走代理_沒設根憑證_當場被拒_不碰代理"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:4"
+behavior = "當場被拒，不碰代理"
+why = "代理收到了請求"
+asserts = 3
+proved = "代理沒收到任何請求"
+mutation = "refused-server-still-probed"
+at = "host/tests/host.rs:3471"
+
+[[mutation]]
+id = "proxy-hop-message-swapped"
+how = "https 代理那一段回 server 是 https 的那一句"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+(HttpsTrust::NotConfigured, TlsHop::Proxy) => Some(NO_ROOTS_PROXY.to_string()),'''
+new = '''
+(HttpsTrust::NotConfigured, TlsHop::Proxy) => Some(NO_ROOTS.to_string()),'''
+
+[[proof]]
+id = "m-38"
+test = "rs:host/tests/host.rs > calls::mcp::http_的_server_走_https_的代理_沒設根憑證_當場被拒_指名代理是_https"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:4"
+behavior = "訊息指名是代理的網址是 https"
+why = "訊息說是 server 的網址"
+asserts = 2
+proved = "訊息等於 NO_ROOTS_PROXY"
+mutation = "proxy-hop-message-swapped"
+at = "host/tests/host.rs:3491"
+
+[[mutation]]
+id = "proxy-subject-says-server"
+how = "根憑證不能用的訊息把代理那一段講成 server"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+TlsHop::Proxy => "這台 server 要走的代理網址是 https",'''
+new = '''
+TlsHop::Proxy => "這台 server 的網址是 https",'''
+
+[[proof]]
+id = "m-39"
+test = "rs:host/tests/host.rs > calls::mcp::http_的_server_走_https_的代理_根憑證檔不能用_當場被拒_指名檔案與代理是_https"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:4"
+behavior = "訊息指名檔案與代理是 https"
+why = "沒講代理"
+asserts = 4
+proved = "訊息含「代理網址是 https」"
+mutation = "proxy-subject-says-server"
+at = "host/tests/host.rs:3511"
+
+[[mutation]]
+id = "no-proxy-ignored"
+how = "選代理時沒看放行清單"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/proxy.rs"
+old = '''
+        if is_loopback_host(host) || bypasses_proxy(&self.no_proxy, url) {'''
+new = '''
+        if is_loopback_host(host) {'''
+
+[[proof]]
+id = "m-40"
+test = "rs:host/tests/host.rs > calls::mcp::http_的_server_被_no_proxy_排除_沒設根憑證_不拒_直連"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:4"
+behavior = "放行清單裡的直連，不因代理被拒"
+why = "被拒成代理沒根憑證"
+asserts = 3
+proved = "訊息不含 NODE_EXTRA_CA_CERTS"
+mutation = "no-proxy-ignored"
+at = "host/tests/host.rs:3530"
+
+[[mutation]]
+id = "any-proxy-needs-roots"
+how = "只要走代理就當要驗憑證"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+        (proxy.proxy_for(url)?.scheme() == "https").then_some(TlsHop::Proxy)'''
+new = '''
+        proxy.proxy_for(url).map(|_| TlsHop::Proxy)'''
+
+[[proof]]
+id = "m-41"
+test = "rs:host/tests/host.rs > calls::mcp::http_的_server_走_http_的代理_沒設根憑證_照常經代理連"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:4"
+behavior = "http 代理不經 TLS，沒設根憑證照常"
+why = "被拒成沒根憑證"
+asserts = 2
+proved = "訊息不含 NODE_EXTRA_CA_CERTS"
+mutation = "any-proxy-needs-roots"
+at = "host/tests/host.rs:3566"
+
+[[mutation]]
+id = "proxy-secrets-not-redacted"
+how = "代理的帳密沒交給遮蔽器"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+let bridge = Bridge::start(clients, self.proxy.secrets())'''
+new = '''
+let bridge = Bridge::start(clients, Vec::new())'''
+
+[[proof]]
+id = "m-42"
+test = "rs:host/tests/host.rs > calls::mcp::代理回顯自己的帳密_每一條出口都遮"
+origin = "harness/native/sandbox-spawner/host/src/mcp/bridge.rs:1"
+behavior = "代理的帳密每一條出口都遮"
+why = "回顯原樣出現"
+asserts = 6
+proved = "每個出口含四個 [redacted]；第一個出口"
+mutation = "proxy-secrets-not-redacted"
+at = "host/tests/host.rs:3651"
+rows = 6
+
+[[mutation]]
+id = "cut-not-sealed"
+how = "截短的錯誤主體沒先處理切口"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/connection.rs"
+old = '''
+            .map_err(|err| seal_cut_body(after_redirect(err, redirected), &self.redactor))?;'''
+new = '''
+            .map_err(|err| after_redirect(err, redirected))?;'''
+
+[[proof]]
+id = "m-43"
+test = "rs:host/tests/host.rs > calls::mcp::代理帳密落在截短的切口上_不露出任何一段"
+origin = "docs/internals/mcp-host.md:432"
+behavior = "切在值中間的那半段也遮"
+why = "半個帳密露出來"
+asserts = 1
+proved = "以 [redacted] 結尾；第一個位置"
+mutation = "cut-not-sealed"
+at = "host/tests/host.rs:3698"
+
+[[mutation]]
+id = "bad-action-echoed"
+how = "動作不認得時把收到的值印進訊息"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+                    "action 要是 status、reconnect、disable 或 enable".into(),'''
+new = '''
+                    format!(
+                        "action 要是 status、reconnect、disable 或 enable，收到 {}",
+                        payload["action"]
+                    ),'''
+
+[[proof]]
+id = "m-44"
+test = "rs:host/tests/host.rs > calls::mcp::control_與_probe_的參數不合_不帶請求裡的值"
+origin = "docs/internals/mcp-host.md:781"
+behavior = "參數不合的訊息只講欄位與規則"
+why = "訊息帶出請求裡的值"
+asserts = 3
+proved = "訊息不含 FAKE-；action 那一筆"
+mutation = "bad-action-echoed"
+at = "host/tests/host.rs:3755"
+rows = 8
+
+[[mutation]]
+id = "params-error-echoes-params"
+how = "params 解不開時把原文附上"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/service.rs"
+old = '''
+return Progress::Err(Fault::BadPayload, format!("params 解不開：{error}"))'''
+new = '''
+return Progress::Err(
+                    Fault::BadPayload,
+                    format!("params 解不開：{error}（{}）", payload["params"]),
+                )'''
+
+[[proof]]
+id = "m-45"
+test = "rs:host/tests/host.rs > calls::mcp::宿主自己組的句子不帶憑證值"
+origin = "docs/internals/mcp-host.md:781"
+behavior = "宿主組的句子不帶憑證值"
+why = "訊息帶出 params 原文"
+asserts = 4
+proved = "收集到的每一句不含 FAKE-"
+mutation = "params-error-echoes-params"
+at = "host/tests/host.rs:3867"
+
+[[mutation]]
+id = "proxy-scheme-error-echoes-url"
+how = "代理協定不支援時把網址印出來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/proxy.rs"
+old = '''
+        _ => Err(format!(
+            "proxy.{name} 用了不支援的協定；'''
+new = '''
+        _ => Err(format!(
+            "proxy.{name}（{text:?}）用了不支援的協定；'''
+
+[[proof]]
+id = "m-46"
+test = "rs:host/tests/host.rs > calls::mcp::插件設定被拒與清單檔壞掉_日誌與回報都不帶檔裡的值"
+origin = "harness/native/sandbox-spawner/host/src/proxy.rs:1"
+behavior = "拒收設定的訊息不帶檔裡的值"
+why = "日誌帶出代理密碼"
+asserts = 5
+proved = "日誌不含 FAKE-；proxy 那一筆"
+mutation = "proxy-scheme-error-echoes-url"
+at = "host/tests/host.rs:3905"
+rows = 7
