@@ -640,7 +640,7 @@ mutation = "js-trailing-ignored"
 why = "後面多東西的輸入被收下，不是「不是合法的 JSON」"
 at = "host/src/json.rs:194"
 asserts = 1
-proved = "後面多了東西的那幾筆裡第一個走到的"
+proved = "「1 2」那一筆（表裡第一個因為這個改壞而紅的）"
 rows = 15
 
 [[mutation]]
@@ -650,6 +650,7 @@ how = "整數值的小數收成整數（想跟 JavaScript 一樣不分 1 跟 1.0
 path = "harness/native/sandbox-spawner/host/src/json.rs"
 old = "    if depth(&value) > MAX_DEPTH {"
 new = '''
+    let value: Value = value;
     let value = match value.as_f64() {
         Some(f) if value.is_f64() && f.fract() == 0.0 && (0.0..9e15).contains(&f) => Value::from(f as u64),
         _ => value,
@@ -666,3 +667,7 @@ why = "`1.0` 變成整數 1，`as_u64` 拿得到值"
 at = "host/src/json.rs:208"
 asserts = 7
 proved = "第 3 個斷言（1.0 不算整數）"
+
+[[note]]
+run = "rs-02-0028"
+why = "改壞編不過（遮蔽 `value` 之後型別推不出來），補上型別標註再跑"
