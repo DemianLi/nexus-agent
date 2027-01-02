@@ -536,3 +536,471 @@ why = "只比種類時，guidance 的兩個宣告在 guidance 自己的兩條 `r
 [[note]]
 run = "ts-04-0027"
 why = "這條測試的 a 只有宣告沒有 `refine`，`configToJsonSchema` 不會替它產生 `submitChecks`，格這一側怎麼對都抵不到 b。守住這件事的是走 schema 樹那一段，換成讓宣告跨節點漏過去"
+
+# ── kernel-conformance-hooks.test.ts ──
+
+[[mutation]]
+id = "hk-admit-not-recorded"
+how = "逐條 thread 的 `admit` 漏了記下插件登記的回呼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "        callback('thread:admit', (name: unknown) => admission.admits(name as string));\n"
+new = ""
+
+[[mutation]]
+id = "hk-thread-prefix-lost"
+how = "逐條 thread 的 `on` 記事件名時漏了 `thread:` 前綴"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "callbackNamedByPlugin(`thread:${event}`, listener);"
+new = "callbackNamedByPlugin(event, listener);"
+
+[[mutation]]
+id = "hk-opaque-not-compared"
+how = "漏了把 `thread:tools/execute` 列進「只能交回 next() 那一個」的名單"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "new Set<HookName>(['thread:tools/execute']);"
+new = "new Set<HookName>([]);"
+
+[[mutation]]
+id = "hk-outcomes-shared"
+how = "`next()` 交出的東西記在整次驗證共用的一個集合，沒有每個樣本重開"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "  async function openThread("
+new = "  const outcomes = new Set<unknown>();\n\n  async function openThread("
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "          const outcomes = new Set<unknown>();\n"
+new = ""
+
+[[mutation]]
+id = "hk-original-not-called"
+how = "攔截之後忘了呼叫原本的方法"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "      return original[method]?.(...args);\n"
+new = ""
+
+[[mutation]]
+id = "hk-missing-method-added"
+how = "不管 handle 有沒有那個方法都換上攔截版"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "    if (typeof original[method] !== 'function') continue;\n"
+new = ""
+
+[[mutation]]
+id = "hk-other-token-wrapped"
+how = "沒有攔截表的 token 也包一層"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "tap === undefined ? factory : (scope) => intercept(factory(scope), tap) as never,"
+new = "(scope) => intercept(factory(scope), tap ?? {}) as never,"
+
+[[mutation]]
+id = "hk-empty-string-is-value"
+how = "判斷有沒有量到值時漏了空字串"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "if (value === undefined || value === '') return false;"
+new = "if (value === undefined) return false;"
+
+[[mutation]]
+id = "hk-services-not-wired"
+how = "逐條 thread 的 `services.get` 沒接到 fixtures，一律回 `undefined`"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "get: (name: string) => fixtures.threadServices?.[name] },"
+new = "get: (_name: string) => undefined },"
+
+[[mutation]]
+id = "hk-join-always-called"
+how = "沒給 `threadSubject` 也照叫參與者"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "        if (fixtures.threadSubject !== undefined) participant(fixtures.threadSubject);\n"
+new = "        participant(fixtures.threadSubject);\n"
+
+[[mutation]]
+id = "hk-dispose-forward"
+how = "`onDispose` 照登記順序執行，忘了倒序"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "disposers.splice(0).reverse()"
+new = "disposers.splice(0)"
+
+[[mutation]]
+id = "hk-schema-compared-by-output"
+how = "只比輸出 schema 是不是同一個，沒比整份宣告"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "if (contract !== known[name]) {"
+new = "if (contract.output !== known[name]?.output) {"
+
+[[mutation]]
+id = "hk-subscribes-not-checked"
+how = "訂閱的事件沒宣告時沒記成問題"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "      if (declared[name] === undefined)\n        problems.push(`訂閱的事件 ${name} 沒在 manifest.hooks 宣告`);\n"
+new = ""
+
+[[mutation]]
+id = "hk-event-name-prefixed"
+how = "`events.on` 記事件名時多加了前綴，跟宣告對不起來"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "callbackNamedByPlugin(String(name), listener) },"
+new = "callbackNamedByPlugin(`events:${String(name)}`, listener) },"
+
+[[mutation]]
+id = "hk-thrown-message-field"
+how = "來源拋錯時直接讀 `.message`，拋的不是 Error 就沒字"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "problems.push(`逐條 thread 的來源拋錯：${errorMessage(error)}`);"
+new = "problems.push(`逐條 thread 的來源拋錯：${(error as Error).message}`);"
+
+[[mutation]]
+id = "hk-bad-output-not-accounted"
+how = "輸出不合時沒記成「量過了」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "            problems.push(`${name} 交出的值不合輸出 schema：${parsed.error.message}`);\n            accounted.add(name);\n"
+new = "            problems.push(`${name} 交出的值不合輸出 schema：${parsed.error.message}`);\n"
+
+[[mutation]]
+id = "hk-registered-value-not-validated"
+how = "登記時就交的值只算量到，沒驗輸出"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "          check(entry.value, new Set());\n"
+new = "          accounted.add(name);\n"
+
+[[mutation]]
+id = "hk-no-await"
+how = "驗回呼交出的值之前忘了 `await`"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "check(await entry.callback(...given), outcomes);"
+new = "check(entry.callback(...given), outcomes);"
+
+[[mutation]]
+id = "hk-bad-input-still-called"
+how = "樣本不合輸入時記完問題沒有跳過，照樣叫回呼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "            accounted.add(name);\n            continue;\n          }\n          const outcomes"
+new = "            accounted.add(name);\n          }\n          const outcomes"
+
+[[mutation]]
+id = "hk-threw-not-accounted"
+how = "回呼拋錯時沒記成「量過了」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "            problems.push(`${name} 的回呼拋錯：${errorMessage(error)}`);\n            accounted.add(name);\n"
+new = "            problems.push(`${name} 的回呼拋錯：${errorMessage(error)}`);\n"
+
+[[mutation]]
+id = "hk-unregistered-not-distinguished"
+how = "收尾時沒分「沒有接」與「沒量到值」，沒接的也報成沒量到"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "      if (!registered.has(name)) problems.push(`宣告了 ${name} 卻沒有接`);\n      else if"
+new = "      if"
+
+[[mutation]]
+id = "hk-registered-counts-as-measured"
+how = "收尾時只看有沒有接，接了就算量到"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "else if (!accounted.has(name)) {"
+new = "else if (!registered.has(name)) {"
+
+[[mutation]]
+id = "hk-undefined-is-value"
+how = "判斷有沒有量到值時漏了 `undefined`"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "if (value === undefined || value === '') return false;"
+new = "if (value === '') return false;"
+
+[[mutation]]
+id = "hk-no-value-contract-ignored"
+how = "不分接法交不交值，一律要量到非空的值"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "} else if (contract.output === NO_VALUE || isValue(given)) {"
+new = "} else if (isValue(given)) {"
+
+[[proof]]
+id = "hk-1"
+test = "ts:src/kernel-conformance-hooks.test.ts > recordHooks：每一個接法都攔得到 > 沒宣告的每一個接法都指名"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "接了沒宣告的接法要逐個指名"
+mutation = "hk-admit-not-recorded"
+why = "清單少了 `thread:admit` 那一行"
+at = "src/kernel-conformance-hooks.test.ts:115"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-2"
+test = "ts:src/kernel-conformance-hooks.test.ts > recordHooks：每一個接法都攔得到 > 每一個接法都宣告、有樣本時全過"
+origin = "docs/design/plugin-contract-and-kernel.md:449"
+behavior = "每個接法都宣告、樣本合格時沒有問題"
+mutation = "hk-thread-prefix-lost"
+why = "逐條 thread 的事件對不到宣告，冒出問題"
+at = "src/kernel-conformance-hooks.test.ts:154"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-3"
+test = "ts:src/kernel-conformance-hooks.test.ts > recordHooks：每一個接法都攔得到 > thread:tools/execute：交回別的物件不合，交回 next() 的那一個才合"
+origin = "harness/apps/harness/src/kernel-conformance-hooks.ts:32"
+behavior = "`thread:tools/execute` 只能交回 `next()` 交出的同一個參照"
+mutation = "hk-opaque-not-compared"
+why = "換掉的物件沒人比，回空陣列"
+at = "src/kernel-conformance-hooks.test.ts:162"
+asserts = 2
+proved = "第一個：換掉的紅"
+
+[[proof]]
+id = "hk-4"
+test = "ts:src/kernel-conformance-hooks.test.ts > recordHooks：每一個接法都攔得到 > thread:tools/execute：每個樣本各驗各的，第二個樣本交回第一次的結果不合"
+origin = "harness/apps/harness/src/kernel-conformance-hooks.ts:32"
+behavior = "同一個參照要是這一次呼叫的 `next()` 交出的"
+mutation = "hk-outcomes-shared"
+why = "第一個樣本的結果還在集合裡，重放被放行"
+at = "src/kernel-conformance-hooks.test.ts:183"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-5"
+test = "ts:src/kernel-conformance-hooks.test.ts > recordHooks：每一個接法都攔得到 > 攔下之後 handle 原本的方法照叫"
+origin = "none"
+origin_note = "文件與檔頭都沒寫這一點"
+behavior = "攔截之後原本的方法照樣被呼叫"
+mutation = "hk-original-not-called"
+why = "原本的方法一次都沒叫到"
+at = "src/kernel-conformance-hooks.test.ts:193"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-6"
+test = "ts:src/kernel-conformance-hooks.test.ts > recordHooks：每一個接法都攔得到 > handle 沒有的方法不補上"
+origin = "harness/apps/harness/src/kernel-conformance-hooks.ts:42"
+behavior = "只換 handle 本來就有的方法"
+mutation = "hk-missing-method-added"
+why = "多出 onResult、gateRules、threadSource 三個鍵"
+at = "src/kernel-conformance-hooks.test.ts:199"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-7"
+test = "ts:src/kernel-conformance-hooks.test.ts > recordHooks：每一個接法都攔得到 > 不是這幾個 token 的 handle 工廠原樣交出"
+origin = "none"
+origin_note = "文件與檔頭都沒寫這一點"
+behavior = "不攔的 token，工廠原樣交出"
+mutation = "hk-other-token-wrapped"
+why = "交出的是包過的另一個函式"
+at = "src/kernel-conformance-hooks.test.ts:204"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-8"
+test = "ts:src/kernel-conformance-hooks.test.ts > recordHooks：每一個接法都攔得到 > 字串的提示詞段登記時就驗：空字串沒量到值，有字就過"
+origin = "docs/design/plugin-contract-and-kernel.md:449"
+behavior = "字串的提示詞段登記時就直接驗；空字串不算量到值"
+mutation = "hk-empty-string-is-value"
+why = "空字串算量到，回空陣列"
+at = "src/kernel-conformance-hooks.test.ts:210"
+asserts = 2
+proved = "第一個：空字串"
+
+[[proof]]
+id = "hk-9"
+test = "ts:src/kernel-conformance-hooks.test.ts > recordHooks：每一個接法都攔得到 > thread.services 拿 fixtures 給的服務，沒給是 undefined"
+origin = "harness/apps/harness/src/kernel-conformance-hooks.ts:11"
+behavior = "`thread.services.get()` 拿到 fixtures 給的服務"
+mutation = "hk-services-not-wired"
+why = "第一次也拿到 undefined"
+at = "src/kernel-conformance-hooks.test.ts:221"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-10"
+test = "ts:src/kernel-conformance-hooks.test.ts > recordHooks：每一個接法都攔得到 > thread.join 的參與者：給了 threadSubject 才叫"
+origin = "harness/apps/harness/src/kernel-conformance-hooks.ts:13"
+behavior = "有給 `threadSubject` 才叫參與者"
+mutation = "hk-join-always-called"
+why = "沒給也叫了一次"
+at = "src/kernel-conformance-hooks.test.ts:228"
+asserts = 2
+proved = "第一個：沒給不叫"
+
+[[proof]]
+id = "hk-11"
+test = "ts:src/kernel-conformance-hooks.test.ts > recordHooks：每一個接法都攔得到 > 來源交的 onDispose 驗完後倒序執行"
+origin = "none"
+origin_note = "文件與檔頭都沒寫這一點"
+behavior = "`onDispose` 驗完後倒序執行"
+mutation = "hk-dispose-forward"
+why = "順序是先、後"
+at = "src/kernel-conformance-hooks.test.ts:240"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-12"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 宣告的 schema 不是 HOOKS 那一份"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "宣告的不是 `hooks.ts` 那一份要紅"
+mutation = "hk-schema-compared-by-output"
+why = "抄一份的宣告輸出 schema 是同一個物件，放行"
+at = "src/kernel-conformance-hooks.test.ts:258"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-13"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 訂閱的事件沒在 hooks 宣告"
+origin = "harness/apps/harness/src/kernel-conformance.ts:14"
+behavior = "訂閱的事件要在 `hooks` 宣告"
+mutation = "hk-subscribes-not-checked"
+why = "沒宣告的訂閱沒人報"
+at = "src/kernel-conformance-hooks.test.ts:263"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-14"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 訂閱的事件有宣告、有接、有樣本就過"
+origin = "harness/apps/harness/src/kernel-conformance.ts:14"
+behavior = "訂閱的事件宣告了、接了、有樣本就沒有問題"
+mutation = "hk-event-name-prefixed"
+why = "接的名字對不上宣告，冒出問題"
+at = "src/kernel-conformance-hooks.test.ts:277"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-15"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 逐條 thread 的來源拋 Error 或別的值"
+origin = "none"
+origin_note = "文件與檔頭都沒寫這一點"
+behavior = "來源拋什麼值都把內容寫進問題"
+mutation = "hk-thrown-message-field"
+why = "拋字串時訊息成了 undefined"
+at = "src/kernel-conformance-hooks.test.ts:288"
+asserts = 2
+proved = "第二個：拋字串"
+
+[[proof]]
+id = "hk-16"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 交出的值不合輸出 schema 只報這一條"
+origin = "docs/design/plugin-contract-and-kernel.md:449"
+behavior = "交出的值要合輸出 schema，不合只報這一條"
+mutation = "hk-bad-output-not-accounted"
+why = "多報一條「沒量到值」"
+at = "src/kernel-conformance-hooks.test.ts:297"
+asserts = 2
+proved = "第一個：只有一條"
+
+[[proof]]
+id = "hk-17"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 登記時就交的值不合輸出 schema"
+origin = "docs/design/plugin-contract-and-kernel.md:449"
+behavior = "登記時就交的值直接驗輸出"
+mutation = "hk-registered-value-not-validated"
+why = "不合的規則沒人報"
+at = "src/kernel-conformance-hooks.test.ts:307"
+asserts = 4
+proved = "第一個：有一條"
+
+[[proof]]
+id = "hk-18"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 非同步回呼的值等 await 之後才驗"
+origin = "docs/design/plugin-contract-and-kernel.md:449"
+behavior = "驗的是回呼交出的值，非同步的等它解出來"
+mutation = "hk-no-await"
+why = "拿 Promise 去驗輸出，不合"
+at = "src/kernel-conformance-hooks.test.ts:326"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-19"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 樣本不合輸入 schema 只報這一條，而且不叫回呼"
+origin = "docs/design/plugin-contract-and-kernel.md:449"
+behavior = "樣本要先合輸入 schema，不合就只報這一條、不叫回呼"
+mutation = "hk-bad-input-still-called"
+why = "回呼照叫，多出輸出不合的一條"
+at = "src/kernel-conformance-hooks.test.ts:336"
+asserts = 3
+proved = "第一個：只有一條"
+
+[[proof]]
+id = "hk-20"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 回呼拋錯只報這一條"
+origin = "none"
+origin_note = "文件與檔頭都沒寫這一點"
+behavior = "回呼拋錯只報這一條"
+mutation = "hk-threw-not-accounted"
+why = "多報一條「沒量到值」"
+at = "src/kernel-conformance-hooks.test.ts:345"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-21"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 宣告了卻沒接"
+origin = "none"
+origin_note = "文件與檔頭都沒寫這一點"
+behavior = "宣告了沒接要指名是沒接"
+mutation = "hk-unregistered-not-distinguished"
+why = "報成「沒量到值」"
+at = "src/kernel-conformance-hooks.test.ts:351"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-22"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 宣告了、接了，沒給樣本就是沒量到值"
+origin = "harness/apps/harness/src/kernel-conformance-hooks.ts:9"
+behavior = "接了但沒有樣本讓回呼交出值，不算過"
+mutation = "hk-registered-counts-as-measured"
+why = "沒量到也放行，回空陣列"
+at = "src/kernel-conformance-hooks.test.ts:362"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "hk-23"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 回呼只回 undefined 或空陣列是沒量到值"
+origin = "harness/apps/harness/src/kernel-conformance-hooks.ts:9"
+behavior = "有輸出的接法要交得出值，`undefined` 不算"
+mutation = "hk-undefined-is-value"
+why = "回 undefined 時不再報沒量到值"
+at = "src/kernel-conformance-hooks.test.ts:373"
+asserts = 2
+proved = "第一個：undefined"
+
+[[proof]]
+id = "hk-24"
+test = "ts:src/kernel-conformance-hooks.test.ts > hooks-schema 的判斷 > 不交值的接法回 undefined 就算量到"
+origin = "harness/apps/harness/src/kernel-conformance-hooks.ts:9"
+behavior = "輸出是 `NO_VALUE` 的接法不要求交出值"
+mutation = "hk-no-value-contract-ignored"
+why = "`onResult` 回 undefined 被報沒量到"
+at = "src/kernel-conformance-hooks.test.ts:388"
+asserts = 1
+proved = "唯一的斷言"
