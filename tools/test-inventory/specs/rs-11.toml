@@ -931,10 +931,10 @@ test = "rs:tests/supervisor.rs > killing_the_leaf_is_down_and_the_composition_st
 origin = "harness/native/sandbox-spawner/README.md:115"
 behavior = "殺葉子後前台收到 down，組合行程留著"
 mutation = "leaf-exit-kills-composition-first"
-why = "組合行程在回 down 之前就被 SIGKILL，前台收到 down 時它已經死了"
-at = "tests/supervisor.rs:4830"
+why = "組合行程被 SIGKILL：停機時它那一行的死因是 crash 不是 shutdown。前面的 !gone 那一行在多執行緒的組合行程收尾完之前還看不出它死了"
+at = "tests/supervisor.rs:4842"
 asserts = 7
-proved = "第 2 個：組合行程還活著"
+proved = "第 5 個：組合行程那一行是 shutdown（測試註解寫明的「留著的見證」）"
 
 [[mutation]]
 id = "leafless-ensure-starts-new-pair"
@@ -1148,7 +1148,7 @@ mutation = "composition-death-kills-other-leaves"
 why = "另一對的葉子也被殺"
 at = "tests/supervisor.rs:5122"
 at_note = "紅在經「沒出事那一對」的 socket 讀葉子回話的 unwrap（same_pair 裡的 leaf_behind）：連線被重置就是那一對的葉子不見了；at 是測試走進輔助函式的唯一一行"
-top = "tests/supervisor.rs:4166"
+top = "tests/supervisor.rs:4167"
 asserts = 0
 proved = "輔助函式：另一對沒被動到"
 
@@ -1429,3 +1429,11 @@ new = "        for composition in &mut self.compositions {\n            if Some(
 [[note]]
 run = "rs-11-0069"
 why = "原改壞是在回 down 之後才殺組合行程，「組合行程還活著」那一行會不會紅看時序，實際過了它、紅在停機後的死因。換成回 down 之前就殺，讓紅落在驗「留著」的那一行"
+
+[[note]]
+run = "rs-11-0081"
+why = "紅在 leaf_behind 裡的 assert（連線先關了），上一次紅在同一個函式前一行的 unwrap（連線被重置）：葉子被殺時連線是關掉還是重置看時序，兩個都是同一件事。top 改成 assert 那一行"
+
+[[note]]
+run = "rs-11-0084"
+why = "預期紅在 !gone(composition)，實際紅在停機後的稽核那一行：組合行程是多執行緒的，SIGKILL 之後主執行緒先結束、其他還沒收完時 gone() 仍回 false，那一行靠時序。測試自己的註解寫「留著的見證：停機時它那一行的死因是 shutdown」，那一行驗的就是名稱的 stays，改 at"
