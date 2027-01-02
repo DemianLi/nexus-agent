@@ -2318,3 +2318,7 @@ why = "紅在要驗的 assert_eq!(reply, quarantined(\"框太大\"))，規格行
 [[note]]
 run = "rs-03-0116"
 why = "第二版改壞（沒 hello、沒被判死就回報）仍綠。換成沒 hello 的丟掉一律回報"
+
+[[note]]
+run = "rs-03-0118"
+why = "紅在輔助函式 assert_a_bad_frame_is_the_next_report（下一筆是多出來的 unregistered），是要驗的「斷掉什麼都不報」；回溯走進測試第 687 行，工具認不出（同 rs-03-0001）。這條自己的兩個斷言在斷線之前，維持未證明"
