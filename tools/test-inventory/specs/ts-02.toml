@@ -252,24 +252,23 @@ asserts = 3
 proved = "第 3 個：對方收到的內容"
 
 [[mutation]]
-id = "fwd-buffers-body"
-how = "下行在前台聚合完才交出去"
+id = "fwd-first-frame-only"
+how = "下行只轉第一框就收尾"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-forward.ts"
-old = "          const body = Readable.toWeb(incoming) as globalThis.ReadableStream<Uint8Array>;\n          resolve(new Response(body, { status, headers }));"
-new = "          const chunks: Buffer[] = [];\n          incoming.on('data', (chunk: Buffer) => chunks.push(chunk));\n          incoming.on('end', () => resolve(new Response(Buffer.concat(chunks), { status, headers })));"
+old = "          const body = Readable.toWeb(incoming) as globalThis.ReadableStream<Uint8Array>;\n"
+new = "          const body = new ReadableStream<Uint8Array>({\n            async start(controller) {\n              for await (const chunk of incoming) {\n                controller.enqueue(chunk as Uint8Array);\n                break;\n              }\n              controller.close();\n            },\n          });\n"
 
 [[proof]]
 id = "fwd-5"
 test = "ts:src/front-forward.test.ts > FrontForwarder > 下行一框一框過，不等回應結束"
 origin = "harness/apps/harness/src/front-forward.ts:9"
 behavior = "下行一框一框過，不等回應結束"
-mutation = "fwd-buffers-body"
-why = "聚合的話 forward 要等對方收尾才回，而對方要測試讀到第一框才收尾，互相等到逾時。這條沒有斷言逾時或順序：兩個斷言比的是內容，行為壞掉時走不到它們，只剩整條測試逾時，所以標不確定"
-verdict = "uncertain"
+mutation = "fwd-first-frame-only"
+why = "下行只轉第一框就收尾，第二框讀到空字串。這只弄壞「一框一框過」；「不等回應結束」壞掉時（聚合完才交）測試只有整條逾時"
 asserts = 2
-proved = "無：壞掉時是逾時，不是斷言紅"
-literal_note = "data、end 是 Node 串流的事件名，改壞靠它們收整份本文，跟這個案例的資料無關"
+proved = "第 2 個：第二框照樣讀得到（只證明「一框一框過」；「不等回應結束」沒有斷言可紅）"
+at = "src/front-forward.test.ts:153"
 
 [[mutation]]
 id = "fwd-abort-not-wired"
@@ -291,60 +290,44 @@ asserts = 0
 proved = "無：沒有斷言，壞掉時是逾時"
 
 [[mutation]]
-id = "fwd-forget-ends-cleanly"
-how = "forget 切之前先把進行中的下行正常收尾，客戶端以為回應是完整的"
+id = "fwd-forget-destroys-all"
+how = "forget 把每個 socket 的連線都切掉，不只指名的那一個"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-forward.ts"
-old = "  readonly #agents = new Map<string, Agent>();\n"
-new = "  readonly #agents = new Map<string, Agent>();\n  readonly #open = new Map<string, Set<import('node:http').IncomingMessage>>();\n"
-[[mutation.edits]]
-path = "harness/apps/harness/src/front-forward.ts"
-old = "          const status = incoming.statusCode ?? 502;\n"
-new = "          const status = incoming.statusCode ?? 502;\n          const live = this.#open.get(socketPath) ?? new Set();\n          this.#open.set(socketPath, live.add(incoming));\n"
-[[mutation.edits]]
-path = "harness/apps/harness/src/front-forward.ts"
-old = "    this.#agents.get(socketPath)?.destroy();\n"
-new = "    for (const incoming of this.#open.get(socketPath) ?? []) incoming.push(null);\n    this.#agents.get(socketPath)?.destroy();\n"
+old = "    this.#agents.get(socketPath)?.destroy();\n    this.#agents.delete(socketPath);\n"
+new = "    for (const agent of this.#agents.values()) agent.destroy();\n    this.#agents.clear();\n"
 
 [[proof]]
 id = "fwd-7"
 test = "ts:src/front-forward.test.ts > FrontForwarder > forget 只切掉那個 socket 上轉送中的"
 origin = "harness/apps/harness/src/front-forward.ts:174"
 behavior = "forget 只切掉那個 socket 上的連線，別的 socket 照常"
-mutation = "fwd-forget-ends-cleanly"
-why = "被切掉的下行變成正常讀完，reject 的斷言拿到 {done}；close 不走 forget 的這一段，那個案例不受影響"
-at = "src/front-forward.test.ts:209"
+mutation = "fwd-forget-destroys-all"
+why = "名稱講「只切掉那一個」。forget 切掉全部時測試會紅（aborted），但堆疊裡沒有任何測試行，對不到斷言；forget 漏了切則整條逾時。所以標不確定"
 asserts = 3
-proved = "第 1 個：那個 socket 上的每一條讀下一框會拋"
+proved = "無：名稱講的特徵改壞時測試會紅，但對不到斷言"
 feature = "只切掉那個 socket"
+verdict = "uncertain"
 
 [[mutation]]
-id = "fwd-close-ends-cleanly"
-how = "close 停機時先把進行中的下行正常收尾再切，客戶端以為回應是完整的"
-[[mutation.edits]]
-path = "harness/apps/harness/src/front-forward.ts"
-old = "  readonly #agents = new Map<string, Agent>();\n"
-new = "  readonly #agents = new Map<string, Agent>();\n  readonly #open = new Map<string, Set<import('node:http').IncomingMessage>>();\n"
-[[mutation.edits]]
-path = "harness/apps/harness/src/front-forward.ts"
-old = "          const status = incoming.statusCode ?? 502;\n"
-new = "          const status = incoming.statusCode ?? 502;\n          const live = this.#open.get(socketPath) ?? new Set();\n          this.#open.set(socketPath, live.add(incoming));\n"
+id = "fwd-close-destroys-first-only"
+how = "close 只切第一個 socket 的連線"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-forward.ts"
 old = "    for (const agent of this.#agents.values()) agent.destroy();\n"
-new = "    for (const live of this.#open.values()) for (const incoming of live) incoming.push(null);\n    for (const agent of this.#agents.values()) agent.destroy();\n"
+new = "    this.#agents.values().next().value?.destroy();\n"
 
 [[proof]]
 id = "fwd-8"
 test = "ts:src/front-forward.test.ts > FrontForwarder > close 切掉全部轉送中的"
 origin = "harness/apps/harness/src/front-forward.ts:180"
 behavior = "close 切掉全部 socket 的轉送中連線"
-mutation = "fwd-close-ends-cleanly"
-why = "停機切掉的下行變成正常讀完，reject 的斷言拿到 {done}；forget 那個案例在斷言跑完前不叫 close，不受影響"
-at = "src/front-forward.test.ts:209"
+mutation = "fwd-close-destroys-first-only"
+why = "名稱講「切掉全部」。close 只切第一個 socket 時測試會紅，但是整條逾時（卡在讀另一個 socket），對不到斷言。所以標不確定"
 asserts = 3
-proved = "第 1 個：close 之後讀下一框會拋"
+proved = "無：名稱講的特徵改壞時測試會紅，但對不到斷言"
 feature = "切掉全部"
+verdict = "uncertain"
 
 [[mutation]]
 id = "fwd-agent-default-close"
@@ -490,7 +473,7 @@ new = "      try {\n        return bindings;"
 [[proof]]
 id = "plug-5"
 test = "ts:src/front-plugins.test.ts > FrontPluginBindings > 交給綁定那一支的 ask：再問一次拿到現在的答案；行程不在了回 undefined，不拋"
-origin = "harness/apps/harness/src/front-plugins.ts:62"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:248"
 behavior = "ask 是再去問一次，拿到現在的答案"
 mutation = "plug-ask-returns-first-answer"
 why = "對方改成 onDisk false 之後還是拿到 true"
@@ -589,7 +572,7 @@ new = ""
 [[proof]]
 id = "pf-1"
 test = "ts:src/front-plugin-failures.test.ts > PluginFailureOutbox＋FrontPluginFailures > 前台接上之前發現的留著，接上時整份送、前台處理完回條，留著的清掉"
-origin = "harness/apps/harness/src/front-plugin-failures.ts:7"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:6"
 behavior = "接上之前發現的留著，接上時整份重送"
 mutation = "pf-no-resend"
 why = "接上前的兩筆沒送，回條到不了 2"
@@ -608,7 +591,7 @@ new = "      seen.add(key);\n      await handler(threadId, frame);"
 [[proof]]
 id = "pf-2"
 test = "ts:src/front-plugin-failures.test.ts > PluginFailureOutbox＋FrontPluginFailures > 前台處理拋了：不回條，斷線重連後對話行程重送；處理成功才回條"
-origin = "harness/apps/harness/src/front-plugin-failures.ts:7"
+origin = "harness/apps/harness/src/front-plugin-failures.ts:8"
 behavior = "處理拋了不回條，重送時要再處理"
 mutation = "pf-seen-before-handle"
 why = "第一次拋了卻已記成看過，重送時直接回條，處理只叫一次"
@@ -691,6 +674,7 @@ why = "丟兩筆講了兩次"
 at = "src/front-plugin-failures.test.ts:190"
 asserts = 2
 proved = "第 1 個：只講一次"
+origin_note = "出處那行只寫「滿了丟最舊的」；「只講一次」文件與程式註解都沒寫，是照測試名稱與程式行為認定的"
 
 [[mutation]]
 id = "pf-ack-any-boot"
@@ -986,7 +970,7 @@ new = "    this.#open = new Set([...before, ...open]);"
 [[proof]]
 id = "pf-14"
 test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的列：指名列與每一個服務，連開三條只講一次；好了之後又缺再講；不進變更紀錄"
-origin = "harness/apps/harness/src/row-gaps.ts:4"
+origin = "harness/apps/harness/src/row-gaps.ts:5"
 behavior = "好了之後又缺再講"
 mutation = "pf-gaps-never-forgotten"
 why = "t4 回報好了之後，t5 又缺同一個服務不再講"
@@ -1043,7 +1027,7 @@ new = "    const sent = rows;"
 [[proof]]
 id = "pf-17"
 test = "ts:src/front-plugin-failures.test.ts > wireFrontPluginFailures（前台認列、去重、補記） > 缺服務的列：超過一筆收得下的列數就截掉，不讓前台整筆不收"
-origin = "harness/apps/harness/src/front-plugin-failures.ts:210"
+origin = "none"
 behavior = "超過上限要截掉，前台才收得下"
 mutation = "pf-gaps-not-truncated"
 why = "600 列的框前台不收、不回條，report 裡等回條那行紅"
@@ -1052,6 +1036,7 @@ asserts = 1
 proved = "等回條（在 report 輔助函式裡）"
 at_note = "這一行呼叫 report 輔助函式，裡面等的就是前台回條；紅在這裡就是「整筆不收」"
 top = "src/front-plugin-failures.test.ts:366"
+origin_note = "超過上限就截掉：docs、README 與程式註解都沒寫，只有 front-plugin-failures.ts:212 的程式碼與測試名稱"
 
 [[mutation]]
 id = "pf-gaps-unlisted-told"
@@ -1305,6 +1290,7 @@ why = "兩次 crash 讀了兩次"
 at = "src/front-plugin-failures.test.ts:490"
 asserts = 3
 proved = "第 2 個：只讀一次"
+origin_note = "出處只寫對話行程結束時前台重讀一次清單補記；「同時只有一次在跑」文件與程式註解都沒寫，只有 front-plugin-failures.ts 的程式碼與測試名稱"
 
 [[note]]
 run = "ts-02-0060"
@@ -1340,14 +1326,14 @@ behavior = "連線斷了要等監督行程的 down 才算行程沒了"
 mutation = "we-dead-socket-is-done"
 why = "沒等 down，release 立刻算成功，刪除直接搬"
 at = "src/front-wire-writer-exit.test.ts:173"
-asserts = 6
-proved = "第 1 個（stillPending）：down 之前刪除還沒結束"
+asserts = 3
+proved = "stillPending（在輔助函式裡，不算在 asserts 裡）：down 之前刪除還沒結束"
 at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
 top = "src/front-wire-writer-exit.test.ts:109"
 
 [[mutation]]
 id = "we-activity-error-is-idle"
-how = "activity 問失敗當成閒著"
+how = "activity 問失敗當成閒著，而且連線出錯時不等 down 就拋出來讓它接"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-wire.ts"
 old = "      const response = await call(threadId, 'activity');"
@@ -1365,8 +1351,8 @@ behavior = "不帶 stopActivity 的封存，問在跑沒時連線斷了要等 do
 mutation = "we-activity-error-is-idle"
 why = "不等 down 就當閒著寫入，封存提早結束；帶 stopActivity 的那條只叫 stop，不受影響"
 at = "src/front-wire-writer-exit.test.ts:195"
-asserts = 5
-proved = "第 1 個（stillPending）：down 之前還沒結束"
+asserts = 3
+proved = "stillPending（在輔助函式裡，不算在 asserts 裡）：down 之前還沒結束"
 feature = "stopActivity: false（先問在跑沒）"
 at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
 top = "src/front-wire-writer-exit.test.ts:109"
@@ -1383,20 +1369,20 @@ new = "    stop: async (threadId) => {\n      void call(threadId, 'stop').then((
 [[proof]]
 id = "we-2b"
 test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，行程正在收 > down 晚到：封存（stopActivity: true）等到它，成功"
-origin = "harness/apps/harness/src/thread-organization.ts:284"
+origin = "harness/apps/harness/src/thread-organization.ts:8"
 behavior = "帶 stopActivity 的封存要等停完（含連線斷時等 down）"
 mutation = "we-stop-not-awaited"
 why = "沒等 stop，封存提早結束；不帶 stopActivity 的那條不叫 stop，不受影響"
 at = "src/front-wire-writer-exit.test.ts:195"
-asserts = 5
-proved = "第 1 個（stillPending）：down 之前還沒結束"
+asserts = 3
+proved = "stillPending（在輔助函式裡，不算在 asserts 裡）：down 之前還沒結束"
 feature = "stopActivity: true（寫完再停）"
 at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
 top = "src/front-wire-writer-exit.test.ts:109"
 
 [[mutation]]
 id = "we-access-error-is-none"
-how = "問擁有者失敗當成沒有行程"
+how = "問擁有者失敗當成沒有行程，而且連線出錯時不等 down 就拋出來讓它接"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-wire.ts"
 old = "      'access',\n      new WriterExitLimit(),\n    );"
@@ -1414,8 +1400,8 @@ behavior = "問擁有者時連線斷了也要等 down"
 mutation = "we-access-error-is-none"
 why = "不等 down 就回 undefined"
 at = "src/front-wire-writer-exit.test.ts:207"
-asserts = 2
-proved = "第 1 個（stillPending）：down 之前還沒答"
+asserts = 1
+proved = "stillPending（在輔助函式裡，不算在 asserts 裡）：down 之前還沒答"
 at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
 top = "src/front-wire-writer-exit.test.ts:109"
 
@@ -1456,8 +1442,8 @@ behavior = "表上又有新行程就再問它，回它的答案"
 mutation = "we-no-reask-after-down"
 why = "不再問，activity 回空陣列"
 at = "src/front-wire-writer-exit.test.ts:225"
-asserts = 3
-proved = "第 2 個：回新行程的答案"
+asserts = 2
+proved = "第 1 個：回新行程的答案"
 
 [[mutation]]
 id = "we-expiry-is-success"
@@ -1486,13 +1472,13 @@ behavior = "到 limit 沒等到 down 要拋，不當成行程沒了"
 mutation = "we-down-timeout-is-success"
 why = "別條的 down 不算，這條等到時限；改壞把逾時當收完，release 算成功，刪除照搬"
 at = "src/front-wire-writer-exit.test.ts:247"
-asserts = 4
+asserts = 3
 proved = "第 2 個：刪除失敗（到時限那一半）"
 
 [[proof]]
 id = "we-8"
 test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，沒有等到行程收完 > 封存不帶 stopActivity：到時限失敗，沒有封存"
-origin = "harness/apps/harness/src/thread-organization.ts:270"
+origin = "harness/apps/harness/src/front-wire.ts:966"
 behavior = "問不到在跑沒就不封存"
 mutation = "we-activity-error-is-idle"
 why = "問失敗當閒著，封存寫下去"
@@ -1503,7 +1489,7 @@ literal_note = "activity 是問在跑沒那個動作的名字，改壞靠它只�
 
 [[mutation]]
 id = "we-channel-loss-is-down"
-how = "控制通道斷了把等著的都當收完"
+how = "控制通道斷了把等著的都當收完，問之前也沒看控制通道斷了沒（拿掉 supervisor.gone 的檢查）"
 [[mutation.edits]]
 path = "harness/apps/harness/src/front-wire.ts"
 old = "      if (supervisor.gone) throw new SupervisorGoneError();\n      if (action"
@@ -1521,7 +1507,7 @@ behavior = "控制通道斷了要拋，不當成行程沒了"
 mutation = "we-channel-loss-is-down"
 why = "通道斷被當成收完、空表當成沒有行程，刪除照搬"
 at = "src/front-wire-writer-exit.test.ts:271"
-asserts = 3
+asserts = 2
 proved = "第 2 個：刪除失敗"
 
 [[mutation]]
@@ -1540,8 +1526,8 @@ behavior = "release 碰到還在載入的行程要等它起來"
 mutation = "we-no-wait-for-starting"
 why = "不等就往下搬"
 at = "src/front-wire-writer-exit.test.ts:292"
-asserts = 6
-proved = "第 1 個（stillPending）：起來之前刪除沒結束"
+asserts = 4
+proved = "stillPending（在輔助函式裡，不算在 asserts 裡）：起來之前刪除沒結束"
 at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
 top = "src/front-wire-writer-exit.test.ts:109"
 
@@ -1556,7 +1542,7 @@ new = "      const outcome = await supervisor.ensure(threadId, 'read-only', limi
 [[proof]]
 id = "we-11"
 test = "ts:src/front-wire-writer-exit.test.ts > 要了行程、還沒 up > 沒起來：照沒有行程，刪得掉"
-origin = "harness/apps/harness/src/front-wire.ts:895"
+origin = "harness/apps/harness/src/front-wire.ts:911"
 behavior = "行程沒起來照沒有行程，刪得掉"
 mutation = "we-release-without-process-fails"
 why = "行程沒起來之後就是沒有行程；改壞把它當失敗，刪除被拒絕。down 在刪除叫到 release 之前就到了，走的是這一支"
@@ -1613,7 +1599,7 @@ behavior = "控制通道先斷、連線後斷，不當成行程沒了"
 mutation = "we-channel-loss-is-down"
 why = "刪除照搬，ok 是 true"
 at = "src/front-wire-writer-exit.test.ts:331"
-asserts = 2
+asserts = 1
 proved = "第 1 個：刪除失敗"
 
 [[mutation]]
@@ -1632,8 +1618,8 @@ behavior = "控制通道斷了，空的行程表不代表沒有行程"
 mutation = "we-gone-table-is-empty"
 why = "回空陣列而不是拋"
 at = "src/front-wire-writer-exit.test.ts:339"
-asserts = 1
-proved = "唯一的斷言"
+asserts = 2
+proved = "第 2 個：拋 SupervisorGoneError"
 
 [[mutation]]
 id = "we-default-limit-9s"
@@ -1713,7 +1699,7 @@ behavior = "等的時候別條的釘選與封存照做、不被蓋掉"
 mutation = "we-nonstop-writes-stale-state"
 why = "等完寫回問之前的狀態，b 的釘選與 c 的封存被蓋掉；stopActivity: true 不走這一支"
 at = "src/front-wire-writer-exit.test.ts:384"
-asserts = 4
+asserts = 3
 proved = "第 2 個：b 的釘選還在"
 feature = "stopActivity: false（先問後寫）"
 
@@ -1733,7 +1719,7 @@ behavior = "停的時候別條的釘選與封存照做、不被蓋掉"
 mutation = "we-stop-path-rewrites-stale-state"
 why = "停完寫回舊狀態，b 的釘選與 c 的封存被蓋掉；stopActivity: false 不走這一段"
 at = "src/front-wire-writer-exit.test.ts:384"
-asserts = 4
+asserts = 3
 proved = "第 2 個：b 的釘選還在"
 feature = "stopActivity: true（寫完再停）"
 
@@ -1748,12 +1734,12 @@ new = "        if (limit?.signal.aborted) return;\n        if (limit === undefin
 [[proof]]
 id = "we-20"
 test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 對話行程答了放手、租約一直不放：到時限失敗，不搬檔"
-origin = "harness/apps/harness/src/thread-deletion.ts:793"
+origin = "harness/apps/harness/src/thread-deletion.ts:795"
 behavior = "到時限還有人握著就失敗"
 mutation = "we-lease-expiry-proceeds"
 why = "到時限放行，刪除成功，不是 SessionAlreadyOwnedError"
 at = "src/front-wire-writer-exit.test.ts:395"
-asserts = 2
+asserts = 1
 proved = "第 1 個：以 SessionAlreadyOwnedError 失敗"
 
 [[mutation]]
@@ -1776,8 +1762,8 @@ behavior = "有人握著租約就一直不搬"
 mutation = "we-lease-one-retry"
 why = "第二次還握著就放行，握著的時候就搬了"
 at = "src/front-wire-writer-exit.test.ts:408"
-asserts = 6
-proved = "第 2 個（stillPending）：還握著時沒結束"
+asserts = 5
+proved = "stillPending（在輔助函式裡，不算在 asserts 裡）：還握著時沒結束"
 at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
 top = "src/front-wire-writer-exit.test.ts:109"
 
@@ -1802,24 +1788,16 @@ proved = "第 1 個（stillPending）：up 之前沒結束"
 at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
 top = "src/front-wire-writer-exit.test.ts:109"
 
-[[mutation]]
-id = "we-child-lease-not-awaited"
-how = "子代理的租約沒等就往下搬"
-[[mutation.edits]]
-path = "harness/apps/harness/src/thread-deletion.ts"
-old = "      if (id !== threadId) await this.#leaseReleased(projectDir, id, threadId, limit);"
-new = "      if (id !== threadId) void this.#leaseReleased(projectDir, id, threadId, limit).catch(() => {});"
-
 [[proof]]
 id = "we-23"
 test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 子代理那份還被握著：整條都不搬，放掉之後一起搬"
 origin = "harness/apps/harness/src/thread-deletion.ts:771"
 behavior = "子代理那份還被握著時整條都不搬"
-mutation = "we-child-lease-not-awaited"
-why = "子代理握著就搬了"
-at = "src/front-wire-writer-exit.test.ts:443"
+mutation = "we-lease-one-retry"
+why = "子代理那份握著時，試第二次還拿不到就放行，整條照搬；驗「整條都不搬」的 444 拿到 [false, false, true]。443 只是等試拿次數的等待"
+at = "src/front-wire-writer-exit.test.ts:444"
 asserts = 6
-proved = "第 1 個（waitFor）：子代理握著時要一直重試租約"
+proved = "第 3 個：子代理握著時整條都不搬"
 
 [[mutation]]
 id = "we-tree-listed-before-lease"
@@ -1856,7 +1834,7 @@ behavior = "每段等待共用同一個到期時刻"
 mutation = "we-lease-own-limit"
 why = "租約另算一秒，總共約 1.7 秒"
 at = "src/front-wire-writer-exit.test.ts:475"
-asserts = 3
+asserts = 2
 proved = "第 2 個：總時間小於 1.6 秒"
 
 [[proof]]
@@ -1881,12 +1859,12 @@ new = "        if (!(error instanceof SessionAlreadyOwnedError)) return;"
 [[proof]]
 id = "we-27"
 test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 拿鎖出別的錯：不重試，失敗、不搬檔"
-origin = "harness/apps/harness/src/thread-deletion.ts:793"
+origin = "harness/apps/harness/src/session-lease.ts:26"
 behavior = "別的錯往外拋，不搬"
 mutation = "we-lock-error-ignored"
 why = "EIO 被吞掉，刪除成功"
 at = "src/front-wire-writer-exit.test.ts:496"
-asserts = 3
+asserts = 2
 proved = "第 1 個：以原錯失敗"
 
 [[mutation]]
@@ -1905,7 +1883,7 @@ behavior = "沒有鎖的平台只靠 releaseWriter"
 mutation = "we-flock-unavailable-misread"
 why = "認不得「沒有鎖」的錯碼就原樣往外拋，刪除失敗；錯是測試的假鎖在 505 造的那一顆"
 at = "src/front-wire-writer-exit.test.ts:505"
-asserts = 2
+asserts = 1
 proved = "刪除兌現（不拋）"
 at_note = "505 是假鎖造出 ERR_FLOCK_UNAVAILABLE 的那一行；它一路拋到刪除結果上就是「沒有鎖時沒有照樣搬」，堆疊裡只有這一行測試行"
 
@@ -1920,7 +1898,7 @@ new = ""
 [[proof]]
 id = "we-29"
 test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 只剩舊路徑的檔、沒有會話目錄：不拿鎖，照樣搬"
-origin = "harness/apps/harness/src/thread-deletion.ts:771"
+origin = "none"
 behavior = "沒有會話目錄就不拿鎖"
 mutation = "we-lock-without-directory"
 why = "去拿鎖就拿不到，刪除失敗"
@@ -1929,6 +1907,7 @@ asserts = 1
 proved = "刪除兌現（不拋）"
 at_note = "這一行等刪除兌現，要驗的就是「照樣搬」"
 top = "src/kernel-file-lock.ts:162"
+origin_note = "沒有會話目錄就不拿鎖：docs、README 與程式註解都沒寫，只有 thread-deletion.ts:804 的程式碼與測試名稱"
 
 [[note]]
 run = "ts-02-0076"
@@ -1993,3 +1972,87 @@ why = "結果照預期；後來只補了 literal_note，改壞不變，重跑"
 [[note]]
 run = "ts-02-0096"
 why = "結果照預期；後來只補了 literal_note，改壞不變，重跑"
+
+[[note]]
+run = "ts-02-0021"
+why = "覆核退回：改壞弄壞的是「切掉時看得出中斷」，跟名稱講的「只」無關，還替產品多加了一份紀錄。換成 forget 切掉全部，改判不確定"
+
+[[note]]
+run = "ts-02-0022"
+why = "覆核退回：改壞弄壞的跟名稱講的「全部」無關，還替產品多加了一份紀錄。換成 close 只切第一個，改判不確定"
+
+[[note]]
+run = "ts-02-0024"
+why = "覆核退回：聚合本文只會逾時，但只轉第一框就收尾會紅在 153。換改壞、改判"
+
+[[note]]
+run = "ts-02-0026"
+why = "結果照預期；覆核退回出處（原指的那行講接上綁定那一支），改指 thread-plugin-list.ts:248，重跑"
+
+[[note]]
+run = "ts-02-0038"
+why = "結果照預期；出處改指同一段裡真正寫這件事的那一行，重跑"
+
+[[note]]
+run = "ts-02-0039"
+why = "結果照預期；出處改指同一段裡真正寫這件事的那一行，重跑"
+
+[[note]]
+run = "ts-02-0040"
+why = "結果照預期；覆核退回出處（沒寫「只講一次」），補 origin_note，重跑"
+
+[[note]]
+run = "ts-02-0046"
+why = "結果照預期；覆核退回出處（沒寫「同時只有一次」），補 origin_note，重跑"
+
+[[note]]
+run = "ts-02-0058"
+why = "結果照預期；出處改指 row-gaps.ts:5，重跑"
+
+[[note]]
+run = "ts-02-0059"
+why = "結果照預期；覆核退回出處（那行沒寫截斷），改填 none 加 origin_note，重跑"
+
+[[note]]
+run = "ts-02-0078"
+why = "結果照預期；出處改指 thread-deletion.ts:795，重跑"
+
+[[note]]
+run = "ts-02-0081"
+why = "結果照預期；覆核退回出處（沒寫別的錯怎麼辦），改指 session-lease.ts:26，重跑"
+
+[[note]]
+run = "ts-02-0084"
+why = "結果照預期；共用的改壞把 how 補完整（還拿掉了 supervisor.gone 的檢查），改壞本身不變，重跑"
+
+[[note]]
+run = "ts-02-0097"
+why = "結果照預期；how 補上拿掉 supervisor.gone 的檢查，改壞本身不變，重跑"
+
+[[note]]
+run = "ts-02-0100"
+why = "結果照預期；how 補上「不等 down」，改壞本身不變，重跑"
+
+[[note]]
+run = "ts-02-0102"
+why = "結果照預期；覆核退回出處（那行講寫已落定），改指 thread-organization.ts:8，重跑"
+
+[[note]]
+run = "ts-02-0105"
+why = "結果照預期；覆核退回出處（沒寫沒有目錄不拿鎖），改填 none 加 origin_note，重跑"
+
+[[note]]
+run = "ts-02-0106"
+why = "覆核退回：紅在 443 的 vi.waitFor，那是等待不是斷言。換成 we-lease-one-retry，at 改回 444"
+
+[[note]]
+run = "ts-02-0110"
+why = "結果照預期；覆核退回出處（那行的「其餘」指別的動作），改指 front-wire.ts:911，重跑"
+
+[[note]]
+run = "ts-02-0112"
+why = "結果照預期；覆核退回出處（那行講不佔佇列），改指 front-wire.ts:966，how 也補上「不等 down」，重跑"
+
+[[note]]
+run = "ts-02-0114"
+why = "結果照預期；how 補上「不等 down」，改壞本身不變，重跑"
