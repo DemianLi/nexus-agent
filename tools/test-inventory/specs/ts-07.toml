@@ -2568,12 +2568,12 @@ asserts = 1
 proved = "唯一的斷言"
 
 [[mutation]]
-id = "lt-model-unreturned-ok"
-how = "漏了回傳值檢查"
+id = "lt-model-unreturned-anon"
+how = "沒回傳服務的錯誤訊息沒帶服務名"
 [[mutation.edits]]
 path = "harness/apps/harness/src/leaf-tree.ts"
-old = "        if (typeof value !== 'object' || value === null) {\n          throw new Error(`${row.id} 的 manifest 宣告提供 ${token}，apply 卻沒有回傳它`);\n        }\n"
-new = ""
+old = "manifest 宣告提供 ${token}，apply 卻沒有回傳它"
+new = "manifest 宣告提供服務，apply 卻沒有回傳它"
 
 [[proof]]
 id = "p-lt-model-unreturned"
@@ -2581,8 +2581,8 @@ test = "ts:src/leaf-tree.test.ts > 組合模式的模型列 > manifest 宣告提
 origin = "none"
 origin_note = "沒有註解或文件寫這一點"
 behavior = "宣告提供卻沒回傳的服務要指名"
-mutation = "lt-model-unreturned-ok"
-why = "改由後面的 assignModelServices 判掉，訊息不是「apply 卻沒有回傳它」"
+mutation = "lt-model-unreturned-anon"
+why = "訊息裡沒有 model.provider"
 at = "src/leaf-tree.test.ts:393"
 asserts = 1
 proved = "唯一的斷言"
@@ -2624,3 +2624,7 @@ why = "2.0.0 被收下，是 active"
 at = "src/leaf-tree.test.ts:416"
 asserts = 2
 proved = "第 1 個：dropped 且 stage requires"
+
+[[note]]
+run = "ts-07-0127"
+why = "第一版拿掉整個檢查，紅是因為改由 assignModelServices 判掉、訊息整句不同，沒對準名稱講的「指名那個服務」。換成只讓訊息不帶服務名"
