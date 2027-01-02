@@ -792,3 +792,166 @@ proved = "最早開的答過題被丟掉"
 [[note]]
 run = "rs-01-0034"
 why = "行號寫錯：378 是 `assert_eq!` 裡的引數那一行，`assert` 開頭那一行是 377（README〈at〉）。紅的就是預期的斷言、預期的那一筆（unreadable(\"a\")）"
+
+# ── composition/forward.rs ──
+
+[[mutation]]
+id = "fw-1-m"
+how = "往葉子寫出錯就當整條斷了，馬上收掉，沒讀葉子送出的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = "            pump(client, leaf, &mut link.up, scratch, link.client.gone);\n"
+new = "            pump(client, leaf, &mut link.up, scratch, link.client.gone);\n            if link.up.done && !link.up.eof {\n                return false;\n            }\n"
+
+[[proof]]
+id = "fw-1"
+test = "rs:host/src/lib.rs > composition::forward::tests::a_response_from_a_leaf_that_closed_between_poll_and_write_still_arrives"
+origin = "harness/native/sandbox-spawner/host/src/composition/forward.rs:8"
+behavior = "一端斷了，它斷之前送出、還沒讀的照樣轉給另一端"
+mutation = "fw-1-m"
+why = "前台一個位元組都沒收到"
+at = "host/src/composition/forward.rs:361"
+asserts = 2
+proved = "第 2 個：回應整份到前台"
+
+[[mutation]]
+id = "fw-2-m"
+how = "往一個方向寫出錯之後，另一個方向也不推了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = "            pump(leaf, client, &mut link.down, scratch, link.leaf.gone);\n"
+new = "            if !link.up.done || link.up.eof {\n                pump(leaf, client, &mut link.down, scratch, link.leaf.gone);\n            }\n"
+
+[[proof]]
+id = "fw-2"
+test = "rs:host/src/lib.rs > composition::forward::tests::a_leaf_that_only_stopped_reading_can_still_send"
+origin = "harness/native/sandbox-spawner/host/src/composition/forward.rs:12"
+behavior = "往目的端寫出錯只作廢那個方向，另一個方向照推"
+mutation = "fw-2-m"
+why = "葉子送的 \"first\" 一直沒轉，前台讀到逾時"
+at = "host/src/composition/forward.rs:386"
+asserts = 3
+proved = "迴圈第 1 筆：葉子之後送的到得了前台"
+rows = 2
+at_note = "`read_exact` 讀得到就是驗「之後送的照樣到前台」；讀的逾時是 30 秒"
+
+[[mutation]]
+id = "fw-3-m"
+how = "讀被打斷時先照來源結束收尾（關目的端寫的方向），才重試"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = "            Err(err) if err.kind() == ErrorKind::Interrupted => continue,\n            Err(err) if err.kind() == ErrorKind::WouldBlock && !src_gone => break,\n"
+new = "            Err(err) if err.kind() == ErrorKind::Interrupted => {\n                let _ = dst.shutdown(Shutdown::Write);\n                continue;\n            }\n            Err(err) if err.kind() == ErrorKind::WouldBlock && !src_gone => break,\n"
+
+[[proof]]
+id = "fw-3"
+test = "rs:host/src/lib.rs > composition::forward::tests::an_interrupted_read_is_retried_and_not_taken_for_the_end"
+origin = "none"
+behavior = "讀被訊號打斷要重試，不能當成來源結束"
+mutation = "fw-3-m"
+why = "葉子那個方向被關掉，\"second\" 送不進去"
+at = "host/src/composition/forward.rs:429"
+asserts = 3
+proved = "第 3 個：打斷之後的 \"second\" 到得了葉子"
+origin_note = "檔頭與 pump 的註解只寫讀出錯當成結束，沒寫被打斷要重試"
+
+[[mutation]]
+id = "fw-4-m"
+how = "寫被打斷時把手上第一個位元組當成寫出去了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = "            Err(err) if err.kind() == ErrorKind::Interrupted => continue,\n            Err(err) if err.kind() == ErrorKind::WouldBlock => break,\n"
+new = "            Err(err) if err.kind() == ErrorKind::Interrupted => {\n                written = written.max(1);\n                continue;\n            }\n            Err(err) if err.kind() == ErrorKind::WouldBlock => break,\n"
+
+[[proof]]
+id = "fw-4"
+test = "rs:host/src/lib.rs > composition::forward::tests::an_interrupted_write_is_retried_and_nothing_is_lost"
+origin = "none"
+behavior = "寫被訊號打斷要重試，一個位元組都不掉"
+mutation = "fw-4-m"
+why = "少了一個位元組，`read_exact` 讀不滿，30 秒逾時"
+at = "host/src/composition/forward.rs:457"
+asserts = 3
+proved = "葉子讀得滿整份"
+origin_note = "`write_some` 的註解只寫寫到寫完或 EAGAIN，沒寫被打斷的情形；docs/ 也沒有"
+at_note = "`read_exact` 讀滿就是驗「一個位元組都沒掉」"
+
+[[mutation]]
+id = "fw-5-m"
+how = "連葉子的 socket 沒設成非阻塞"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "    set_nonblocking(&fd)?;\n    rustix::net::connect(&fd, &addr)?;"
+new = "    rustix::net::connect(&fd, &addr)?;"
+
+[[proof]]
+id = "fw-5"
+test = "rs:host/src/lib.rs > composition::forward::tests::a_full_leaf_backlog_refuses_at_once"
+origin = "harness/native/sandbox-spawner/host/src/composition/forward.rs:15"
+behavior = "連是非阻塞的，葉子的 backlog 滿了馬上算連不上"
+mutation = "fw-5-m"
+why = "`connect` 擋住，30 秒內沒有回來"
+at = "host/src/composition/forward.rs:483"
+asserts = 2
+proved = "connect 不擋住"
+at_note = "`recv_timeout(…).expect(\"connect 擋住了\")` 就是驗「馬上回」"
+
+[[mutation]]
+id = "fw-6-m"
+how = "來源斷了、讀到 WouldBlock 時照一般情形等下一輪"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = "            Err(err) if err.kind() == ErrorKind::WouldBlock && !src_gone => break,"
+new = "            Err(err) if err.kind() == ErrorKind::WouldBlock => break,"
+
+[[proof]]
+id = "fw-6"
+test = "rs:host/src/lib.rs > composition::forward::tests::a_gone_end_with_nothing_to_read_ends_the_link"
+origin = "harness/native/sandbox-spawner/host/src/composition/forward.rs:9"
+behavior = "斷了的一端讀不到東西就算結束"
+mutation = "fw-6-m"
+why = "這條連線留著沒收掉"
+at = "host/src/composition/forward.rs:506"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "fw-7-m"
+how = "寫回 0 時當成暫時寫不進去，照寫到一半回報"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = "            Ok(0) => return Err(ErrorKind::WriteZero.into()),"
+new = "            Ok(0) => break,"
+
+[[proof]]
+id = "fw-7"
+test = "rs:host/src/lib.rs > composition::forward::tests::a_write_that_takes_nothing_is_an_error"
+origin = "none"
+behavior = "寫不進任何位元組要回 WriteZero"
+mutation = "fw-7-m"
+why = "回了 Ok(2)"
+at = "host/src/composition/forward.rs:512"
+asserts = 2
+proved = "回的是錯"
+origin_note = "註解與 docs/ 都沒寫寫回 0 的處理"
+at_note = "`unwrap_err()` 就是驗「這是錯」"
+
+[[mutation]]
+id = "fw-8-m"
+how = "連之前沒檢查路徑長度，交給 rustix"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "    if std::os::unix::net::SocketAddr::from_pathname(path).is_err() {"
+new = "    if std::os::unix::net::SocketAddr::from_pathname(path).is_err() && path.as_os_str().len() > 200 {"
+
+[[proof]]
+id = "fw-8"
+test = "rs:host/src/lib.rs > composition::forward::tests::a_path_that_does_not_fit_a_socket_address_is_invalid_input"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:115"
+behavior = "塞不進 socket 位址（含剛好填滿、沒留 NUL）的路徑回 InvalidInput"
+mutation = "fw-8-m"
+why = "剛好 108 個位元組的路徑被 rustix 收下，變成 NotFound"
+at = "host/src/composition/forward.rs:530"
+asserts = 1
+proved = "迴圈第 2 筆：剛好填滿的路徑"
+rows = 3
