@@ -707,7 +707,7 @@ id = "kc-8"
 test = "rs:host/tests/kernel_commit.rs > rows_added_together_see_each_others_services_before_the_switch"
 origin = "docs/internals/kernel-semantics.md:106"
 behavior = "同一次提交裡新加的提供者與消費者在切換前看得到彼此"
-mutation = "candidates-see-only-replacements"
+mutation = "candidates-see-only-ready-staged"
 why = "試了三種都是綠的（見 note）：看不到暫存的服務時，消費者停在等待、缺的清單是空的，照「只是缺服務」放行切換，切換後照樣綁上變 Active；這條只在切換完才看狀態，看不出切換前看不看得到。留給覆核，不算已證明"
 at = "host/tests/kernel_commit.rs:394"
 asserts = 2
@@ -815,3 +815,15 @@ why = "綠：候選看不到彼此暫存的服務時提交照樣切換（缺的�
 [[note]]
 run = "rs-04-0045"
 why = "編不過：successors 是 commit.rs 私有欄位，改壞要一起放寬可見度"
+
+[[mutation]]
+id = "candidates-see-only-ready-staged"
+how = "解析時只把已經 ACTIVE 的候選暫存的服務算給別的候選看"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                        && (ready || !old.is_some_and(|u| self.awaits_replacement(id, name, *u)))"
+new = "                        && ready"
+
+[[note]]
+run = "rs-04-0046"
+why = "綠：理由同 rs-04-0042"
