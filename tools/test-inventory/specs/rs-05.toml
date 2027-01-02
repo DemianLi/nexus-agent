@@ -384,3 +384,232 @@ why = "往前面插整條仍綠：first 取在只掛提供者之後，紀錄是�
 [[note]]
 run = "rs-05-0018"
 why = "同 rs-05-0014：紅在輔助函式（由第 194 行呼叫），工具認不出本體的行。改用紅在第 190 行的改壞（unbound-not-logged-on-unload）"
+
+# ── kernel_permission_sim.rs ──
+
+[[mutation]]
+id = "wider-delegation-accepted"
+how = "委派不比範圍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = """if !allow_wider && !mine.covers(scope) {"""
+new = """if !allow_wider && !mine.covers(scope) && false {"""
+
+[[mutation]]
+id = "cascade-revoke-missing"
+how = "換掉委派時不把往下委派出去的一併失效"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = """                    d.revoked = true;
+                    below.push(d.to);"""
+new = """                    below.push(d.to);"""
+
+[[mutation]]
+id = "revoked-delegation-still-grants"
+how = "失效的委派照樣給授權"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = """            if d.revoked {
+                return Err(KernelError::Expired);
+            }
+"""
+new = """"""
+
+[[mutation]]
+id = "covers-ignores-limits"
+how = "比範圍時不比配額"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = """        methods && paths && limits"""
+new = """        let _ = limits;
+        methods && paths"""
+
+[[mutation]]
+id = "sealed-consumer-keeps-grant"
+how = "拿授權時不查自己是不是被封住"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = """        if self.is_sealed(id) {
+            return Err(KernelError::Expired);
+        }
+        let not_granted"""
+new = """        let not_granted"""
+
+[[mutation]]
+id = "sealed-provider-keeps-grant"
+how = "拿授權時不查提供者是不是被封住"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = """        if self.is_sealed(owner) {
+            return Err(KernelError::Expired);
+        }
+        Ok((uid, scope))"""
+new = """        let _ = owner;
+        Ok((uid, scope))"""
+
+[[mutation]]
+id = "sealed-can-still-register"
+how = "封住的 fiber 還能登記與掛子插件"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = """        if self.is_sealed(id) {
+            return Err(KernelError::Expired);
+        }
+        if !f.alive"""
+new = """        if !f.alive"""
+
+[[proof]]
+id = "sim-1-1"
+test = "rs:host/tests/kernel_permission_sim.rs > delegations_never_widen_while_the_tree_changes"
+origin = "docs/internals/kernel-semantics.md:254"
+behavior = "樹一直在變時，委派仍只縮小"
+mutation = "wider-delegation-accepted"
+why = "模擬的 I6 檢查在某個種子抓到違反"
+at = "host/tests/kernel_permission_sim.rs:1149"
+top = "host/tests/kernel_permission_sim.rs:1142"
+at_note = "違反不變量是在輔助函式 simulate_all 第 1142 行恐慌，由第 1149 行呼叫"
+asserts = 1
+proved = "模擬裡的 I6 檢查"
+
+[[proof]]
+id = "sim-1-2"
+test = "rs:host/tests/kernel_permission_sim.rs > delegations_never_widen_while_the_tree_changes"
+origin = "docs/internals/kernel-semantics.md:254"
+behavior = "樹一直在變時，委派仍只縮小"
+mutation = "covers-ignores-limits"
+why = "模擬的 I6 檢查在某個種子抓到違反"
+at = "host/tests/kernel_permission_sim.rs:1149"
+top = "host/tests/kernel_permission_sim.rs:1142"
+at_note = "違反不變量是在輔助函式 simulate_all 第 1142 行恐慌，由第 1149 行呼叫"
+asserts = 1
+proved = "模擬裡的 I6 檢查"
+
+[[proof]]
+id = "sim-1-3"
+test = "rs:host/tests/kernel_permission_sim.rs > delegations_never_widen_while_the_tree_changes"
+origin = "docs/internals/kernel-semantics.md:254"
+behavior = "樹一直在變時，委派仍只縮小"
+mutation = "revoked-delegation-still-grants"
+why = "模擬的 I6 檢查在某個種子抓到違反"
+at = "host/tests/kernel_permission_sim.rs:1149"
+top = "host/tests/kernel_permission_sim.rs:1142"
+at_note = "違反不變量是在輔助函式 simulate_all 第 1142 行恐慌，由第 1149 行呼叫"
+asserts = 1
+proved = "模擬裡的 I6 檢查"
+
+[[proof]]
+id = "sim-2-1"
+test = "rs:host/tests/kernel_permission_sim.rs > nothing_under_a_sealed_prefix_becomes_usable_again"
+origin = "docs/internals/kernel-semantics.md:255"
+behavior = "封住的前綴底下不會再變得可用"
+mutation = "sealed-consumer-keeps-grant"
+why = "模擬的 I7 檢查在某個種子抓到違反"
+at = "host/tests/kernel_permission_sim.rs:1164"
+top = "host/tests/kernel_permission_sim.rs:1142"
+at_note = "違反不變量是在輔助函式 simulate_all 第 1142 行恐慌，由第 1164 行呼叫"
+asserts = 1
+proved = "模擬裡的 I7 檢查"
+
+[[proof]]
+id = "sim-2-2"
+test = "rs:host/tests/kernel_permission_sim.rs > nothing_under_a_sealed_prefix_becomes_usable_again"
+origin = "docs/internals/kernel-semantics.md:255"
+behavior = "封住的前綴底下不會再變得可用"
+mutation = "sealed-provider-keeps-grant"
+why = "模擬的 I7 檢查在某個種子抓到違反"
+at = "host/tests/kernel_permission_sim.rs:1164"
+top = "host/tests/kernel_permission_sim.rs:1142"
+at_note = "違反不變量是在輔助函式 simulate_all 第 1142 行恐慌，由第 1164 行呼叫"
+asserts = 1
+proved = "模擬裡的 I7 檢查"
+
+[[proof]]
+id = "sim-2-3"
+test = "rs:host/tests/kernel_permission_sim.rs > nothing_under_a_sealed_prefix_becomes_usable_again"
+origin = "docs/internals/kernel-semantics.md:255"
+behavior = "封住的前綴底下不會再變得可用"
+mutation = "sealed-can-still-register"
+why = "模擬的 I7 檢查在某個種子抓到違反"
+at = "host/tests/kernel_permission_sim.rs:1164"
+top = "host/tests/kernel_permission_sim.rs:1142"
+at_note = "違反不變量是在輔助函式 simulate_all 第 1142 行恐慌，由第 1164 行呼叫"
+asserts = 1
+proved = "模擬裡的 I7 檢查"
+
+[[mutation]]
+id = "cascade-in-hash-order"
+how = "往下失效只照 HashSet 的順序走一遍，漏了傳遞：結果隨雜湊的隨機種子而不同"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = """        let mut below = vec![to];
+        while let Some(at) = below.pop() {
+            for d in &mut delegations {
+                if d.from == at && d.service == service && !d.revoked {
+                    d.revoked = true;
+                    below.push(d.to);
+                }
+            }
+        }
+"""
+new = """        let mut below = std::collections::HashSet::from([to]);
+        let order: std::collections::HashSet<usize> = (0..delegations.len()).collect();
+        for i in order {
+            let d = &mut delegations[i];
+            if below.contains(&d.from) && d.service == service && !d.revoked {
+                d.revoked = true;
+                below.insert(d.to);
+            }
+        }
+"""
+
+[[proof]]
+id = "sim-3"
+test = "rs:host/tests/kernel_permission_sim.rs > the_same_seed_runs_the_same_way_twice"
+origin = "host/tests/kernel_permission_sim.rs:1"
+behavior = "同一個種子跑兩次，每一步的結果一樣"
+mutation = "cascade-in-hash-order"
+why = "往下失效的結果隨走訪順序而變，漏失效的舊委派之後在一次跑裡復活、另一次沒有，兩次結果不同"
+at = "host/tests/kernel_permission_sim.rs:1186"
+asserts = 1
+rows = 100
+origin_note = "文件沒寫內核要確定性；只有測試檔頭寫「單一種子決定整個執行」"
+proved = "唯一的斷言（迴圈裡）"
+
+[[mutation]]
+id = "widening-hook-ignored"
+how = "突變開關沒作用：打開之後委派照樣比範圍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = """        self.grants.allow_wider = true;"""
+new = """        self.grants.allow_wider = false;"""
+
+[[proof]]
+id = "sim-4"
+test = "rs:host/tests/kernel_permission_sim.rs > a_delegation_that_may_widen_breaks_i6"
+origin = "docs/internals/kernel-semantics.md:254"
+behavior = "委派不比範圍時，模擬抓得到而且指名 I6"
+mutation = "widening-hook-ignored"
+why = "開關沒作用，一個種子都抓不到"
+at = "host/tests/kernel_permission_sim.rs:1197"
+asserts = 3
+proved = "第 1 個：超過一半的種子抓到"
+
+[[mutation]]
+id = "delegation-ignores-service"
+how = "查子 fiber 的授權時只看給誰、不看服務"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = """.find(|d| d.to == id && d.service == service)"""
+new = """.find(|d| d.to == id)"""
+
+[[proof]]
+id = "sim-5"
+test = "rs:host/tests/kernel_permission_sim.rs > a_grant_for_one_service_is_not_a_grant_for_another"
+origin = "docs/internals/kernel-semantics.md:74"
+behavior = "只委派了一個服務，子對另一個服務沒有授權"
+mutation = "delegation-ignores-service"
+why = "子拿 s0 的委派去用 s1 也通過"
+at = "host/tests/kernel_permission_sim.rs:1234"
+asserts = 4
+proved = "第 4 個：沒委派的服務要拒"
+
