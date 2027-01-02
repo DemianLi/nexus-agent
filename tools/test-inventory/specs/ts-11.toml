@@ -169,3 +169,25 @@ proved = "第四個：日誌只有一行"
 [[note]]
 run = "ts-11-0009"
 why = "改壞沒生效：`epoch` 只讓停用的列重掛，宣告沒變、FAILED 的列 Include 照樣不動。改成直接重跑 FAILED 的列"
+
+# ── process-launcher-missing-binary.test.ts ──
+
+[[mutation]]
+id = "missing-supervisor-no-howto"
+how = "找不到監督行程的訊息漏了「在哪裡寫 supervisorBinary、或怎麼編」那一半"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "：在 #settings/process-model 寫 supervisorBinary（原始碼目錄用 pnpm --filter @nexus/harness run serve，會先編好）`,"
+new = "`,"
+
+[[proof]]
+id = "mb-1"
+test = "ts:src/process-launcher-missing-binary.test.ts > launchProcessModel > 找不到監督行程：訊息講去哪裡找、怎麼辦"
+origin = "none"
+origin_note = "文件與模組檔頭只講到「找不到監督行程就拋」（process-launcher.ts:800 的 @throws），沒寫訊息要帶什麼；這個行為只有這條測試的名稱寫了"
+behavior = "找不到監督行程時，訊息講去哪裡找、怎麼辦"
+mutation = "missing-supervisor-no-howto"
+why = "訊息只剩往上找的位置，沒有 supervisorBinary 與 run serve 那兩個做法"
+at = "src/process-launcher-missing-binary.test.ts:17"
+asserts = 1
+proved = "唯一的斷言"
