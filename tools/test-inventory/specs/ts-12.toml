@@ -1459,3 +1459,547 @@ why = "改壞讓之後每次都失敗，poll 的 5 秒等於整條逾時，只�
 [[note]]
 run = "ts-12-0088"
 why = "紅在預期行；補 literal_note 後重跑"
+
+# ── sandbox-escalation.test.ts ──
+
+[[mutation]]
+id = "denial-without-hint"
+how = "被擋時沒把升級指引接上"
+[[mutation.edits]]
+path = "harness/apps/harness/src/contained-backend.ts"
+old = "return hint === undefined ? denied : { error: `${denied.error}\\n${hint}` };"
+new = "return denied;"
+
+[[mutation]]
+id = "hint-present-without-tool"
+how = "升級指引有預設值，沒掛升級工具的 fence 也講"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-mode.ts"
+old = "return canEscalateFrom(this.current) ? this.#escalationHint : undefined;"
+new = "return canEscalateFrom(this.current)\n      ? (this.#escalationHint ?? '[containment] 可以升級：呼叫 request_sandbox_escalation')\n      : undefined;"
+
+[[mutation]]
+id = "workspace-write-denies-inside"
+how = "workspace-write 連根內的寫入也擋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/contained-backend.ts"
+old = "    if (!isWithin(realRoot, realTarget)) {\n      return {\n        error: this.denial(mode, operation, filePath, '經符號連結解析之後落在可寫根之外'),"
+new = "    if (!isWithin(realRoot, realTarget) || mode === 'workspace-write') {\n      return {\n        error: this.denial(mode, operation, filePath, '經符號連結解析之後落在可寫根之外'),"
+
+[[mutation]]
+id = "hint-ignores-current-mode"
+how = "指引不看這一刻的模式有沒有格子可升"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-mode.ts"
+old = "return canEscalateFrom(this.current) ? this.#escalationHint : undefined;"
+new = "return this.#escalationHint;"
+
+[[mutation]]
+id = "full-access-counts-as-narrower"
+how = "可達表寫成全開也能「升」到 workspace-write"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "  'danger-full-access': [],\n};"
+new = "  'danger-full-access': ['workspace-write'],\n};"
+
+[[mutation]]
+id = "workspace-write-counts-as-narrower"
+how = "可達表寫成 workspace-write 能升到它自己"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "  'workspace-write': [],\n"
+new = "  'workspace-write': ['workspace-write'],\n"
+
+[[mutation]]
+id = "targets-include-read-only"
+how = "目標詞彙多收了 read-only"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "export const ESCALATION_TARGETS = ['workspace-write'] as const;"
+new = "export const ESCALATION_TARGETS = ['workspace-write', 'read-only'] as const;"
+
+[[mutation]]
+id = "read-only-can-jump-to-full"
+how = "詞彙收了全開，而且 read-only 可以直接升到全開"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "export const ESCALATION_TARGETS = ['workspace-write'] as const;"
+new = "export const ESCALATION_TARGETS = ['workspace-write', 'danger-full-access'] as const;"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "  'read-only': ['workspace-write'],\n"
+new = "  'read-only': ['workspace-write', 'danger-full-access'],\n"
+
+[[mutation]]
+id = "workspace-write-can-go-full"
+how = "詞彙收了全開，而且 workspace-write 可以升到全開"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "export const ESCALATION_TARGETS = ['workspace-write'] as const;"
+new = "export const ESCALATION_TARGETS = ['workspace-write', 'danger-full-access'] as const;"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "  'workspace-write': [],\n"
+new = "  'workspace-write': ['danger-full-access'],\n"
+
+[[mutation]]
+id = "card-drops-justification"
+how = "核准卡那句話沒帶理由"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "description: escalationReason(target, requested, justification),"
+new = "description: escalationReason(target, requested, ''),"
+
+[[mutation]]
+id = "blank-justification-not-trimmed"
+how = "理由只檢查空字串，沒去空白"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "if (justification.trim() === '') return"
+new = "if (justification === '') return"
+
+[[mutation]]
+id = "missing-target-not-checked"
+how = "漏了檔名是空的檢查"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "      if (target.trim() === '') return refusal(MISSING_TARGET_REFUSAL);\n"
+new = ""
+
+[[mutation]]
+id = "widening-checked-before-fields"
+how = "加寬檢查排到欄位檢查前面"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "      if (target.trim() === '') return refusal(MISSING_TARGET_REFUSAL);\n"
+new = "      if (!canEscalate(controller.current, requested))\n        return refusal(nonWideningRefusal(requested, controller.current));\n      if (target.trim() === '') return refusal(MISSING_TARGET_REFUSAL);\n"
+
+[[mutation]]
+id = "tool-body-does-not-ask"
+how = "工具本體不自己問人，當作前面的閘門已經問過"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "      const asked = exec.interrupt({"
+new = "      const asked = { decisions: [{ type: 'approve' }] } || exec.interrupt({"
+
+[[mutation]]
+id = "grant-not-consumed"
+how = "認領後沒把 grant 清掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-mode.ts"
+old = "    this.#grant = undefined;\n    return true;"
+new = "    return true;"
+
+[[mutation]]
+id = "grant-target-compared-as-string"
+how = "認領時直接拿字串比檔名，沒先轉成同一種位置"
+[[mutation.edits]]
+path = "harness/apps/harness/src/contained-backend.ts"
+old = "if ((await this.canonicalTarget(pending.target)) !== call.target) return { kind: 'none' };"
+new = "if (`${this.cwd}${pending.target}` !== call.target) return { kind: 'none' };"
+
+[[mutation]]
+id = "claim-ignores-target"
+how = "認領時不看 grant 指名的是哪個檔"
+[[mutation.edits]]
+path = "harness/apps/harness/src/contained-backend.ts"
+old = "    if ((await this.canonicalTarget(pending.target)) !== call.target) return { kind: 'none' };\n"
+new = ""
+
+[[mutation]]
+id = "digest-drops-payload"
+how = "那一次操作的摘要只算操作名，沒算參數"
+[[mutation.edits]]
+path = "harness/apps/harness/src/contained-backend.ts"
+old = ".update(JSON.stringify([operation, ...payload]))"
+new = ".update(JSON.stringify([operation]))"
+
+[[mutation]]
+id = "same-denial-ignores-digest"
+how = "比「同一次」只比目標檔"
+[[mutation.edits]]
+path = "harness/apps/harness/src/contained-backend.ts"
+old = "return bound !== undefined && bound.target === call.target && bound.digest === call.digest;"
+new = "return bound !== undefined && bound.target === call.target;"
+
+[[mutation]]
+id = "same-denial-ignores-target"
+how = "比「同一次」只比摘要，不比目標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/contained-backend.ts"
+old = "return bound !== undefined && bound.target === call.target && bound.digest === call.digest;"
+new = "return bound !== undefined && bound.digest === call.digest;"
+
+[[mutation]]
+id = "grant-before-reject-check"
+how = "看回覆之前就先發了 grant"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "      const verdict = answer?.decisions?.[0];\n"
+new = "      const verdict = answer?.decisions?.[0];\n      controller.grant({ mode: requested, target, denied: controller.lastDenial });\n"
+
+[[mutation]]
+id = "invalid-reply-coded-as-rejected"
+how = "看不懂的回覆記成被人拒絕的錯誤碼"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "approvalDenied(APPROVAL_INVALID_REPLY),"
+new = "approvalDenied(APPROVAL_REJECTED_BY_USER),"
+
+[[mutation]]
+id = "never-policy-still-asks"
+how = "升級沒看核准政策"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "approvalPolicy?.() === 'never'"
+new = "approvalPolicy?.() === undefined"
+
+[[mutation]]
+id = "no-service-says-no-channel"
+how = "沒提供核准管道那一條掉進沒有 checkpointer 的話"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "    case 'no-channel':\n"
+new = "    case 'no-service':\n    case 'no-channel':\n"
+
+[[mutation]]
+id = "escalation-registered-uncontained"
+how = "沒有圍堵時也註冊升級工具"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts"
+old = "    thread.section(\n      policySection(() => UNCONTAINED_POLICY_MODE, {"
+new = "    registerSandboxEscalation(thread, new SandboxModeController());\n    thread.section(\n      policySection(() => UNCONTAINED_POLICY_MODE, {"
+
+[[proof]]
+id = "se-1"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 前提：升級只在 fence 真的擋下來時走得到 > read-only 之下 write_file 真的被擋，而且拒絕後面接著升級指引"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts:33"
+behavior = "被擋的當下就接上升級指引"
+mutation = "denial-without-hint"
+why = "拒絕訊息沒有指引"
+at = "src/sandbox-escalation.test.ts:263"
+asserts = 3
+proved = "第 2 個：有指引"
+
+[[proof]]
+id = "se-2"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 前提：升級只在 fence 真的擋下來時走得到 > 反例：fence 有 ledger 但組裝沒掛升級工具時，拒絕後面不講「可以升級」"
+origin = "harness/apps/harness/src/contained-backend.ts:1899"
+behavior = "指引只在組裝真的有升級工具時接"
+mutation = "hint-present-without-tool"
+why = "沒掛工具也接了指引，裡面有工具名"
+at = "src/sandbox-escalation.test.ts:280"
+asserts = 2
+proved = "第 2 個：不講工具名"
+
+[[proof]]
+id = "se-3"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 前提：升級只在 fence 真的擋下來時走得到 > 反例：workspace-write 之下根內寫入直接放行，升級這條路根本走不到"
+origin = "docs/reference/permissions.md:21"
+behavior = "workspace-write 下可寫根裡可以改"
+mutation = "workspace-write-denies-inside"
+why = "根內寫入被擋，結果帶 [containment]"
+at = "src/sandbox-escalation.test.ts:294"
+asserts = 2
+proved = "第 1 個：沒被擋"
+
+[[proof]]
+id = "se-4"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 前提：升級只在 fence 真的擋下來時走得到 > 升級指引跟著這一刻的模式：read-only 有、切到 workspace-write 就沒有、切回來又有"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts:34"
+behavior = "沒有格子可升時不接指引"
+mutation = "hint-ignores-current-mode"
+why = "切到 workspace-write 仍接指引"
+at = "src/sandbox-escalation.test.ts:311"
+asserts = 5
+proved = "第 3 個：根外被擋的訊息不講工具名"
+
+[[proof]]
+id = "se-nw-danger-full-access"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > danger-full-access 之下要 workspace-write：當場擋掉，核准卡一張都不掛"
+origin = "docs/reference/permissions.md:96"
+behavior = "目前已是 workspace-write 或更寬時不問人直接拒絕"
+mutation = "full-access-counts-as-narrower"
+why = "danger-full-access 那格被當成還能升，掛出核准卡；另一格的表沒變"
+at = "src/sandbox-escalation.test.ts:330"
+asserts = 3
+proved = "第 1 個：沒有核准卡"
+feature = "目前是 danger-full-access"
+
+[[proof]]
+id = "se-nw-workspace-write"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > workspace-write 之下要 workspace-write：當場擋掉，核准卡一張都不掛"
+origin = "docs/reference/permissions.md:96"
+behavior = "目前已是 workspace-write 或更寬時不問人直接拒絕"
+mutation = "workspace-write-counts-as-narrower"
+why = "workspace-write 那格被當成還能升，掛出核准卡；另一格的表沒變"
+at = "src/sandbox-escalation.test.ts:330"
+asserts = 3
+proved = "第 1 個：沒有核准卡"
+feature = "目前是 workspace-write"
+
+[[proof]]
+id = "se-en-ro"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > read-only 之下要 enum 外的 read-only：在 schema 那一關就被擋，核准卡一張都不掛、grant 沒發"
+origin = "docs/reference/permissions.md:91"
+behavior = "sandbox_permissions 只收 workspace-write"
+mutation = "targets-include-read-only"
+why = "read-only 過了 schema，拒絕話沒提 sandbox_permissions；另兩個要的是全開，仍被 schema 擋"
+at = "src/sandbox-escalation.test.ts:362"
+asserts = 5
+proved = "第 3 個：拒絕是 schema 那一關的"
+feature = "要的是 read-only"
+literal_note = "read-only 是產品的模式名，改的是詞彙表本身"
+
+[[proof]]
+id = "se-en-ro-full"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > read-only 之下要 enum 外的 danger-full-access：在 schema 那一關就被擋，核准卡一張都不掛、grant 沒發"
+origin = "docs/reference/permissions.md:91"
+behavior = "升級最多到 workspace-write，從 read-only 要全開也被擋"
+mutation = "read-only-can-jump-to-full"
+why = "全開進了詞彙且 read-only 升得到，掛出核准卡"
+at = "src/sandbox-escalation.test.ts:359"
+asserts = 5
+proved = "第 1 個：沒有核准卡"
+feature = "目前 read-only 要全開"
+also_red = ["ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > workspace-write 之下要 enum 外的 danger-full-access：在 schema 那一關就被擋，核准卡一張都不掛、grant 沒發"]
+also_red_why = "全開一進詞彙，兩個要全開的案例 schema 都放行，一定一起紅；這一條紅在自己那一格被當成可升（359 行掛出卡），另一條紅在拒絕話（362 行）"
+literal_note = "模式名是產品的詞彙表"
+
+[[proof]]
+id = "se-en-ww-full"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > workspace-write 之下要 enum 外的 danger-full-access：在 schema 那一關就被擋，核准卡一張都不掛、grant 沒發"
+origin = "docs/reference/permissions.md:91"
+behavior = "升級最多到 workspace-write，從 workspace-write 要全開也被擋"
+mutation = "workspace-write-can-go-full"
+why = "全開進了詞彙且 workspace-write 升得到，掛出核准卡"
+at = "src/sandbox-escalation.test.ts:359"
+asserts = 5
+proved = "第 1 個：沒有核准卡"
+feature = "目前 workspace-write 要全開"
+also_red = ["ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > read-only 之下要 enum 外的 danger-full-access：在 schema 那一關就被擋，核准卡一張都不掛、grant 沒發"]
+also_red_why = "全開一進詞彙，兩個要全開的案例 schema 都放行，一定一起紅；這一條紅在自己那一格被當成可升（359 行掛出卡），另一條紅在拒絕話（362 行）"
+literal_note = "模式名是產品的詞彙表"
+
+[[proof]]
+id = "se-card"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > 反例：真的加寬的請求會掛出核准卡，人看得到是哪一個檔與理由"
+origin = "docs/reference/permissions.md:92"
+behavior = "理由給核准的人看"
+mutation = "card-drops-justification"
+why = "卡上那句沒有理由"
+at = "src/sandbox-escalation.test.ts:382"
+asserts = 4
+proved = "第 3 個：卡的說明含理由"
+
+[[proof]]
+id = "se-f1"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > 欄位不齊（{ file_path: '/a.txt', sandbox_permissions: 'workspace-write', justification: '  ' }）也不問人"
+origin = "docs/reference/permissions.md:92"
+behavior = "理由不能是空白"
+mutation = "blank-justification-not-trimmed"
+why = "兩個空白的理由被收下，掛出卡；另兩筆是空字串或空檔名，仍被擋"
+at = "src/sandbox-escalation.test.ts:411"
+asserts = 2
+proved = "第 1 個：沒有卡"
+feature = "理由只有空白"
+
+[[proof]]
+id = "se-f2"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > 欄位不齊（{ file_path: '', sandbox_permissions: 'workspace-write', justification: '要寫檔' }）也不問人"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts:42"
+behavior = "沒指名檔案時不問人"
+mutation = "missing-target-not-checked"
+why = "空檔名被收下，掛出卡"
+at = "src/sandbox-escalation.test.ts:411"
+asserts = 2
+proved = "第 1 個：沒有卡"
+feature = "file_path 是空的"
+
+[[proof]]
+id = "se-f3"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > 欄位不齊（{ file_path: '/a.txt', sandbox_permissions: 'workspace-write', justification: '' }）也不問人"
+origin = "docs/reference/permissions.md:92"
+behavior = "理由空白時即使不加寬，回的也是理由那一句"
+mutation = "widening-checked-before-fields"
+why = "workspace-write 那筆先被判不加寬；另兩筆在 read-only，加寬檢查過得去"
+at = "src/sandbox-escalation.test.ts:412"
+asserts = 2
+proved = "第 2 個：拒絕話是理由那句"
+feature = "空理由又不加寬"
+
+[[proof]]
+id = "se-pg"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 核准在工具本體裡，閘門怎麼排都跳不過 > 寬鬆閘門排在前面：照樣停在升級的核准上，grant 還沒發"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts:2"
+behavior = "升級在工具本體裡問人"
+mutation = "tool-body-does-not-ask"
+why = "工具直接當核准，升級結果已經回來"
+at = "src/sandbox-escalation.test.ts:441"
+asserts = 5
+proved = "第 2 個：第一顆之後沒有別的工具結果"
+
+[[proof]]
+id = "se-once"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 一次核准只蓋一次呼叫 > read-only：被擋 → 升級 → 核准 → 第一顆過得去、第二顆又被擋，session 的模式沒動"
+origin = "docs/reference/permissions.md:94"
+behavior = "核准後只有下一次改動可以做"
+mutation = "grant-not-consumed"
+why = "第三顆仍認領到同一張 grant"
+at = "src/sandbox-escalation.test.ts:476"
+asserts = 11
+proved = "第 5 個：第二次寫又被擋"
+
+[[proof]]
+id = "se-slash"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 一次核准只蓋一次呼叫 > 升級的 file_path 不帶前置斜線也對得上：比對的是 canonical 位置，不是字串"
+origin = "harness/apps/harness/src/contained-backend.ts:1879"
+behavior = "比對 grant 用檔案的實際位置"
+mutation = "grant-target-compared-as-string"
+why = "a.txt 接在根後面少了斜線，對不上，重試仍被擋"
+at = "src/sandbox-escalation.test.ts:503"
+asserts = 4
+proved = "第 3 個：重試不帶 [containment]"
+
+[[proof]]
+id = "se-bound"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 一次核准只蓋一次呼叫 > grant 只蓋指名的那個檔：別的檔照樣被擋，而且沒把 grant 吃掉"
+origin = "docs/reference/permissions.md:94"
+behavior = "核准只蓋指名的那一個檔"
+mutation = "claim-ignores-target"
+why = "別的檔走到比對那一步，訊息多了「對不上」"
+at = "src/sandbox-escalation.test.ts:527"
+asserts = 6
+proved = "第 3 個：別的檔沒有對不上那句"
+
+[[proof]]
+id = "se-copy"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 一次核准只蓋一次呼叫 > copy_file（#2289）：唯讀下被擋、接升級指引；核准後換來源對不上，原樣重試才過得去"
+origin = "docs/reference/permissions.md:94"
+behavior = "內容（含來源）改了核准就不算"
+mutation = "digest-drops-payload"
+why = "換來源的複製也認領到"
+at = "src/sandbox-escalation.test.ts:561"
+asserts = 7
+proved = "第 5 個：換來源回對不上"
+
+[[proof]]
+id = "se-sym"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 一次核准只蓋一次呼叫 > workspace-write：經 symlink 寫到根外被擋，拒絕後面沒有升級指引；要升到全開在 schema 就被擋"
+origin = "docs/reference/permissions.md:21"
+behavior = "workspace-write 下寫到根外拒絕，沒有升級可走"
+mutation = "hint-ignores-current-mode"
+why = "根外的拒絕接上了指引"
+at = "src/sandbox-escalation.test.ts:584"
+asserts = 6
+proved = "第 2 個：拒絕不講工具名"
+
+[[proof]]
+id = "se-cw"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 一次核准只蓋被擋下的那一次操作 > write_file：重試改了內容 → 被擋、grant 沒被吃掉；原樣再來一次 → 過得去"
+origin = "docs/reference/permissions.md:94"
+behavior = "內容改了核准就不算"
+mutation = "digest-drops-payload"
+why = "改過內容的寫入認領到 grant"
+at = "src/sandbox-escalation.test.ts:615"
+asserts = 7
+proved = "第 2 個：改內容回對不上"
+
+[[proof]]
+id = "se-ce"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 一次核准只蓋被擋下的那一次操作 > edit_file：新字串不同 → 被擋；原樣 → 過得去"
+origin = "docs/reference/permissions.md:94"
+behavior = "edit 的新字串改了核准就不算"
+mutation = "digest-drops-payload"
+why = "新字串不同的編輯認領到 grant"
+at = "src/sandbox-escalation.test.ts:653"
+asserts = 4
+proved = "第 2 個：改字串回對不上"
+
+[[proof]]
+id = "se-op"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 一次核准只蓋被擋下的那一次操作 > fence 本身：操作不同也不算，沒被擋過就發的 grant 什麼都認領不到"
+origin = "harness/packages/nexus-core/src/sandbox.ts:269"
+behavior = "同一次的判斷要操作與參數都一樣"
+mutation = "same-denial-ignores-digest"
+why = "delete 認領到為 write 發的 grant"
+at = "src/sandbox-escalation.test.ts:675"
+asserts = 9
+proved = "第 2 個：delete 回對不上"
+
+[[proof]]
+id = "se-two"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 一次核准只蓋被擋下的那一次操作 > 兩個檔都被擋、只升級其中一個：綁到的是後擋下的那一次，拿它的內容寫這個檔也不算"
+origin = "harness/packages/nexus-core/src/sandbox.ts:254"
+behavior = "grant 綁的是最近一次被擋下的變更，目標不同就不是同一次"
+mutation = "same-denial-ignores-target"
+why = "拿 e.txt 那次的內容寫 d.txt 被認領"
+at = "src/sandbox-escalation.test.ts:709"
+asserts = 5
+proved = "第 3 個：回對不上"
+
+[[proof]]
+id = "se-sr"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 一次核准只蓋被擋下的那一次操作 > submit_record（ro-7 那一筆）：升級之後重試把欄位改掉 → 人按了核准也寫不進去"
+origin = "docs/reference/permissions.md:94"
+behavior = "內容改了核准就不算"
+mutation = "digest-drops-payload"
+why = "改過欄位的送出寫進去了"
+at = "src/sandbox-escalation.test.ts:753"
+asserts = 6
+proved = "第 3 個：改過那筆回對不上"
+
+[[proof]]
+id = "se-rej"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > fail-closed 的每個出口各有各的話 > 被拒：不發 grant，同一個檔下一顆照樣被擋"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts:51"
+behavior = "被拒不發 grant"
+mutation = "grant-before-reject-check"
+why = "拒絕了仍留著一張 grant"
+at = "src/sandbox-escalation.test.ts:783"
+asserts = 4
+proved = "第 4 個：沒有 grant"
+
+[[proof]]
+id = "se-inv"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > fail-closed 的每個出口各有各的話 > 回覆看不懂（不是 approve 也不是 reject）：不發 grant，拒絕帶 APPROVAL_INVALID_REPLY（#2027）"
+origin = "docs/reference/subagents.md:123"
+behavior = "答覆不合格式記 APPROVAL_INVALID_REPLY"
+mutation = "invalid-reply-coded-as-rejected"
+why = "錯誤碼變成被人拒絕"
+at = "src/sandbox-escalation.test.ts:799"
+asserts = 3
+proved = "第 2 個：錯誤碼"
+
+[[proof]]
+id = "se-never"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > fail-closed 的每個出口各有各的話 > 核准政策 never（有人在）：不發核准卡、不發 grant，說的是「政策是不問」；切回 ask 之後同一個請求就問人"
+origin = "docs/reference/permissions.md:98"
+behavior = "核准政策 never 時不問人直接拒絕"
+mutation = "never-policy-still-asks"
+why = "never 仍掛出核准卡"
+at = "src/sandbox-escalation.test.ts:815"
+asserts = 6
+proved = "第 1 個：沒有卡"
+
+[[proof]]
+id = "se-five"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > fail-closed 的每個出口各有各的話 > 五條出口的話兩兩不同：不加寬／被拒／關掉了人工核准／沒有 checkpointer／沒提供核准管道"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts:38"
+behavior = "fail-closed 的出口各有各的話"
+mutation = "no-service-says-no-channel"
+why = "沒提供管道與沒有 checkpointer 回同一句，五句只剩四種"
+at = "src/sandbox-escalation.test.ts:915"
+asserts = 15
+proved = "第 15 個：五句兩兩不同"
+
+[[proof]]
+id = "se-prod"
+test = "ts:src/sandbox-escalation.test.ts > 升級 > 產品路徑：沒有 --workspace 的組裝，模型的工具清單裡沒有升級工具；有的話才有"
+origin = "docs/reference/permissions.md:44"
+behavior = "沒給 --workspace 時沒有升級工具"
+mutation = "escalation-registered-uncontained"
+why = "沒圍堵的組裝工具清單有升級工具"
+at = "src/sandbox-escalation.test.ts:935"
+asserts = 3
+proved = "第 2 個：清單不含升級工具"
