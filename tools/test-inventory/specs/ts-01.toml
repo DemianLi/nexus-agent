@@ -1856,8 +1856,8 @@ origin = "none"
 behavior = "行程死掉時沒寫完的殘段不交給客戶端"
 origin_note = "檔頭與 frameCutter 的註解只講沒寫完的留到下一塊，沒寫死掉時要丟"
 mutation = "fdg"
-why = "殘段跟 process/down 黏在一起，客戶端拿不到那顆框"
-at = "src/front-downlinks.test.ts:338"
+why = "殘段跟 process/down 黏成一顆解不開的框，讀的人在「沒有出錯」這一行就拿到解析錯誤"
+at = "src/front-downlinks.test.ts:337"
 asserts = 4
 proved = "第 4 個：最後一顆是 process/down"
 
@@ -1954,7 +1954,7 @@ test = "ts:src/front-downlinks.test.ts > 對話行程死掉時的下行 > 扣著
 origin = "harness/apps/harness/src/front-downlinks.ts:102"
 behavior = "取消一條出錯的上游不能留下沒人接的拒絕"
 mutation = "fdk"
-why = "名稱講的是沒有沒人接的例外，測試沒有對它的斷言，只靠 vitest 抓整輪的未接拒絕。試過兩種：取消上游不接拒絕（ts-01-0137）仍綠；收線時多掛一個沒接拒絕的 closed 回呼，也跑過。兩條斷言（扣著、登記歸零）量的是別的東西"
+why = "名稱講的是沒有沒人接的例外，測試沒有對它的斷言，只靠 vitest 抓整輪的未接拒絕。試過兩種：取消上游不接拒絕（ts-01-0137）仍綠；收線時多掛一個沒接拒絕的 closed 回呼（ts-01-0183）仍綠。兩條斷言（扣著、登記歸零）量的是別的東西"
 verdict = "uncertain"
 asserts = 2
 proved = "無：改壞後仍綠"
@@ -2713,6 +2713,7 @@ origin_note = "產品與文件沒有寫這件事"
 mutation = "fdw9"
 why = "多了一塊 undefined，讀的人拋錯"
 at = "src/front-downlinks.test.ts:713"
+top = "src/front-downlinks.test.ts:629"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -3217,6 +3218,8 @@ feature = "前台停機時這條還在寫 opened，上游還開著"
 mutation = "hz503closea"
 why = "往上游的那條沒收，登記還在"
 at = "src/front-downlinks.test.ts:949"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503-close，上游 ended", "ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > 503-close，上游 broken"]
+also_red_why = "停機時還沒開成的這條，三種狀態都靠中止往上游的那條；開著的紅在上游沒被關掉（第 949 行），另兩種紅在登記還在，這一案紅的是自己「上游開著要被收掉」"
 asserts = 8
 proved = "停機收線那一處"
 
@@ -3277,6 +3280,8 @@ feature = "前台停機收掉開著的嵌入版下行，上游還開著"
 mutation = "hzclosea"
 why = "往上游的那條沒收，登記還在"
 at = "src/front-downlinks.test.ts:959"
+also_red = ["ts:src/front-downlinks.test.ts > 收線就移除登記：每條收線路徑、上游三種狀態，中間跑過完整回收 > close，上游 ended"]
+also_red_why = "停機收嵌入版下行靠中止往上游的那條；乾淨結束的那一案也靠它移除登記，上游開著的這一案紅在自己的登記還在"
 asserts = 8
 proved = "停機收線那一處"
 
@@ -3347,3 +3352,19 @@ why = "紅在整條逾時，不是斷言。換成晚一秒才放，看限時的�
 [[note]]
 run = "ts-01-0137"
 why = "取消上游不接拒絕仍綠：這一條上游的取消沒有回拒絕。換成收線時多掛一個沒接拒絕的回呼"
+
+[[note]]
+run = "ts-01-0090"
+why = "紅在讀下行的輔助函式 chunksOf（第 629 行）拋錯，測試這邊是第 713 行；規格補了 top，改壞不變"
+
+[[note]]
+run = "ts-01-0138"
+why = "預期第 338 行，實際紅在前一行第 337 行「讀的過程沒有出錯」：殘段黏在 process/down 前面，解碼當場拋錯，走不到比對事件名那一行。第 337 行驗的就是這個行為的結果，改 at"
+
+[[note]]
+run = "ts-01-0149"
+why = "跑之前沒寫 also_red：原以為扣著的兩種狀態停機時會放掉等待、登記照樣移除，實際上也一起紅。補上 also_red 與理由，改壞不變"
+
+[[note]]
+run = "ts-01-0158"
+why = "同上，乾淨結束那一案也一起紅；補上 also_red，改壞不變"
