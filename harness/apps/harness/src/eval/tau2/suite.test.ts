@@ -146,10 +146,10 @@ describe('報告的領域', () => {
     systemPromptVersion: 'x',
     bytes: SIZES,
   };
-  const report = (extra: object, trial: Tau2TrialLine): string =>
+  const report = (extra: object, ...trials: Tau2TrialLine[]): string =>
     formatReport(
       parseResultFile(
-        [{ ...header, ...extra }, trial].map((row) => JSON.stringify(row)).join('\n'),
+        [{ ...header, ...extra }, ...trials].map((row) => JSON.stringify(row)).join('\n'),
       ),
     );
 
@@ -176,6 +176,10 @@ describe('報告的領域', () => {
     expect(text).toContain('終態通過、但過程違規：不適用');
     expect(text).toContain('沒先取得同意就寫入、邊說話邊呼叫、一次多支呼叫：不適用');
     expect(text).not.toContain('沒先取得同意就寫入 0');
+  });
+
+  it('banking 一題都沒跑完，也是不適用', () => {
+    expect(report({ domain: 'banking_knowledge' })).toContain('終態通過、但過程違規：不適用');
   });
 });
 
