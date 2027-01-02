@@ -396,3 +396,182 @@ why = "改壞是 close 只收第一個 socket。另一條沒切，await expect(.
 [[note]]
 run = "ts-02-0015"
 why = "預期紅在 251（await forward 那一行），實際堆疊裡唯一的測試行是 245：錯是 EPIPE，在測試包住的寫入回呼 done(error) 傳出，forward 以它拒絕。是同一件要驗的事（拿不到回應），不是別的斷言，改寫預期的行，改壞不變，重跑"
+
+# ── front-plugins.test.ts（5 條）──
+
+[[note]]
+run = "ts-02-0013"
+why = "規格後來只補了 literal_note，改壞沒變；照現在的規格重跑是 ts-02-0024"
+
+[[mutation]]
+id = "plug-asks-after-bound"
+how = "判斷要不要問時漏了「已經綁上了就不問」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugins.ts"
+old = "      tracked.release !== undefined ||\n"
+new = ""
+
+[[proof]]
+id = "plug-1"
+test = "ts:src/front-plugins.test.ts > FrontPluginBindings > 還沒組裝（答空的）就不綁，下一次轉送再問；問到了綁一次，之後不再問"
+origin = "harness/apps/harness/src/front-plugins.ts:7"
+behavior = "問到並綁上之後，同一個行程不再問"
+mutation = "plug-asks-after-bound"
+why = "綁完之後每次 touched 又問一次，對方被問的次數增加"
+at = "src/front-plugins.test.ts:79"
+asserts = 6
+proved = "第 4 個：之後不再問"
+
+[[mutation]]
+id = "plug-socket-change-keeps-old"
+how = "換 socket 時漏了先放掉舊的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugins.ts"
+old = "    if (current !== undefined) this.down(threadId);\n"
+new = ""
+
+[[proof]]
+id = "plug-2"
+test = "ts:src/front-plugins.test.ts > FrontPluginBindings > down 放掉；同一條換了 socket 先放掉舊的再重問"
+origin = "harness/apps/harness/src/front-plugins.ts:7"
+behavior = "同一條換了行程要先放掉舊的綁定"
+mutation = "plug-socket-change-keeps-old"
+why = "舊綁定沒放，released 是空的"
+at = "src/front-plugins.test.ts:95"
+asserts = 5
+proved = "第 3 個：舊的放掉一次"
+
+[[mutation]]
+id = "plug-gone-not-released"
+how = "綁完發現行程已經走了卻漏了放掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugins.ts"
+old = "    if (tracked.gone) await release();\n    else tracked.release = release;"
+new = "    tracked.release = release;"
+
+[[proof]]
+id = "plug-3"
+test = "ts:src/front-plugins.test.ts > FrontPluginBindings > 問到一半行程走了：綁上之後立刻放掉"
+origin = "harness/apps/harness/src/front-plugins.ts:8"
+behavior = "行程走了的 thread 不該留在快照：綁完才知道走了就立刻放"
+mutation = "plug-gone-not-released"
+why = "down 時還沒有 release 可叫，綁完也只存起來，永遠沒放"
+at = "src/front-plugins.test.ts:124"
+asserts = 2
+proved = "第 2 個：放掉一次"
+
+[[mutation]]
+id = "plug-bindwith-no-replay"
+how = "接上綁定那一支時漏了補問之前的 up"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugins.ts"
+old = "    for (const threadId of this.#threads.keys()) this.touched(threadId);\n"
+new = ""
+
+[[proof]]
+id = "plug-4"
+test = "ts:src/front-plugins.test.ts > FrontPluginBindings > 還沒接上綁定那一支之前的 up：接上時才問"
+origin = "harness/apps/harness/src/front-plugins.ts:62"
+behavior = "接上綁定之前的 up 記著，接上時才問"
+mutation = "plug-bindwith-no-replay"
+why = "沒人再叫 touched，永遠不綁"
+at = "src/front-plugins.test.ts:144"
+asserts = 2
+proved = "第 2 個：接上後綁了 t1"
+
+[[mutation]]
+id = "plug-ask-returns-first-answer"
+how = "交出去的 ask 回第一次問到的那份，沒有重問"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugins.ts"
+old = "      try {\n        return await this.#bindingsOf(\n          threadId,\n          tracked.socket,\n          AbortSignal.timeout(REASK_TIMEOUT_MS),\n        );"
+new = "      try {\n        return bindings;"
+
+[[proof]]
+id = "plug-5"
+test = "ts:src/front-plugins.test.ts > FrontPluginBindings > 交給綁定那一支的 ask：再問一次拿到現在的答案；行程不在了回 undefined，不拋"
+origin = "harness/apps/harness/src/front-plugins.ts:62"
+behavior = "ask 是再去問一次，拿到現在的答案"
+mutation = "plug-ask-returns-first-answer"
+why = "對方改成 onDisk false 之後還是拿到 true"
+at = "src/front-plugins.test.ts:164"
+asserts = 4
+proved = "第 2 個：拿到現在的答案"
+
+# ── front-turn-failures.test.ts（4 條）──
+
+[[mutation]]
+id = "turn-pending-not-sent"
+how = "線接上時漏了把留著的送出去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-turn-failures.ts"
+old = "        for (const [code, count] of this.#pending) controller.enqueue(frameOf(code, count));\n"
+new = ""
+
+[[proof]]
+id = "turn-1"
+test = "ts:src/front-turn-failures.test.ts > FrontTurnFailures＋TurnFailureOutbox > 接上之前失敗的留著、接上時一起送；之後每失敗一次推一次"
+origin = "harness/apps/harness/src/front-turn-failures.ts:7"
+behavior = "沒有前台接著時失敗的，接上時一起送"
+mutation = "turn-pending-not-sent"
+why = "接上前記的兩次沒送就被清掉，計數到不了 2"
+at = "src/front-turn-failures.test.ts:70"
+asserts = 2
+proved = "第 1 個：接上時送到 2"
+
+[[mutation]]
+id = "turn-opens-without-counter"
+how = "up 時不看有沒有接計數就開線"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-turn-failures.ts"
+old = "    if (this.#count !== undefined) this.#open(threadId, socket);"
+new = "    this.#open(threadId, socket);"
+
+[[proof]]
+id = "turn-2"
+test = "ts:src/front-turn-failures.test.ts > FrontTurnFailures＋TurnFailureOutbox > 沒接計數那一支（指標關著）就不開線；接上時才開"
+origin = "harness/apps/harness/src/front-turn-failures.ts:93"
+behavior = "沒接計數那一支就不開線"
+mutation = "turn-opens-without-counter"
+why = "沒接計數也開了線，connects 是 1"
+at = "src/front-turn-failures.test.ts:82"
+asserts = 2
+proved = "第 1 個：沒開線"
+
+[[mutation]]
+id = "turn-down-closes-all"
+how = "down 一條時把整支標成收掉了（跟 close 混了）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-turn-failures.ts"
+old = "  down(threadId: string): void {\n    this.#sockets.delete(threadId);"
+new = "  down(threadId: string): void {\n    this.#closed = true;\n    this.#sockets.delete(threadId);"
+
+[[proof]]
+id = "turn-3"
+test = "ts:src/front-turn-failures.test.ts > FrontTurnFailures＋TurnFailureOutbox > 行程走了計數不往下掉：下一個行程的接著加"
+origin = "harness/apps/harness/src/front-turn-failures.ts:5"
+behavior = "行程走了之後，下一個行程的失敗照樣接著累加"
+mutation = "turn-down-closes-all"
+why = "down 之後的 up 被當成已收掉而不理，第二次失敗沒計到"
+at = "src/front-turn-failures.test.ts:102"
+asserts = 3
+proved = "第 3 個：累加到 2"
+
+[[mutation]]
+id = "turn-down-keeps-line"
+how = "收掉時漏了中止那條線"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-turn-failures.ts"
+old = "    this.#lines.get(threadId)?.abort();\n"
+new = ""
+
+[[proof]]
+id = "turn-4"
+test = "ts:src/front-turn-failures.test.ts > FrontTurnFailures＋TurnFailureOutbox > 線斷了（前台那頭收掉）：之後的失敗留著，下一條線接上時送"
+origin = "harness/apps/harness/src/front-turn-failures.ts:7"
+behavior = "前台收掉線之後的失敗要留著，給下一條線"
+mutation = "turn-down-keeps-line"
+why = "舊線沒斷，失敗直接推給舊線而不是留著，新的線收不到"
+at = "src/front-turn-failures.test.ts:118"
+asserts = 3
+proved = "第 2 個：下一條線收到"
