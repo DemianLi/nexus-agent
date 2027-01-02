@@ -775,62 +775,77 @@ at = "src/kernel-conformance.test.ts:64"
 asserts = 1
 proved = "唯一的斷言"
 
+
+# ── kernel-conformance.test.ts（換改壞的三條） ──
+
 [[mutation]]
-id = "thread-gate-recorded-as-process"
-how = "逐 thread 登記的閘門記成行程層的接法名"
+id = "thread-hook-named-as-process"
+how = "指名出錯的接法時把逐 thread 的前綴寫成行程層的"
 [[mutation.edits]]
 path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
-old = "callback('thread:gate', listener);"
-new = "callback('tools:gate', listener);"
+old = "problems.push(`${name} 交出的值不合輸出 schema："
+new = "problems.push(`${name.replace(/^thread:/, 'tools:')} 交出的值不合輸出 schema："
 
 [[proof]]
 id = "cu-5"
 test = "ts:src/kernel-conformance.test.ts > hooks-schema 量得到函式閘門 > 不合的決定兩個接法都指名"
 origin = "docs/design/plugin-contract-and-kernel.md:449"
 behavior = "行程層與逐 thread 兩個閘門接法交出不合 schema 的值，各自指名"
-mutation = "thread-gate-recorded-as-process"
-literal_note = "`tools:gate` 是產品自己的另一個接法名，改壞是把兩個名字寫混，不是認這個案例"
-why = "兩條問題都寫 tools:gate，第二條不含 thread:gate"
+mutation = "thread-hook-named-as-process"
+literal_note = "`thread:`、`tools:` 是產品自己的接法前綴，改壞是寫混兩種前綴，不是認這個案例的值"
+why = "第二條問題也寫成 tools:gate，不含 thread:gate"
 at = "src/kernel-conformance.test.ts:71"
 asserts = 3
 proved = "第 3 個：指名 thread:gate"
 
 [[mutation]]
-id = "host-version-keeps-prerelease"
-how = "給內核的版本直接拿範圍原文去掉運算子，預發版本的尾巴留著"
+id = "prerelease-range-refused"
+how = "下限帶預發版本的範圍當成什麼版本都不收"
 [[mutation.edits]]
 path = "harness/apps/harness/src/kernel-conformance.ts"
-old = "hosted.push({ name: token, version: lowest.join('.') });"
-new = "hosted.push({ name: token, version: range.replace(/^[^0-9]*/, '') });"
+old = "if (lowest === undefined) {"
+new = "if (lowest === undefined || range.includes('-')) {"
 
 [[proof]]
 id = "cu-6"
 test = "ts:src/kernel-conformance.test.ts > 宿主版本取自範圍的下限 > 下限帶預發版本：給內核三段數字的版本，照樣跑得完"
 origin = "none"
 origin_note = "設計 14.2 與套件檔頭沒寫宿主版本怎麼從範圍取，只有測試的 describe 與名稱寫"
-behavior = "給內核的宿主版本是範圍下限的三段數字"
-mutation = "host-version-keeps-prerelease"
-why = "內核拿到帶 -beta 的版本，那幾格失敗，failures 不是空的"
-at = "src/kernel-conformance.test.ts:98"
+behavior = "範圍下限帶預發版本時照樣取得到版本、套件照樣跑"
+mutation = "prerelease-range-refused"
+why = "套件直接回沒跑，ran 是 false"
+at = "src/kernel-conformance.test.ts:97"
 asserts = 2
-proved = "第 2 個：failures 是空的"
+proved = "第 1 個：ran 是 true"
 
 [[mutation]]
-id = "empty-range-guessed-version"
-how = "什麼版本都不收的範圍猜一個 0.0.0 去跑"
+id = "empty-range-reported-ran"
+how = "範圍什麼版本都不收、提早回去時回報成跑過了"
 [[mutation.edits]]
 path = "harness/apps/harness/src/kernel-conformance.ts"
-old = "const lowest = versionIntervals(range)?.[0]?.[0];"
-new = "const lowest = versionIntervals(range)?.[0]?.[0] ?? [0, 0, 0];"
+old = "什麼版本都不收`);\n      return { ran: false, failures };"
+new = "什麼版本都不收`);\n      return { ran: true, failures };"
 
 [[proof]]
 id = "cu-7"
 test = "ts:src/kernel-conformance.test.ts > 宿主版本取自範圍的下限 > 什麼版本都不收的範圍：直接說，不拿猜的版本去跑"
 origin = "none"
 origin_note = "設計 14.2 與套件檔頭沒寫，只有測試名稱與產品裡的訊息字串"
-behavior = "範圍什麼版本都不收時不跑，回 manifest 那一格"
-mutation = "empty-range-guessed-version"
-why = "拿猜的版本跑下去，ran 是 true"
+behavior = "範圍什麼版本都不收時回報沒跑（ran 是 false）與 manifest 那一格"
+mutation = "empty-range-reported-ran"
+why = "ran 是 true"
 at = "src/kernel-conformance.test.ts:103"
 asserts = 3
 proved = "第 1 個：ran 是 false"
+
+[[note]]
+run = "ts-05-0040"
+why = "第一版改壞把逐 thread 閘門記成 tools:gate，多出第三條「宣告了卻沒接」的問題，紅在前面的 toHaveLength，沒有只弄壞指名。改成只寫錯訊息裡的名字"
+
+[[note]]
+run = "ts-05-0044"
+why = "第一版拿猜的版本 0.0.0 去跑，整套格子跑下去超過這條 5 秒的逾時，只紅在逾時、不是斷言。改成只弄壞「回報沒跑」"
+
+[[note]]
+run = "ts-05-0045"
+why = "第一版把帶 -beta 的版本原文給內核，內核那邊一路等到整條 60 秒逾時，只紅在逾時。改成預發版本的範圍被拒"
