@@ -32,7 +32,7 @@ how = "等舊 fiber 收完時改成等它的狀態變成 DISPOSED；起不來（
 [[mutation.edits]]
 path = "harness/apps/harness/src/plugin-tree.ts"
 old = "      await Promise.allSettled(previous.map((fiber) => fiber.await()));"
-new = "      await Promise.allSettled(\n        previous.map(async (fiber) => {\n          const failed = fiber.state === FIBER_STATE.FAILED;\n          await fiber.await();\n          while (failed && fiber.state !== FIBER_STATE.ACTIVE) await new Promise((done) => setTimeout(done, 100));\n        }),\n      );"
+new = "      await Promise.allSettled(\n        previous.map(async (fiber) => {\n          const failed = fiber.ctx.fiber.state === FIBER_STATE.FAILED;\n          await fiber.await();\n          while (failed && fiber.ctx.fiber.state !== FIBER_STATE.ACTIVE) await new Promise((done) => setTimeout(done, 100));\n        }),\n      );"
 
 [[proof]]
 id = "rm-1"
@@ -82,3 +82,7 @@ proved = "沒有拋（第二次 load 回得來）"
 [[note]]
 run = "ts-11-0003"
 why = "Promise.all 那一版：刪列的讀清單真的拋出「起不來」，這條紅了，但錯是插件在自己的檔裡拋的、經過 run() 的 then 鏈，堆疊沒有測試那一行，行號對不回來。改試不回傳的版本"
+
+[[note]]
+run = "ts-11-0005"
+why = "寫錯層：`entry.fiber` 上沒有 state，要讀 `fiber.ctx.fiber.state`，條件恆假，改壞沒生效"
