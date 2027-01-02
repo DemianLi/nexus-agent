@@ -1732,13 +1732,13 @@ new = "            })?;"
 [[proof]]
 id = "c05"
 test = "rs:host/tests/composition.rs > a_socket_that_cannot_be_bound_exits_1_without_a_hello"
-origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:296"
-behavior = "綁不了 socket 回 1、不送 `hello`，已經綁好的橋不留在磁碟上"
-mutation = "c-pair-socket-left"
-why = "`pair.sock` 還在"
-at = "host/tests/composition.rs:325"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:21"
+behavior = "綁不了 socket 回 1、不送 `hello`"
+mutation = "c-hello-even-when-unbound"
+why = "回報裡有一則 `hello`"
+at = "host/tests/composition.rs:324"
 asserts = 3
-proved = "第 3 個斷言（橋的 socket 沒留下）"
+proved = "第 2 個斷言（沒送過任何回報）"
 
 [[mutation]]
 id = "c-control-exit-code"
@@ -3070,3 +3070,38 @@ why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重�
 [[note]]
 run = "rs-02-0122"
 why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重跑；改壞與預期的行沒變"
+
+[[note]]
+run = "rs-02-0153"
+why = "改了出處後重跑，一樣紅在輔助函式 `refused_because`，工具對不回測試的行"
+
+[[note]]
+run = "rs-02-0154"
+why = "改了出處後重跑，一樣紅在輔助函式 `refused_because`，工具對不回測試的行"
+
+[[note]]
+run = "rs-02-0155"
+why = "改了出處後重跑，一樣紅在輔助函式 `refused_because`，工具對不回測試的行"
+
+[[mutation]]
+id = "c-hello-even-when-unbound"
+how = "起不來時還是先送了 `hello` 才結束"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''    let (term, pair, forward, log) = match opened {
+        Ok(opened) => opened,
+        Err(err) => {
+            say!("起不來：{err}");'''
+new = '''    let (term, pair, forward, log) = match opened {
+        Ok(opened) => opened,
+        Err(err) => {
+            control.send(&encode_conversation_report(&ConversationReport::Hello {
+                version: PROTOCOL_VERSION,
+                runs_loop: false,
+            }));
+            control.flush();
+            say!("起不來：{err}");'''
+
+[[note]]
+run = "rs-02-0102"
+why = "覆查：那次改壞弄壞的是「橋的 socket 沒刪」，不是名稱講的「不送 hello」，換改壞"
