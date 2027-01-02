@@ -980,12 +980,16 @@ old = "    sessionLogDir === undefined || options.conversation !== undefined\n  
 new = "    options.conversation !== undefined\n      ? undefined\n      : await loadConfigHashKey({"
 
 [[mutation]]
-id = "bind-elsewhere-no-publish"
-how = "前台綁上之後沒有重寫快照"
+id = "front-never-asks-on-up"
+how = "行程起來時前台沒有問它綁著哪幾列"
 [[mutation.edits]]
-path = "harness/apps/harness/src/thread-plugin-list.ts"
-old = "      await publishFromFront();\n      let released = false;"
-new = "      let released = false;"
+path = "harness/apps/harness/src/front-plugins.ts"
+old = "    this.#threads.set(threadId, { socket, gone: false });\n    this.touched(threadId);"
+new = "    this.#threads.set(threadId, { socket, gone: false });"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-plugins.ts"
+old = "    if (bindings.length === 0 || tracked.gone) return;"
+new = "    if (bindings.length === 0 || tracked.gone) return;\n    if (this.#threads.get(threadId) === tracked && tracked.release === undefined) return;"
 
 [[proof]]
 id = "lv-1"
@@ -1055,8 +1059,8 @@ origin = "harness/apps/harness/src/plugin-live-versions.ts:21"
 origin_note = "文件沒寫，出處是程式的檔頭"
 top = "src/shipped-serve.fixture.ts:195"
 behavior = "只看過歷史的 thread 也算綁著"
-mutation = "bind-elsewhere-no-publish"
-why = "綁了但檔沒重寫，only-read 不會出現"
+mutation = "front-never-asks-on-up"
+why = "問到了也丟掉，only-read 不會出現"
 at = "src/per-thread.integration.serve-live-versions.test.ts:349"
 asserts = 1
 proved = "唯一的斷言"
@@ -1109,3 +1113,7 @@ proved = "無：沒有可以改壞的那一步"
 [[note]]
 run = "ts-10-0073"
 why = "只看歷史的 thread 沒綁上時，紅在 349 行呼叫的 snapshotAfter 裡的 vi.waitFor：它重拋的錯不帶測試自己那一行，對不上 at。換別的改壞再試"
+
+[[note]]
+run = "ts-10-0077"
+why = "同 ts-10-0073：紅在 snapshotAfter 裡，at 對不上"
