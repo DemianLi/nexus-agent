@@ -1064,3 +1064,64 @@ why = "Cordis 的模組一個都沒記下，清單是空的，not.toEqual([]) �
 at = "src/leaf-module-graph.test.ts:73"
 asserts = 1
 proved = "唯一的斷言"
+
+# ── measure/session-log-durability.test.ts ──
+
+[[mutation]]
+id = "du-confirm-before-flush"
+how = "append 一回來就記落盤確認的時間，沒等 flush"
+[[mutation.edits]]
+path = "harness/apps/harness/src/measure/session-log-durability.ts"
+old = "        await stored.flush();\n        confirm(events);"
+new = "        confirm(events);\n        await stored.flush();"
+
+[[proof]]
+id = "p-du-all"
+test = "ts:src/measure/session-log-durability.test.ts > append 到落盤確認的量具 > 每一顆都算到，而且算進了後端確認之前的那段時間"
+origin = "harness/apps/harness/src/measure/session-log-durability.ts:50"
+behavior = "延遲的終點含那一批之後的 flush()（後端確認之前的時間算進去）"
+mutation = "du-confirm-before-flush"
+why = "延遲的終點在 flush 之前，p50 遠小於 40 毫秒的後端延遲"
+at = "src/measure/session-log-durability.test.ts:45"
+asserts = 5
+proved = "第 5 個：p50 算進後端確認時間"
+
+[[mutation]]
+id = "du-no-newline"
+how = "一行的位元組漏算換行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/measure/session-event-bytes.ts"
+old = "return Buffer.byteLength(JSON.stringify(event)) + 1;"
+new = "return Buffer.byteLength(JSON.stringify(event));"
+
+[[proof]]
+id = "p-du-bytes"
+test = "ts:src/measure/session-log-durability.test.ts > append 到落盤確認的量具 > 位元組分佈跟落盤的行一樣長"
+origin = "none"
+origin_note = "session-event-bytes.ts 沒有註解寫這件事，docs/ 也沒寫"
+behavior = "估的每顆事件位元組跟日誌檔裡那一行（含換行）一樣長"
+mutation = "du-no-newline"
+why = "每顆少 1，跟磁碟上的行長對不上"
+at = "src/measure/session-log-durability.test.ts:61"
+asserts = 5
+proved = "第 2 個：逐顆長度相同"
+
+[[mutation]]
+id = "du-idle-boundary"
+how = "閒置等於批次窗口的邊界放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/measure/session-log-durability.ts"
+old = "workload.idleMs <= DEFAULT_PERSISTENCE_WINDOW_MS"
+new = "workload.idleMs < DEFAULT_PERSISTENCE_WINDOW_MS"
+
+[[proof]]
+id = "p-du-idle"
+test = "ts:src/measure/session-log-durability.test.ts > append 到落盤確認的量具 > 閒置比批次窗口短就不量"
+origin = "none"
+origin_note = "只有拋出的錯誤訊息寫了，沒有註解或文件"
+behavior = "閒置沒有長過批次窗口就拒絕量"
+mutation = "du-idle-boundary"
+why = "idleMs 10 等於窗口 10，放行後量完回結果，rejects 拿到值"
+at = "src/measure/session-log-durability.test.ts:69"
+asserts = 1
+proved = "唯一的斷言"
