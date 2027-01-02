@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """`check.py` 自己的壞樣本：拿示範的規格與紀錄，一次弄壞一樣，都要不算數。`python3 tools/test-inventory/test_check.py`"""
 import copy
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 import check
 import lib
+import origins
 
 ITEMS = {x['id']: x for x in lib.rows(lib.INVENTORY)}
 SPEC = lib.load_spec((lib.SPECS / 'demo.toml').read_text())
@@ -177,6 +181,33 @@ stack backtrace:
         section = 'note: test did not panic as expected at src/supervisor/mod.rs:4184:8\n'
         found = lib.panics_of(section, self.ROOT, self.ROOT / lib.CRATE)
         self.assertEqual([x['stacks'] for x in found], [['src/supervisor/mod.rs:4184']])
+
+
+class OriginsTest(unittest.TestCase):
+    def test_marks_origins_without_text(self):
+        real, check.frozen = check.frozen, lambda _path: '/**\n * 關機時收掉\n */\n}\n'
+        self.addCleanup(setattr, check, 'frozen', real)
+        spec = {'proof': [{'id': i, 'behavior': 'b', 'origin': o} for i, o in (('a', 'x.ts:1'), ('b', 'x.ts:2'), ('c', 'x.ts:4'), ('d', 'none'))]}
+        self.assertEqual([empty for empty, _ in origins.rows(spec)], [True, False, True, False])
+
+
+class ResetTreeTest(unittest.TestCase):
+    def test_puts_back_what_a_killed_run_left_behind(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, root = Path(tmp, 'source'), Path(tmp, 'copy')
+            for top in (source, root):
+                (top / 'src').mkdir(parents=True)
+                (top / 'src/a.rs').write_text('好的')
+                (top / 'same').write_text('一樣')
+            subprocess.run('git init -q && git add .', shell=True, cwd=source, check=True)
+            (root / 'src/a.rs').write_text('改壞的')
+            (root / 'built').write_text('編譯產物')
+            kept = (root / 'same').stat().st_mtime_ns
+            self.assertEqual(lib.reset_tree(source, root), ['src/a.rs'])
+            self.assertEqual((root / 'src/a.rs').read_text(), '好的')
+            self.assertEqual((root / 'same').stat().st_mtime_ns, kept)
+            self.assertTrue((root / 'built').exists())
+            self.assertEqual(lib.reset_tree(source, root), [])
 
 
 if __name__ == '__main__':
