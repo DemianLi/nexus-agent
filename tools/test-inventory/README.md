@@ -21,11 +21,13 @@ python3 tools/test-inventory/check.py tools/test-inventory/specs/$B.toml
 git add tools/test-inventory/specs/$B.toml && git commit -m '…'
 
 # 2. 跑。沒跑過的、規格改過的才跑；可以中斷再接
-python3 tools/test-inventory/prove.py tools/test-inventory/specs/$B.toml
+python3 tools/test-inventory/prove.py tools/test-inventory/specs/$B.toml --narrow
 
 # 3. 沒成功的寫 [[note]]，改規格、commit、再跑；最後檢查要以 0 結束
 python3 tools/test-inventory/check.py tools/test-inventory/specs/$B.toml
 ```
+
+`--narrow` 只跑目標測試，加上同一個宣告展開的其他案例。不加就跑整個測試檔；有的整合測試檔一次要 5 分鐘（`seconds.json`），預設的 `--timeout 300` 也會不夠。
 
 還沒跑之前，第 1 步的檢查會說「還沒照現在這份規格跑過」，那是正常的；其他的都要先修好。
 
@@ -84,6 +86,7 @@ why = "為什麼綠，或為什麼紅在別的地方"
 
 - 只改 `/var/tmp/nexus-inventory` 底下的副本，跑完逐位元組還原。用一般使用者跑測試，跟 CI 一樣：用 root 跑有幾條會紅或跳過。
 - 先跑一次沒改壞的，再改壞；只跑目標測試所在的檔，`src/` 的單元測試只跑那個模組。
+- TypeScript 的測試配 Rust 的改壞時，在副本裡重編執行檔。每份副本第一次約 2 分鐘。
 - 每次都接在 `proofs/<批>.jsonl` 後面，綠的也留。檢查會比對 git 歷史，改過、刪過或編號斷掉都不過。
 - Rust 的 panic 在輔助函式裡時，單獨再跑那一條、從回溯找出是測試的哪一行走進去的。
 
@@ -102,8 +105,9 @@ python3 tools/test-inventory/prove.py tools/test-inventory/specs/$B.toml --reche
 | 檔 | 做什麼 |
 | --- | --- |
 | `lib.py`、`reporter.mjs`、`ts_tests.mjs` | 跑測試、讀名單、對回原始碼的行 |
-| `baseline.py`、`freeze.py` | 產生基線與凍結名單；`seconds.json` 是每個測試檔的秒數 |
+| `baseline.py`、`freeze.py` | 產生基線與凍結名單，不用再跑；`seconds.json` 是每個測試檔的秒數 |
 | `batches.py` | 產生 `batches.json` |
 | `test_check.py` | 檢查腳本自己的壞樣本 |
+| `unmatched.txt` | 原始碼裡有、但這個平台與這組 feature 編不進來的測試 |
 | `probes/` | `probe` 用到的小程式 |
 | `mutants.py`、`analyze_ts.mjs`、`reach.py`、`pick.py`、`run.py`、`summarize.py`、`sample.py` | 前兩段用的機械改壞。「紅過」不等於有效，這一段不用它們；結果在 `results/`，指令看 `a366c1e86` 的這份說明 |

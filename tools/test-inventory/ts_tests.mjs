@@ -2,12 +2,18 @@
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import process from 'node:process';
 
 const [app, ...files] = process.argv.slice(2);
 const ts = createRequire(join(process.cwd(), app, 'package.json'))('typescript');
 const out = {};
 for (const file of files) {
-  const source = ts.createSourceFile(file, readFileSync(join(app, file), 'utf8'), ts.ScriptTarget.Latest, true);
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(join(app, file), 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+  );
   const line = (pos) => source.getLineAndCharacterOfPosition(pos).line + 1;
   const found = [];
   // `it.skipIf(x).each(y)('…', fn)` 的最外層呼叫；回最左邊的識別字與途中的屬性名。
@@ -15,7 +21,8 @@ for (const file of files) {
     const names = [];
     let at = node;
     for (;;) {
-      if (ts.isCallExpression(at) || ts.isTaggedTemplateExpression(at)) at = at.expression ?? at.tag;
+      if (ts.isCallExpression(at) || ts.isTaggedTemplateExpression(at))
+        at = at.expression ?? at.tag;
       else if (ts.isPropertyAccessExpression(at)) {
         names.push(at.name.text);
         at = at.expression;
@@ -30,9 +37,17 @@ for (const file of files) {
         : ''
     ).replace(/%[sdifjo]/gu, '\0');
   const visit = (node) => {
-    if (ts.isCallExpression(node) && !(ts.isCallExpression(node.parent) && node.parent.expression === node) && !ts.isPropertyAccessExpression(node.parent)) {
+    if (
+      ts.isCallExpression(node) &&
+      !(ts.isCallExpression(node.parent) && node.parent.expression === node) &&
+      !ts.isPropertyAccessExpression(node.parent)
+    ) {
       const { root, names } = chain(node);
-      if ((root === 'it' || root === 'test') && node.arguments.length > 0 && !names.includes('extend'))
+      if (
+        (root === 'it' || root === 'test') &&
+        node.arguments.length > 0 &&
+        !names.includes('extend')
+      )
         found.push({
           start: line(node.getStart(source)),
           end: line(node.end),

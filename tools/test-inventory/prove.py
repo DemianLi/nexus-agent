@@ -38,6 +38,15 @@ class Tree:
         self.exe = bins[key]
         return lib.run_rust(self.root, key, *bins[key], self.timeout, *(['--exact', *names] if names else [prefix] if prefix else []), *extra)
 
+    def build_native(self) -> str:
+        """TypeScript 的測試配 Rust 的改壞：在副本裡編出改壞的執行檔、改用它。回錯誤訊息。"""
+        self.target = self.root / lib.CRATE / 'target'
+        for extra in (['--release'], ['--features', 'test-hooks']):
+            code, out = lib.sh(['cargo', 'build', '--locked', '--workspace', *extra], self.root / lib.CRATE, 900, lib.base_env())
+            if code != 0:
+                return lib.errors_of(out, self.root)
+        return ''
+
     def clean_run(self, lang: str, group: tuple) -> dict:
         if group not in self.control:
             self.control[group] = self.run(lang, group)
@@ -159,10 +168,8 @@ def main() -> None:
                     code, out = lib.sh(GENERATE, tree.root / lib.APP, 120, lib.base_env())
                     assert code == 0, out[-1500:]
                 if lang == 'ts' and any(e['path'].startswith(lib.CRATE) for e in mutation['edits']):
-                    tree.target = tree.root / lib.CRATE / 'target'
-                    code, out = lib.sh(['sh', '-c', 'cargo build --release --locked --workspace && cargo build --locked --workspace --features test-hooks'],
-                                       tree.root / lib.CRATE, 900, lib.base_env())
-                    res = tree.run(lang, group) if code == 0 else dict(tests={}, problems=['編不過：' + lib.errors_of(out, tree.root)])
+                    error = tree.build_native()
+                    res = dict(tests={}, problems=['編不過：' + error]) if error else tree.run(lang, group)
                 else:
                     res = tree.run(lang, group)
                 found = []

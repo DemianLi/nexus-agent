@@ -10,7 +10,9 @@ import {
 const path = '../../native/sandbox-spawner/session-log-closers-vectors.json';
 const { cases } = JSON.parse(readFileSync(path, 'utf8')) as ClosersVectors;
 const body = bodyOf(cases.find((entry) => entry.name === process.argv[2])!);
-const lines = closersOf(body.subarray(0, body.lastIndexOf('\n') + 1)).trimEnd().split('\n');
+const lines = closersOf(body.subarray(0, body.lastIndexOf('\n') + 1))
+  .trimEnd()
+  .split('\n');
 for (const line of lines) {
   const event = JSON.parse(line) as { type: string; data: { callId?: string } };
   console.log(event.type, event.data.callId ?? '');

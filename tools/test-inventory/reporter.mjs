@@ -1,6 +1,7 @@
 // vitest 的 reporter：每條測試的狀態、所在行、每個錯誤對回原始碼的呼叫堆疊，寫進 $INVENTORY_REPORT。
 import { writeFileSync } from 'node:fs';
 import { relative } from 'node:path';
+import process from 'node:process';
 
 export default class {
   onInit(vitest) {
@@ -32,7 +33,8 @@ export default class {
     for (const m of modules) {
       const file = where(m.moduleId);
       const d = m.diagnostic();
-      files[file] = Math.round(d.duration + d.collectDuration + d.setupDuration + d.prepareDuration) / 1000;
+      files[file] =
+        Math.round(d.duration + d.collectDuration + d.setupDuration + d.prepareDuration) / 1000;
       for (const e of m.errors()) problems.push(`${file} 載不起來：${e.message}`);
       for (const s of m.children.allSuites())
         for (const e of s.errors()) problems.push(`${file} ${s.fullName} 的 hook：${e.message}`);
@@ -49,6 +51,9 @@ export default class {
         });
       }
     }
-    writeFileSync(process.env.INVENTORY_REPORT, JSON.stringify({ finished, tests, files, problems }));
+    writeFileSync(
+      process.env.INVENTORY_REPORT,
+      JSON.stringify({ finished, tests, files, problems }),
+    );
   }
 }

@@ -6,11 +6,11 @@
 import argparse
 import json
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import lib
 
-TARGET, MOST, SPLIT = 120, 150, 200
+TARGET, ENOUGH, MOST, SPLIT = 120, 105, 165, 200
 
 
 def outer(item: dict) -> str:
@@ -38,6 +38,7 @@ def main() -> None:
     ap.add_argument('--rs-overhead', type=float, required=True)
     args = ap.parse_args()
     base = {x['id']: x['state'] for x in lib.rows(lib.BASELINE)}
+    ms = {x['id']: x.get('ms', 0) for x in lib.rows(lib.BASELINE)}
     seconds = json.loads((lib.HERE / 'seconds.json').read_text())
     shown = {p['test'] for p in lib.load_spec((lib.SPECS / 'demo.toml').read_text())['proofs']}
     files: dict[tuple, list[dict]] = defaultdict(list)
@@ -50,9 +51,16 @@ def main() -> None:
         else:
             files[x['lang'], x['file']].append(x)
 
-    def cost(x: dict) -> float:
-        # `src/` 的單元測試只跑自己那個模組，不到一秒。
-        return (args.ts_overhead if x['lang'] == 'ts' else args.rs_overhead) + seconds.get(x['file'], 0)
+    per_file = Counter(x['file'] for x in lib.rows(lib.INVENTORY))
+    kin: dict[tuple, float] = defaultdict(float)
+    for x in lib.rows(lib.INVENTORY):
+        kin[x['file'], x.get('declared'), x['start']] += ms.get(x['id'], 0) / 1000
+
+    def cost(x: dict, narrow: bool) -> float:
+        # `src/` 的單元測試只跑自己那個模組，不到一秒；Rust 沒有每條的時間，拿整檔的平均。
+        whole = seconds.get(x['file'], 0)
+        own = kin[x['file'], x.get('declared'), x['start']] if x['lang'] == 'ts' else whole / per_file[x['file']]
+        return (args.ts_overhead if x['lang'] == 'ts' else args.rs_overhead) + (own if narrow else whole)
 
     batches: list[dict] = []
     for lang in ('ts', 'rs'):
@@ -62,17 +70,19 @@ def main() -> None:
             now.append(piece)
             count = sum(len(t) for _, t in now)
             after = len(todo[i + 1][1]) if i + 1 < len(todo) else 0
-            if not after or count >= TARGET or count + after > MOST:
+            if after and i + 2 == len(todo) and after < 40:
+                continue  # 最後剩一個小檔就併進來，不另開一批
+            if not after or count >= ENOUGH or count + after > MOST:
                 tests = [x for _, t in now for x in t]
                 batches.append(dict(id=f'{lang}-{sum(b["lang"] == lang for b in batches) + 1:02d}', lang=lang, count=len(tests),
-                                    minutes=round(sum(map(cost, tests)) / 60), files={n: len(t) for n, t in now}, tests=[x['id'] for x in tests]))
+                                    minutes=round(sum(cost(x, True) for x in tests) / 60), minutes_whole_file=round(sum(cost(x, False) for x in tests) / 60), files={n: len(t) for n, t in now}, tests=[x['id'] for x in tests]))
                 now = []
     (lib.HERE / 'batches.json').write_text(json.dumps(dict(
-        note='minutes 是每條各改壞一次、一份一份跑的機器時間；同一處改壞證明好幾條會更少。blocked 是基線不是綠的，先別做。',
+        note='minutes 是每條各改壞一次、用 --narrow 一份一份跑的機器分鐘，minutes_whole_file 是每次都跑整檔；同一處改壞證明好幾條會更少，不含綠了重來的。blocked 是基線不是綠的，先別做。',
         overhead=dict(ts=args.ts_overhead, rs=args.rs_overhead), batches=batches, blocked=blocked), ensure_ascii=False, indent=1) + '\n')
     for b in batches:
-        print(f'| {b["id"]} | {b["count"]} | {len(b["files"])} | {b["minutes"]} |')
-    print(len(batches), '批', sum(b['count'] for b in batches), '條', sum(b['minutes'] for b in batches), '分；blocked', len(blocked))
+        print(f'| {b["id"]} | {b["count"]} | {len(b["files"])} | {b["minutes"]} | {b["minutes_whole_file"]} |')
+    print(len(batches), '批', sum(b['count'] for b in batches), '條', sum(b['minutes'] for b in batches), '分（--narrow）', sum(b['minutes_whole_file'] for b in batches), '分（整檔）；blocked', len(blocked))
 
 
 if __name__ == '__main__':
