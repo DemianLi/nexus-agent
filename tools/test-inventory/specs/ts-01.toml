@@ -689,11 +689,11 @@ proved = "第 6 個：日誌在 stderr"
 
 [[mutation]]
 id = "cp2"
-how = "續接中斷時決定清單切錯，漏掉第一筆"
+how = "續接中斷時漏帶人的回答，只從停下的地方接著跑"
 [[mutation.edits]]
-path = "harness/apps/harness/src/wire-handler.ts"
-old = "      response: params.response,\n    });"
-new = "      response: { decisions: (decisions as unknown[] | undefined)?.slice(1) ?? [] },\n    });"
+path = "harness/apps/harness/src/thread-pump.ts"
+old = "new Command({ resume: { [input.interruptId]: input.response } })"
+new = "null"
 
 [[proof]]
 id = "cp-2"
@@ -702,7 +702,7 @@ origin = "harness/apps/harness/src/conversation-process.test.ts:4"
 behavior = "核准中斷按核准後，這一輪做完"
 origin_note = "產品文件沒寫「按核准後這一輪結束」這句；出處是測試檔的檔頭"
 mutation = "cp2"
-why = "核准的那一筆沒交到閘手上，續接失敗，沒有跑出第二段回覆"
+why = "回答沒帶下去，核准點沒被放行，這一輪沒有跑出核准後的回覆"
 at = "src/conversation-process.test.ts:270"
 asserts = 4
 proved = "第 2 個：有核准後的回覆"
@@ -887,3 +887,7 @@ proved = "第 2 個：下一個是旗標時拋"
 [[note]]
 run = "ts-01-0045"
 why = "原改壞只交 decisions 陣列、不交外層物件，測試仍綠：這顆中斷的續接照樣認得陣列，行為沒壞。換成決定清單漏掉第一筆"
+
+[[note]]
+run = "ts-01-0048"
+why = "第二次改成決定清單漏掉第一筆，仍綠：沒有決定時這一輪照樣走完、模型照樣回第二段，這條分不出核准與回絕。改成續接時不帶回答"
