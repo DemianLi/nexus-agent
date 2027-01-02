@@ -65,3 +65,278 @@ at = "src/sandbox-backend-conflict.test.ts:79"
 at_note = "測試沒有 expect；它驗的就是 createNexusAgent 不拋"
 asserts = 0
 proved = "createNexusAgent 不拋（沒有 expect）"
+
+# ── sandbox-protocol.test.ts ──
+
+[[mutation]]
+id = "encode-drops-empty-argv"
+how = "編 argv 時把空字串濾掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = """
+    list(request.argv),"""
+new = """
+    list(request.argv.filter(Boolean)),"""
+
+[[mutation]]
+id = "encode-omits-empty-env-count"
+how = "env 是空的時候連個數那一格都沒寫"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = """
+    list(request.env),"""
+new = """
+    ...(request.env.length > 0 ? [list(request.env)] : []),"""
+
+[[mutation]]
+id = "encode-strings-latin1"
+how = "字串用 latin1 編而不是 UTF-8"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = """
+const raw = Buffer.from(value, 'utf8');"""
+new = """
+const raw = Buffer.from(value, 'latin1');"""
+
+[[mutation]]
+id = "encode-signal-fields-swapped"
+how = "signal 要求的 id 與 signo 順序寫反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = """
+u32(request.id), u32(request.signo)"""
+new = """
+u32(request.signo), u32(request.id)"""
+
+[[mutation]]
+id = "decode-unavailable-field-order"
+how = "unavailable 事件先讀說明再讀 errno"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = """
+event = { type: 'unavailable', errno: r.i32(), detail: r.text() };"""
+new = """
+event = { type: 'unavailable', detail: r.text(), errno: r.i32() };"""
+
+[[mutation]]
+id = "decode-ready-fields-swapped"
+how = "ready 事件的兩個數字讀反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = """
+event = { type: 'ready', filterInsns: r.u32(), landlockAbi: r.u32() };"""
+new = """
+event = { type: 'ready', landlockAbi: r.u32(), filterInsns: r.u32() };"""
+
+[[mutation]]
+id = "decode-partial-inverted"
+how = "started 事件的 partial 旗標判反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = """
+partial: r.u8() !== 0"""
+new = """
+partial: r.u8() === 0"""
+
+[[mutation]]
+id = "fail-kinds-startdir-exec-swapped"
+how = "失敗種類表裡 start-dir 與 exec 的順序寫反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = """
+  'start-dir',
+  'exec',
+"""
+new = """
+  'exec',
+  'start-dir',
+"""
+
+[[mutation]]
+id = "fail-kinds-protocol-resource-swapped"
+how = "失敗種類表裡 protocol 與 resource 的順序寫反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = """
+  'protocol',
+  'resource',
+"""
+new = """
+  'resource',
+  'protocol',
+"""
+
+[[mutation]]
+id = "decode-exit-code-unsigned"
+how = "exited 事件的結束碼當成無號數讀"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = """
+code: r.i32(), signal"""
+new = """
+code: r.u32(), signal"""
+
+[[mutation]]
+id = "decode-allows-trailing"
+how = "解完事件沒檢查框尾有沒有多出來"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = """
+  r.end();
+  return event;"""
+new = """
+  return event;"""
+
+[[mutation]]
+id = "take-frames-needs-extra-byte"
+how = "剛好收齊的框被當成還沒收齊"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = """
+if (input.length - offset - 4 < len) break;"""
+new = """
+if (input.length - offset - 4 <= len) break;"""
+
+[[proof]]
+id = "sp-1"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 要求照向量檔編碼（spawn）"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:5"
+behavior = "spawn 要求的參數原樣送到，含換行與空字串"
+feature = "第 1 筆向量：argv 含換行與空字串、路徑含 tab"
+mutation = "encode-drops-empty-argv"
+why = "只有這一筆向量的 argv 有空字串，濾掉之後個數與內容都對不上"
+at = "src/sandbox-protocol.test.ts:37"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-2"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 要求照向量檔編碼（spawn） #2"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:4"
+behavior = "清單是個數加每一項，空清單也要寫個數"
+feature = "第 2 筆向量：read-only、讀根寫根 env 都是空清單"
+mutation = "encode-omits-empty-env-count"
+why = "只有這一筆的 env 是空的，少四個 bytes"
+at = "src/sandbox-protocol.test.ts:37"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-3"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 要求照向量檔編碼（spawn） #3"
+origin = "harness/apps/harness/src/sandbox-protocol.ts:105"
+behavior = "字串一律編成 UTF-8"
+feature = "第 3 筆向量：full-access、最大的 id、env 有非 ASCII"
+mutation = "encode-strings-latin1"
+why = "只有這一筆有非 ASCII 字元（é），latin1 編成一個 byte"
+at = "src/sandbox-protocol.test.ts:37"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-4"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 要求照向量檔編碼（signal）"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:4"
+behavior = "signal 要求依序放 id 與 signo 兩個 u32"
+feature = "signal 要求"
+mutation = "encode-signal-fields-swapped"
+why = "id 3 與 signo 15 對調，十六進位不同；spawn 不走這一行"
+at = "src/sandbox-protocol.test.ts:37"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-5"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 事件照向量檔解碼（unavailable）"
+origin = "harness/apps/harness/src/sandbox-protocol.ts:177"
+behavior = "unavailable 事件解出 errno 與說明"
+feature = "unavailable 事件"
+mutation = "decode-unavailable-field-order"
+why = "先把 errno 的四個 bytes 當字串長度讀，解不出向量的值或丟協定錯誤"
+at = "src/sandbox-protocol.test.ts:44"
+asserts = 1
+proved = "唯一的斷言"
+at_note = "解碼丟錯時紅在同一行的 expect 裡"
+
+[[proof]]
+id = "sp-6"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 事件照向量檔解碼（ready）"
+origin = "harness/apps/harness/src/sandbox-protocol.ts:177"
+behavior = "ready 事件解出指令數與 Landlock 版本"
+feature = "ready 事件"
+mutation = "decode-ready-fields-swapped"
+why = "70 與 0 對調，toEqual 不符"
+at = "src/sandbox-protocol.test.ts:44"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-7"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 事件照向量檔解碼（started）"
+origin = "harness/apps/harness/src/sandbox-protocol.ts:177"
+behavior = "started 事件解出 id、pid 與 partial"
+feature = "started 事件"
+mutation = "decode-partial-inverted"
+why = "向量的 partial 是 true，判反成 false"
+at = "src/sandbox-protocol.test.ts:44"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-8"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 事件照向量檔解碼（failed）"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:4"
+behavior = "failed 事件解出失敗種類 start-dir"
+feature = "第 1 筆 failed：種類 start-dir"
+mutation = "fail-kinds-startdir-exec-swapped"
+why = "向量的種類 2 解成 exec；另一筆是 5 不受影響"
+at = "src/sandbox-protocol.test.ts:44"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-9"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 事件照向量檔解碼（failed） #2"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:4"
+behavior = "failed 事件解出失敗種類 resource"
+feature = "第 2 筆 failed：種類 resource"
+mutation = "fail-kinds-protocol-resource-swapped"
+why = "向量的種類 5 解成 protocol；另一筆是 2 不受影響"
+at = "src/sandbox-protocol.test.ts:44"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-10"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 事件照向量檔解碼（exited）"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:4"
+behavior = "有號的結束碼照二補數解回來"
+feature = "exited 事件：結束碼是 -1"
+mutation = "decode-exit-code-unsigned"
+why = "-1 解成 4294967295"
+at = "src/sandbox-protocol.test.ts:44"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "sp-11"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 截斷、多出來、不認得的事件都丟協定錯誤"
+origin = "harness/apps/harness/src/sandbox-protocol.ts:177"
+behavior = "框尾有多餘內容要丟協定錯誤"
+mutation = "decode-allows-trailing"
+why = "多一個 0 byte 的框照樣解成功，toThrow 紅"
+at = "src/sandbox-protocol.test.ts:54"
+asserts = 4
+proved = "第 2 個：多出一個 byte 要丟錯（迴圈第一筆事件）"
+rows = 6
+
+[[proof]]
+id = "sp-12"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > 從位元組流切出完整的框，剩下的留著"
+origin = "harness/apps/harness/src/sandbox-protocol.ts:214"
+behavior = "收齊的框要切出來，沒收齊的留著"
+mutation = "take-frames-needs-extra-byte"
+why = "第二段剛好收齊第二框，卻留在 rest，frames 是空的"
+at = "src/sandbox-protocol.test.ts:72"
+asserts = 4
+proved = "第 2 個：第二次切出 two!"
