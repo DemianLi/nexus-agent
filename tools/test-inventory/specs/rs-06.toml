@@ -121,3 +121,79 @@ proved = "迴圈裡那個斷言：第一筆元素解不開的清單"
 [[note]]
 run = "rs-06-0002"
 why = "原本的改壞是提交收尾漏了公開暫存服務，仍綠：同一次提交裡的候選直接綁暫存實體的 uid，沒公開也是 Active，這條只看 dyn 那一列的狀態。改成把健康條件寫反"
+
+# ── stderr_lines.rs（5 條）──
+
+[[mutation]]
+id = "sl-line-written-twice"
+how = "一行分兩次寫：先寫內容，再寫換行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/stderr.rs"
+old = "    let _ = std::io::stderr().write_all(format!(\"{line}\\n\").as_bytes());"
+new = "    let _ = std::io::stderr().write_all(format!(\"{line}\").as_bytes());\n    let _ = std::io::stderr().write_all(b\"\\n\");"
+
+[[proof]]
+id = "sl-newline"
+test = "rs:host/tests/stderr_lines.rs > every_stderr_write_ends_with_a_newline"
+origin = "harness/native/sandbox-spawner/host/src/stderr.rs:1"
+behavior = "宿主與組合行程的每一次 stderr 寫入是含換行的整行，別的行程插不進半行"
+mutation = "sl-line-written-twice"
+why = "第一次寫的那一塊沒有換行結尾"
+at = "host/tests/stderr_lines.rs:58"
+asserts = 2
+rows = 2
+proved = "第 2 個（每次寫以換行結尾），兩支執行檔的第 1 支"
+
+[[proof]]
+id = "sl-silent-hung"
+test = "rs:host/tests/stderr_lines.rs > a_silent_hung_child_ends_at_the_limit"
+origin = "none"
+origin_note = "文件沒寫：這條守的是測試檔自己的輔助函式 stderr_writes 有時限，不是產品行為"
+behavior = "讀子行程 stderr 的測試輔助函式遇到不出聲的卡住子行程，到時限就殺掉它回錯"
+verdict = "uncertain"
+why = "被驗的整段（stderr_writes 與它起的 sleep）都在測試檔裡，一行產品程式也沒走到，沒有可改壞的產品行為；改測試自己不算"
+asserts = 2
+proved = "無：沒有產品程式可改壞"
+
+[[proof]]
+id = "sl-never-stops"
+test = "rs:host/tests/stderr_lines.rs > a_child_that_never_stops_printing_ends_at_the_limit"
+origin = "none"
+origin_note = "文件沒寫：守的是測試檔自己的輔助函式，不是產品行為"
+behavior = "讀子行程 stderr 的測試輔助函式遇到一直印的子行程，到時限照樣收掉它回錯"
+verdict = "uncertain"
+why = "被驗的是測試檔裡的 stderr_writes 與它起的 sh，沒走到任何產品程式，沒有可改壞的產品行為"
+asserts = 2
+proved = "無：沒有產品程式可改壞"
+
+[[proof]]
+id = "sl-scan-comments"
+test = "rs:host/tests/stderr_lines.rs > the_scan_skips_whole_line_comments_only"
+origin = "none"
+origin_note = "文件沒寫：守的是測試檔自己的掃描判斷式 names_stderr，不是產品行為"
+behavior = "掃原始碼的判斷式只略過整行註解，行尾註解照算"
+verdict = "uncertain"
+why = "names_stderr 定義在測試檔裡，只拿字面字串驗它，沒走到任何產品程式"
+asserts = 2
+rows = 8
+proved = "無：沒有產品程式可改壞"
+
+[[mutation]]
+id = "sl-eprintln-in-composition"
+how = "組合行程的記錄巨集改回用 eprintln!"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "    ($($arg:tt)*) => { errln!(\"nexus-composition: {}\", format_args!($($arg)*)) };"
+new = "    ($($arg:tt)*) => { eprintln!(\"nexus-composition: {}\", format_args!($($arg)*)) };"
+
+[[proof]]
+id = "sl-only-stderr-rs"
+test = "rs:host/tests/stderr_lines.rs > only_stderr_rs_writes_to_stderr"
+origin = "harness/native/sandbox-spawner/host/tests/stderr_lines.rs:106"
+origin_note = "文件沒寫「只有 stderr.rs 可以寫 stderr」，只有這條測試的名稱與斷言訊息寫；stderr.rs 檔頭只寫為什麼不用 eprintln!"
+behavior = "宿主 crate 的 src 裡除了 stderr.rs 沒有別的地方直接寫 stderr"
+mutation = "sl-eprintln-in-composition"
+why = "掃到組合行程那一行 eprintln!"
+at = "host/tests/stderr_lines.rs:125"
+asserts = 1
+proved = "唯一的斷言"
