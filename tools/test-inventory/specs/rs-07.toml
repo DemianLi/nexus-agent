@@ -309,7 +309,7 @@ origin = "harness/native/sandbox-spawner/src/seccomp.rs:8"
 behavior = "clone 帶任何一個 CLONE_NEW* 旗標回 EPERM，不帶的放行"
 mutation = "newpid-not-masked"
 why = "帶 CLONE_NEWPID 的 clone 被放行"
-at = "src/seccomp.rs:252"
+at = "src/seccomp.rs:251"
 asserts = 3
 rows = 5
 proved = "第 3 個的第 4 筆：CLONE_NEWPID"
@@ -410,3 +410,7 @@ asserts = 1
 rows = 5
 origin_note = "檔頭只講被擋的怎麼回，放行清單沒有逐條寫"
 proved = "第 3 筆：openat"
+
+[[note]]
+run = "rs-07-0011"
+why = "紅的就是要驗的那個斷言（flag 0x20000000 是 CLONE_NEWPID）；規格把多行 assert_eq! 寫成裡面 run( 那一行，應是敘述開頭的 251 行"
