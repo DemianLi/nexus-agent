@@ -388,10 +388,7 @@
                 "description": "Directory path to list (default: /)",
                 "type": "string"
               }
-            },
-            "required": [
-              "path"
-            ]
+            }
           }
         }
       },
@@ -418,8 +415,7 @@
               }
             },
             "required": [
-              "file_path",
-              "offset"
+              "file_path"
             ]
           }
         }
@@ -477,8 +473,7 @@
             "required": [
               "file_path",
               "old_string",
-              "new_string",
-              "replace_all"
+              "new_string"
             ]
           }
         }
@@ -543,26 +538,13 @@
                 "type": "string"
               },
               "glob": {
-                "default": null,
-                "description": "Optional glob pattern to filter files (e.g., '*.py')",
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string",
+                "description": "Optional glob pattern to filter files (e.g., '*.py')"
               },
               "max_count": {
-                "default": null,
-                "description": "Optional cap on the total number of matches returned across all files. Leave unset to use the configured default. When the cap is hit, results are truncated and a note says so; narrow the pattern or path to see the rest.",
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "description": "Optional cap on the total number of matches returned across all files. Leave unset to use the configured default. When the cap is hit, results are truncated and a note says so; narrow the pattern or path to see the rest."
               },
               "output_mode": {
                 "default": "content",
@@ -576,11 +558,7 @@
               }
             },
             "required": [
-              "pattern",
-              "path",
-              "glob",
-              "max_count",
-              "output_mode"
+              "pattern"
             ]
           }
         }
@@ -1028,10 +1006,7 @@
                 "description": "Directory path to list (default: /)",
                 "type": "string"
               }
-            },
-            "required": [
-              "path"
-            ]
+            }
           }
         }
       },
@@ -1058,8 +1033,7 @@
               }
             },
             "required": [
-              "file_path",
-              "offset"
+              "file_path"
             ]
           }
         }
@@ -1117,8 +1091,7 @@
             "required": [
               "file_path",
               "old_string",
-              "new_string",
-              "replace_all"
+              "new_string"
             ]
           }
         }
@@ -1183,26 +1156,13 @@
                 "type": "string"
               },
               "glob": {
-                "default": null,
-                "description": "Optional glob pattern to filter files (e.g., '*.py')",
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string",
+                "description": "Optional glob pattern to filter files (e.g., '*.py')"
               },
               "max_count": {
-                "default": null,
-                "description": "Optional cap on the total number of matches returned across all files. Leave unset to use the configured default. When the cap is hit, results are truncated and a note says so; narrow the pattern or path to see the rest.",
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "description": "Optional cap on the total number of matches returned across all files. Leave unset to use the configured default. When the cap is hit, results are truncated and a note says so; narrow the pattern or path to see the rest."
               },
               "output_mode": {
                 "default": "content",
@@ -1216,11 +1176,7 @@
               }
             },
             "required": [
-              "pattern",
-              "path",
-              "glob",
-              "max_count",
-              "output_mode"
+              "pattern"
             ]
           }
         }

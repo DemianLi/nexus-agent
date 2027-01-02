@@ -77,8 +77,7 @@ Replace an exact string in a file. You must read the file before editing; keep i
   "required": [
     "file_path",
     "old_string",
-    "new_string",
-    "replace_all"
+    "new_string"
   ]
 }
 ```
@@ -140,26 +139,13 @@ Search file contents with a ripgrep regular expression (literal under `/conversa
       "type": "string"
     },
     "glob": {
-      "default": null,
-      "description": "One glob filter for which files to search (e.g. \"*.ts\", \"*.{js,jsx}\"). Not a list; negation is not supported.",
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string",
+      "description": "One glob filter for which files to search (e.g. \"*.ts\", \"*.{js,jsx}\"). Not a list; negation is not supported."
     },
     "max_count": {
-      "default": null,
-      "description": "Cap on total matches; truncation is noted.",
-      "anyOf": [
-        {
-          "type": "integer",
-          "exclusiveMinimum": 0,
-          "maximum": 9007199254740991
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "description": "Cap on total matches; truncation is noted."
     },
     "output_mode": {
       "default": "content",
@@ -173,11 +159,7 @@ Search file contents with a ripgrep regular expression (literal under `/conversa
     }
   },
   "required": [
-    "pattern",
-    "path",
-    "glob",
-    "max_count",
-    "output_mode"
+    "pattern"
   ]
 }
 ```
@@ -274,10 +256,7 @@ List the direct entries of one directory. Use glob to find files by name, grep t
       "description": "Directory path to list (default: /)",
       "type": "string"
     }
-  },
-  "required": [
-    "path"
-  ]
+  }
 }
 ```
 
@@ -312,8 +291,7 @@ Read a file. By default, it reads up to 2000 lines; page long files with offset/
     }
   },
   "required": [
-    "file_path",
-    "offset"
+    "file_path"
   ]
 }
 ```

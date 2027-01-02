@@ -71,6 +71,7 @@ import type { ChatGeneration, ChatResult } from '@langchain/core/outputs';
 import type { Runnable } from '@langchain/core/runnables';
 import { getEnvironmentVariable } from '@langchain/core/utils/env';
 import { convertToOpenAITool, isLangChainTool } from '@langchain/core/utils/function_calling';
+import { isInteropZodSchema } from '@langchain/core/utils/types';
 import { APIConnectionTimeoutError, APIUserAbortError, OpenAI } from 'openai';
 import type { ClientOptions } from 'openai';
 import {
@@ -1118,16 +1119,39 @@ export function toCompletionsTool(
     function: { strict?: boolean };
   };
   if (fields.strict !== undefined) toolDef.function.strict = fields.strict;
+  if (isLangChainTool(tool as never) && !isInteropZodSchema((tool as { schema?: unknown }).schema))
+    Object.assign(toolDef.function, { [VALIDATED_AS_SENT]: true });
   return toSentTool(toolDef);
 }
 
-/** `strict` 工具原樣送：OpenAI 的 strict 要求每層物件都帶 `additionalProperties: false`。 */
+/**
+ * 記在 `function` 上：這支工具拿 JSON Schema 驗參數。symbol 鍵跟著展開複製走（轉好的定義送請求前會再轉一次），不進請求本文。
+ */
+const VALIDATED_AS_SENT = Symbol('validated-as-sent');
+
+/**
+ * 送給模型的參數 schema。`strict` 工具原樣送：OpenAI 的 strict 要求每層物件都帶 `additionalProperties: false`。
+ *
+ * MCP 工具（`mcp__` 開頭）與拿 JSON Schema 驗參數的工具（`rawParameters`）只拿掉 `$schema` 與
+ * `additionalProperties: false`，`required`、型別與上下限照宣告的送：驗參數時不補預設值，模型照精簡過的 schema 少填會被擋。
+ * 其餘的工具多做三件事，見 {@link defaultsAsOptional}；它們驗參數的 schema 不經過這裡。
+ */
 function toSentTool(toolDef: unknown): unknown {
-  const fn = (toolDef as { function?: { parameters?: unknown; strict?: boolean } }).function;
+  const fn = (
+    toolDef as {
+      function?: {
+        name?: string;
+        parameters?: unknown;
+        strict?: boolean;
+        [VALIDATED_AS_SENT]?: boolean;
+      };
+    }
+  ).function;
   if (fn?.parameters === undefined || fn.strict === true) return toolDef;
+  const asDeclared = fn[VALIDATED_AS_SENT] === true || fn.name?.startsWith('mcp__') === true;
   return {
     ...(toolDef as object),
-    function: { ...fn, parameters: slimSchema(fn.parameters) },
+    function: { ...fn, parameters: slimSchema(fn.parameters, !asDeclared) },
   };
 }
 
@@ -1144,21 +1168,67 @@ const SCHEMA_VALUES = new Set([
   'additionalProperties',
 ]);
 
-function slimSchema(schema: unknown): unknown {
-  if (Array.isArray(schema)) return schema.map(slimSchema);
+type SchemaNode = Record<string, unknown>;
+
+function slimSchema(schema: unknown, optionalDefaults: boolean): unknown {
+  const slim = (each: unknown): unknown => slimSchema(each, optionalDefaults);
+  if (Array.isArray(schema)) return schema.map(slim);
   if (typeof schema !== 'object' || schema === null) return schema;
-  return Object.fromEntries(
+  const node = Object.fromEntries(
     Object.entries(schema)
       .filter(
         ([key, value]) => key !== '$schema' && !(key === 'additionalProperties' && value === false),
       )
       .map(([key, value]) => {
-        if (SCHEMA_VALUES.has(key)) return [key, slimSchema(value)];
+        if (SCHEMA_VALUES.has(key)) return [key, slim(value)];
         if (!SCHEMA_MAPS.has(key)) return [key, value];
-        const named = Object.entries(value as Record<string, unknown>);
-        return [key, Object.fromEntries(named.map(([name, each]) => [name, slimSchema(each)]))];
+        const named = Object.entries(value as SchemaNode);
+        return [key, Object.fromEntries(named.map(([name, each]) => [name, slim(each)]))];
       }),
   );
+  // `required` 看原本的屬性：精簡過的屬性可能已經沒有 `default`。
+  return optionalDefaults ? defaultsAsOptional(node, (schema as SchemaNode)['properties']) : node;
+}
+
+/**
+ * 一層 schema：有 `default` 的屬性不列 `required`；拿掉絕對值是 `Number.MAX_SAFE_INTEGER` 的上下限（zod 的 `int()` 自己帶的）；
+ * 「預設 null 又可為 null」拿掉 null 型別與那個 `default`。
+ */
+function defaultsAsOptional(node: SchemaNode, properties: unknown): SchemaNode {
+  const out = { ...node };
+  const { required } = out;
+  if (Array.isArray(required) && typeof properties === 'object' && properties !== null) {
+    const named = properties as Record<string, object>;
+    const kept = (required as string[]).filter(
+      (name) => !(Object.hasOwn(named, name) && Object.hasOwn(named[name]!, 'default')),
+    );
+    if (kept.length < required.length) {
+      if (kept.length === 0) delete out['required'];
+      else out['required'] = kept;
+    }
+  }
+  for (const bound of ['minimum', 'maximum']) {
+    if (Math.abs(out[bound] as number) === Number.MAX_SAFE_INTEGER) delete out[bound];
+  }
+  return out['default'] === null ? withoutNull(out) : out;
+}
+
+/**
+ * `anyOf`（有它就不看 `type`）或 `type` 陣列拿掉 null 那一種與 `default`；只剩一種時攤平。沒有 null 可拿、或只有 null 一種時原樣。
+ */
+function withoutNull(node: SchemaNode): SchemaNode {
+  const { default: _null, anyOf, type, ...rest } = node;
+  if (Array.isArray(anyOf)) {
+    const branches = (anyOf as SchemaNode[]).filter((branch) => branch['type'] !== 'null');
+    if (branches.length === 0 || branches.length === anyOf.length) return node;
+    return branches.length === 1 ? { ...branches[0], ...rest } : { ...rest, anyOf: branches };
+  }
+  if (Array.isArray(type)) {
+    const types = type.filter((each) => each !== 'null');
+    if (types.length === 0 || types.length === type.length) return node;
+    return { type: types.length === 1 ? types[0] : types, ...rest };
+  }
+  return node;
 }
 
 function formatToOpenAIToolChoice(toolChoice: unknown): unknown {
