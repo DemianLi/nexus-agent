@@ -1,0 +1,587 @@
+# 示範 30 條。格式見 ../README.md。
+
+# ── s01 的三條重做（TypeScript）──
+
+[[mutation]]
+id = "blocks-not-wrapped"
+how = "`contentBlocks` 不是陣列時忘了包成一格的陣列，原樣交出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "  return [value];"
+new = "  return value as unknown[];"
+
+[[proof]]
+id = "s01-1"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'contentBlocks 是單一物件'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:69"
+behavior = "`contentBlocks` 是單一物件時當成只有一塊，照樣算得出補結；補完再算一次是空的"
+feature = "contentBlocks 是單一物件，不是陣列"
+mutation = "blocks-not-wrapped"
+why = "單一物件不能展開，算補結時就拋錯，這條拿不到空字串。contentBlocks 是陣列、或沒有 contentBlocks 的案例走不到這一行"
+at = "src/session-log-closers-vectors.test.ts:107"
+top = "../../packages/nexus-core/src/nexus-message.ts:120"
+
+[[mutation]]
+id = "v1-reads-content-blocks"
+how = "v1 訊息有 `contentBlocks` 時改讀它，不讀 `content`（來源的優先順序寫反）"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "metadata?.output_version === 'v1' && data.content !== undefined"
+new = "metadata?.output_version === 'v1' && data.contentBlocks === undefined"
+
+[[proof]]
+id = "s01-2a"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'v1 的 content 是字串：不讀 contentBlocks'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:151"
+behavior = "v1 訊息的 `content` 是字串時只讀 `content`，不讀 `contentBlocks`"
+feature = "不讀 contentBlocks"
+mutation = "v1-reads-content-blocks"
+verdict = "uncertain"
+probe = "cd harness/apps/harness && node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json ../../../tools/test-inventory/probes/closers.ts 'v1 的 content 是字串：不讀 contentBlocks'"
+why = "名稱的後半「不讀 contentBlocks」：向量裡已提交的補結帶著 turn/end，接回去那一輪就收了，多讀到一個呼叫也不會再補，預期仍綠；probe 看沒接回補結時算出來的東西有沒有變"
+
+[[mutation]]
+id = "v1-string-not-wrapped"
+how = "v1 的字串 `content` 變成一塊文字時漏了外面的陣列"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "value.length > 0 ? [{ type: 'text', text: value }] : [];"
+new = "value.length > 0 ? ({ type: 'text', text: value } as never) : [];"
+
+[[proof]]
+id = "s01-2b"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'v1 的 content 是字串：不讀 contentBlocks'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:69"
+behavior = "v1 訊息的 `content` 是字串時當成一塊文字，照樣算得出補結"
+feature = "v1 的 content 是字串"
+mutation = "v1-string-not-wrapped"
+verdict = "uncertain"
+at = "src/session-log-closers-vectors.test.ts:107"
+top = "../../packages/nexus-core/src/nexus-message.ts:120"
+why = "名稱的前半「v1 的 content 是字串」改壞會紅；後半「不讀 contentBlocks」見 s01-2a，這條的斷言看不見。名稱講的特徵只證明到一半，所以整條歸不確定"
+
+[[mutation]]
+id = "unparsable-args-still-count"
+how = "舊格式參數解不開的呼叫也算要了（catch 裡照樣登記）"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "      // 參數不是 JSON 的進 `invalid_tool_calls`，不算要了的呼叫。"
+new = "      calls.push({ name: call.function.name || '', args: {}, id: call.id });"
+
+[[proof]]
+id = "s01-3a"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式參數是 null 與溢位數字'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:77"
+behavior = "舊格式呼叫的參數是溢位數字（讀成 Infinity，不是合法 JSON）時不算要了的呼叫"
+feature = "參數是溢位數字"
+mutation = "unparsable-args-still-count"
+verdict = "ineffective"
+probe = "cd harness/apps/harness && node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json ../../../tools/test-inventory/probes/closers.ts '舊格式參數是 null 與溢位數字'"
+why = "多補了兩個呼叫的結果，但已提交的補結帶著 turn/end，接回去那一輪就收了，再算還是空的。它只跟其他案例一起守「補過的不再補」這個共同行為（第二段 s01）；這個形狀的補結內容由同檔「已提交的 JSON 沒過期」比對"
+
+[[mutation]]
+id = "null-args-not-counted"
+how = "舊格式參數是 null 的呼叫被當成解不開而跳過"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "      calls.push({ name: call.function.name || '', args: args || {}, id: call.id });"
+new = "      if (args === null) continue;\n      calls.push({ name: call.function.name || '', args, id: call.id });"
+
+[[proof]]
+id = "s01-3b"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式參數是 null 與溢位數字'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:77"
+behavior = "舊格式呼叫的參數是 null 時是合法 JSON，照樣算要了的呼叫"
+feature = "參數是 null"
+mutation = "null-args-not-counted"
+verdict = "ineffective"
+probe = "cd harness/apps/harness && node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json ../../../tools/test-inventory/probes/closers.ts '舊格式參數是 null 與溢位數字'"
+why = "少補了一個呼叫的結果，但已提交的補結裡本來就有它，接回去照樣是空的。理由同 s01-3a"
+
+# ── TypeScript：展開出來的 6 條 ──
+
+[[mutation]]
+id = "unbound-lookup-not-guarded"
+how = "還沒接上服務查詢時漏了 `?.`，直接拿來用"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-mode-access.ts"
+old = "lookup?.get(SANDBOX_MODE_SERVICE)?.forThread(thread)"
+new = "lookup!.get(SANDBOX_MODE_SERVICE)?.forThread(thread)"
+
+[[proof]]
+id = "ts-p1"
+test = "ts:src/sandbox-mode-access.test.ts > 還沒接上服務查詢 > 來源、帳本與兩條委派入口都拋，被包住的本體一次都沒跑"
+origin = "harness/apps/harness/src/sandbox-mode-access.ts:25"
+behavior = "`bind` 之前一律取不到：`find` 回 undefined，要用的入口拋 SandboxModeUnavailableError"
+feature = "還沒接上服務查詢（沒叫過 bind）"
+mutation = "unbound-lookup-not-guarded"
+why = "只有沒叫過 bind 時 lookup 是 undefined，`find()` 變成拋 TypeError；另外兩個案例叫過 bind，不受影響"
+at = "src/sandbox-mode-access.test.ts:26"
+top = "src/sandbox-mode-access.ts:43"
+
+[[mutation]]
+id = "missing-service-not-guarded"
+how = "服務不在時漏了 `?.`，直接叫它的 forThread"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-mode-access.ts"
+old = "lookup?.get(SANDBOX_MODE_SERVICE)?.forThread(thread)"
+new = "lookup?.get(SANDBOX_MODE_SERVICE)!.forThread(thread)"
+
+[[proof]]
+id = "ts-p2"
+test = "ts:src/sandbox-mode-access.test.ts > 服務不在（那一列沒起來） > 來源、帳本與兩條委派入口都拋，被包住的本體一次都沒跑"
+origin = "harness/apps/harness/src/sandbox-mode-access.ts:2"
+behavior = "查得到服務表、但沙箱模式那個服務不在時也算取不到"
+feature = "服務不在"
+mutation = "missing-service-not-guarded"
+why = "只有這個案例的 get 回 undefined，`find()` 變成拋 TypeError；沒接上查詢的那條整串短路，沒有這條 thread 的那條服務在"
+at = "src/sandbox-mode-access.test.ts:26"
+top = "src/sandbox-mode-access.ts:43"
+
+[[mutation]]
+id = "only-service-presence-checked"
+how = "拒絕的判斷只看服務在不在，沒看它認不認得這條 thread"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-mode-access.ts"
+old = "if (handle === undefined) throw new SandboxModeUnavailableError();"
+new = "if (lookup?.get(SANDBOX_MODE_SERVICE) === undefined) throw new SandboxModeUnavailableError();"
+
+[[proof]]
+id = "ts-p3"
+test = "ts:src/sandbox-mode-access.test.ts > 服務沒有這條 thread > 來源、帳本與兩條委派入口都拋，被包住的本體一次都沒跑"
+origin = "harness/apps/harness/src/sandbox-mode-access.ts:2"
+behavior = "服務在、但沒有這條 thread 時也算取不到，拋 SandboxModeUnavailableError"
+feature = "服務沒有這條 thread"
+mutation = "only-service-presence-checked"
+why = "服務在，所以不拒絕，接著讀 undefined 的 current，拋的是 TypeError，不是 SandboxModeUnavailableError；另外兩個案例服務不在，照樣拒絕"
+at = "src/sandbox-mode-access.test.ts:27"
+
+[[mutation]]
+id = "group-bits-ignored"
+how = "權限的遮罩漏了群組那三個位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/peer-socket-auth.ts"
+old = "info.mode & 0o777;"
+new = "info.mode & 0o707;"
+
+[[proof]]
+id = "ts-p4"
+test = "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 權限 488：起不來"
+origin = "harness/apps/harness/src/peer-socket-auth.ts:9"
+behavior = "socket 目錄的權限要恰好 0700，群組讀得到、進得去也不行"
+feature = "488 是 0o750：只有群組多了讀與進入"
+mutation = "group-bits-ignored"
+why = "0o750 去掉群組位元就是 0o700，被放行；0o755、0o701、0o600 去掉之後仍不是 0o700，照樣拒絕"
+at = "src/peer-socket-auth.test.ts:53"
+
+[[mutation]]
+id = "only-extra-bits-refused"
+how = "只拒絕群組與其他人多出來的權限，不查擁有者自己少了什麼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/peer-socket-auth.ts"
+old = "if (mode !== 0o700) {"
+new = "if ((mode & 0o077) !== 0) {"
+
+[[proof]]
+id = "ts-p5"
+test = "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 權限 384：起不來"
+origin = "harness/apps/harness/src/peer-socket-auth.ts:9"
+behavior = "socket 目錄的權限要恰好 0700，少了擁有者的進入權限也不行"
+feature = "384 是 0o600：擁有者自己少了進入權限，別人沒有多"
+mutation = "only-extra-bits-refused"
+why = "0o600 沒有群組與其他人的位元，被放行；另外四個案例都有多出來的位元，照樣拒絕"
+at = "src/peer-socket-auth.test.ts:53"
+
+[[mutation]]
+id = "killed-helper-counts-as-success"
+how = "沒有結束碼（被訊號殺掉）當成成功"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-file-lock.ts"
+old = "if (status === 0) resolve();"
+new = "if (!status) resolve();"
+
+[[proof]]
+id = "ts-p6"
+test = "ts:src/kernel-file-lock.test.ts > spawnerFlock > 放鎖的 helper 被訊號殺掉：release 往外拋"
+origin = "harness/apps/harness/src/kernel-file-lock.ts:154"
+behavior = "spawner 被訊號殺掉算異常結束，release 以 ERR_FLOCK_HELPER_FAILED 拋"
+feature = "被訊號殺掉（沒有結束碼）"
+mutation = "killed-helper-counts-as-success"
+why = "被訊號殺掉時 status 是 null，變成放鎖成功；回 77 的那個案例照樣往外拋"
+at = "src/kernel-file-lock.test.ts:70"
+
+# ── TypeScript：沒展開的 6 條 ──
+
+[[mutation]]
+id = "extra-principal-field-accepted"
+how = "嵌入身分漏了「欄位剛好這幾個」的檢查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/forwarded-principal.ts"
+old = "  if (Object.keys(record).length !== EMBED_FIELDS.length + 1) return undefined;\n"
+new = ""
+
+[[proof]]
+id = "ts-1"
+test = "ts:src/forwarded-principal.test.ts > forwarded-principal > 解不開、種類不對、欄位缺或多：當成沒認證，不退回擁有者"
+origin = "harness/apps/harness/src/forwarded-principal.ts:10"
+behavior = "身分標頭多出欄位就當沒認證"
+mutation = "extra-principal-field-accepted"
+why = "清單最後一筆多了 extra，變成解得出嵌入身分，不是 undefined"
+at = "src/forwarded-principal.test.ts:38"
+
+[[mutation]]
+id = "abort-does-not-cancel"
+how = "等待中被中止時漏送 `cancel`"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-request-gate.ts"
+old = "        send({ type: 'cancel', request });\n"
+new = ""
+
+[[proof]]
+id = "ts-2"
+test = "ts:src/supervisor-request-gate.test.ts > SupervisorRequestGate > 等待中被中止：送 cancel、以訊號的原因拒絕；晚到的 granted 不理"
+origin = "harness/apps/harness/src/supervisor-request-gate.ts:9"
+behavior = "等待中被中止要送 cancel，監督行程才會把它移出隊伍"
+mutation = "abort-does-not-cancel"
+why = "送出的框只剩 acquire，少了 cancel"
+at = "src/supervisor-request-gate.test.ts:70"
+
+[[mutation]]
+id = "release-not-idempotent"
+how = "還名額的函式漏了「還過就不再送」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-request-gate.ts"
+old = "      if (released) return;\n"
+new = ""
+
+[[proof]]
+id = "ts-3"
+test = "ts:src/supervisor-request-gate.test.ts > SupervisorRequestGate > 送 acquire、等 granted 才給；還名額只送一次 release"
+origin = "harness/apps/harness/src/supervisor-request-gate.ts:10"
+behavior = "還名額是冪等的，叫兩次只送一次 release"
+mutation = "release-not-idempotent"
+why = "測試叫了兩次 release，送出的框多一個"
+at = "src/supervisor-request-gate.test.ts:56"
+
+[[mutation]]
+id = "symlink-followed"
+how = "驗目錄時跟著符號連結走（`lstat` 寫成 `stat`）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/peer-socket-auth.ts"
+old = "import { lstat } from 'node:fs/promises';"
+new = "import { stat } from 'node:fs/promises';"
+[[mutation.edits]]
+path = "harness/apps/harness/src/peer-socket-auth.ts"
+old = "await lstat(directory)"
+new = "await stat(directory)"
+
+[[proof]]
+id = "ts-4"
+test = "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 指向 0700 目錄的符號連結：起不來"
+origin = "harness/apps/harness/src/peer-socket-auth.ts:9"
+behavior = "socket 目錄要是真的目錄，指向合格目錄的符號連結也不行"
+mutation = "symlink-followed"
+why = "跟著連結看到的是 0700 的真目錄，被放行"
+at = "src/peer-socket-auth.test.ts:69"
+
+[[mutation]]
+id = "stdio-header-swapped"
+how = "stdio 標頭的兩個欄位順序寫反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-protocol.ts"
+old = "Buffer.concat([u32(id), u32(fd)])"
+new = "Buffer.concat([u32(fd), u32(id)])"
+
+[[proof]]
+id = "ts-5"
+test = "ts:src/sandbox-protocol.test.ts > sandbox-protocol > stdio 標頭是 id 與 fd 兩個 u32 LE"
+origin = "harness/apps/harness/src/sandbox-protocol.ts:229"
+behavior = "stdio 連線的標頭先是要求的 id，再來是 fd"
+mutation = "stdio-header-swapped"
+why = "位元組變成 fd 在前、id 在後"
+at = "src/sandbox-protocol.test.ts:80"
+
+[[mutation]]
+id = "release-only-closes"
+how = "放鎖時漏了 LOCK_UN，只關自己的 fd"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-file-lock.ts"
+old = "            await unlock(handle.fd).catch((error: unknown) => failures.push(error));\n"
+new = ""
+
+[[proof]]
+id = "ts-6"
+test = "ts:src/kernel-file-lock.integration.test.ts > 真的 spawner > 別的行程握著鎖 fd 的副本：release 之後仍拿得到"
+origin = "harness/apps/harness/src/kernel-file-lock.ts:7"
+behavior = "release 先 LOCK_UN 再關 fd，別的行程手上有副本也放得掉"
+mutation = "release-only-closes"
+why = "副本還開著，鎖沒放，第二次拿到的是 contended"
+at = "src/kernel-file-lock.integration.test.ts:50"
+at_note = "這條用 `if (!('held' in again)) throw` 當斷言，訊息是「放了還拿不到」"
+
+# ── Rust：`src/` 裡的單元測試 ──
+
+[[mutation]]
+id = "dead-process-keeps-slots"
+how = "行程結束時只清它排的隊，漏了收回它拿著的名額"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "        self.held.retain(|t| t.pid != pid);\n"
+new = ""
+
+[[proof]]
+id = "rs-1"
+test = "rs:src/lib.rs > supervisor::gate::tests::a_dead_process_gives_back_every_slot_to_the_head_of_the_queue"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:8"
+behavior = "持有名額的行程結束時，名額全部收回、交給隊首"
+mutation = "dead-process-keeps-slots"
+why = "死掉的行程還佔著兩個名額，隊首拿不到，回的是空清單"
+at = "src/supervisor/gate.rs:313"
+
+[[mutation]]
+id = "unreachable-waiter-gets-slot"
+how = "交名額時不看對方還收不收得到框"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "            if !reachable(waiter.ticket.pid) {\n                continue;\n            }\n"
+new = "            let _ = &reachable;\n"
+
+[[proof]]
+id = "rs-2"
+test = "rs:src/lib.rs > supervisor::gate::tests::a_waiter_that_can_no_longer_hear_is_skipped"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:9"
+behavior = "收不到框的行程輪到時直接丟掉，名額給下一個"
+mutation = "unreachable-waiter-gets-slot"
+why = "名額交給收不到框的 2 號行程，不是 3 號"
+at = "src/supervisor/gate.rs:380"
+
+[[mutation]]
+id = "zombie-with-threads-is-dead"
+how = "判死只看狀態是 Z，不看還有沒有執行緒"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "self.exited && self.threads <= 1"
+new = "self.exited"
+
+[[proof]]
+id = "rs-3"
+test = "rs:src/lib.rs > supervisor::sweep::tests::zu1_a_zombie_is_dead_only_when_no_thread_is_left"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:39"
+behavior = "狀態是 Z 但還有執行緒的行程沒死"
+mutation = "zombie-with-threads-is-dead"
+why = "兩條執行緒的殭屍也被判成死了"
+at = "src/supervisor/sweep.rs:479"
+
+[[mutation]]
+id = "name-ends-at-first-paren"
+how = "行程名從第一個 `)` 切開，不是最後一個"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/sweep.rs"
+old = "text.iter().rposition(|byte| *byte == b')')?"
+new = "text.iter().position(|byte| *byte == b')')?"
+
+[[proof]]
+id = "rs-4"
+test = "rs:src/lib.rs > supervisor::sweep::tests::u2_parses_stat_with_awkward_names"
+origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:46"
+behavior = "行程名裡有空白與 `)` 也從最後一個 `)` 切，後面的欄位才對得上"
+mutation = "name-ends-at-first-paren"
+why = "名字的後半段被當成欄位，session 往前錯一格，讀成 2"
+at = "src/supervisor/sweep.rs:624"
+
+# ── Rust：宿主的整合測試 ──
+
+[[mutation]]
+id = "waterfall-drops-result"
+how = "waterfall 做完一個 listener 之後沒把結果接上，下一個拿到的還是原本的值"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "                Called::Done(next) => {\n                    value = *next;\n"
+new = "                Called::Done(next) => {\n                    if completed == 0 {\n                        value = *next;\n                    }\n"
+
+[[proof]]
+id = "rs-5"
+test = "rs:host/tests/kernel_event.rs > waterfall_hands_each_result_to_the_next"
+origin = "docs/internals/kernel-semantics.md:129"
+behavior = "waterfall 的每個 listener 收前一個的結果、回下一個"
+mutation = "waterfall-drops-result"
+why = "第二個 listener 的結果沒接上，最後的值少了 b"
+at = "host/tests/kernel_event.rs:295"
+
+[[mutation]]
+id = "loopback-only-one-address"
+how = "IPv4 迴圈位址只認一個，不認整段"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/proxy.rs"
+old = "    parts.len() == 4 && parts[0] == \"127\" && parts[1..].iter().all(|p| octet(p))"
+new = "    parts.len() == 4 && parts[0] == \"127\" && parts[1..3].iter().all(|p| *p == \"0\") && octet(parts[3])"
+
+[[proof]]
+id = "rs-6"
+test = "rs:host/tests/proxy.rs > 共用樣本_is_loopback_host"
+origin = "harness/native/sandbox-spawner/host/src/proxy.rs:160"
+behavior = "整段 127.0.0.0/8 都算這台機器，跟 TypeScript 那一側照同一份樣本"
+mutation = "loopback-only-one-address"
+why = "樣本裡 127.255.255.255 是迴圈位址，改壞後不算"
+at = "host/tests/proxy.rs:34"
+
+[[mutation]]
+id = "proxy-error-shows-value"
+how = "網址解析不了時，錯誤訊息把原值帶出來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/proxy.rs"
+old = "format!(\"proxy.{name} 不是合法的網址\")"
+new = "format!(\"proxy.{name} 不是合法的網址：{text}\")"
+
+[[proof]]
+id = "rs-7"
+test = "rs:host/tests/proxy.rs > 設定不合法就回錯且不帶值"
+origin = "harness/native/sandbox-spawner/host/src/proxy.rs:5"
+behavior = "代理設定的錯誤訊息只講欄位名，不帶值"
+mutation = "proxy-error-shows-value"
+why = "解析不了的那一筆，訊息多了原值"
+at = "host/tests/proxy.rs:63"
+
+[[mutation]]
+id = "service-version-ignored"
+how = "核服務鍵時漏了版本"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/service.rs"
+old = "if imp.key.version != wanted.version || imp.key.schema_hash != wanted.schema_hash {"
+new = "if imp.key.schema_hash != wanted.schema_hash {"
+
+[[proof]]
+id = "rs-8"
+test = "rs:host/tests/kernel_service_key.rs > a_different_version_is_a_contract_mismatch_with_both_keys"
+origin = "harness/native/sandbox-spawner/host/src/kernel/service.rs:8"
+behavior = "介面相同而版本不同回 ContractMismatch，附雙方的鍵"
+mutation = "service-version-ignored"
+why = "版本不同沒被擋，走到後面的型別檢查，回的是 TypeMismatch"
+at = "host/tests/kernel_service_key.rs:95"
+
+[[mutation]]
+id = "service-hash-ignored"
+how = "核服務鍵時漏了 schema 雜湊"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/service.rs"
+old = "if imp.key.version != wanted.version || imp.key.schema_hash != wanted.schema_hash {"
+new = "if imp.key.version != wanted.version {"
+
+[[proof]]
+id = "rs-9"
+test = "rs:host/tests/kernel_service_key.rs > the_same_version_with_a_different_hash_is_refused"
+origin = "harness/native/sandbox-spawner/host/src/kernel/service.rs:8"
+behavior = "版本相同而 schema 雜湊不同也回 ContractMismatch"
+mutation = "service-hash-ignored"
+why = "雜湊不同沒被擋，走到後面的型別檢查，回的是 TypeMismatch"
+at = "host/tests/kernel_service_key.rs:130"
+
+[[mutation]]
+id = "last-rule-wins"
+how = "政策表有多列符合時取最後一列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "            .rules\n            .iter()\n            .find(|rule| {"
+new = "            .rules\n            .iter()\n            .rev()\n            .find(|rule| {"
+
+[[proof]]
+id = "rs-10"
+test = "rs:host/tests/kernel_grant.rs > the_first_matching_rule_wins"
+origin = "harness/native/sandbox-spawner/host/src/kernel/grant.rs:128"
+behavior = "同一個消費者與服務有多列符合時，取最前面那一列"
+mutation = "last-rule-wins"
+why = "窄的在前、寬的在後時取到寬的，write 被放行"
+at = "host/tests/kernel_grant.rs:350"
+
+[[mutation]]
+id = "log-readable-by-others"
+how = "日誌檔與鎖檔的權限寫成別人讀得到"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "const FILE_MODE: u32 = 0o600;"
+new = "const FILE_MODE: u32 = 0o644;"
+
+[[proof]]
+id = "rs-11"
+test = "rs:host/tests/session_log.rs > files_and_directories_are_private"
+origin = "docs/reference/session-log.md:7"
+behavior = "自己建的日誌檔是 0600"
+mutation = "log-readable-by-others"
+why = "目錄仍是 0700，日誌檔變成 0644"
+at = "host/tests/session_log.rs:160"
+
+[[mutation]]
+id = "contended-lease-ignored"
+how = "拿不到寫租約時照樣往下走"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "            Err(TryLockError::WouldBlock) => return Err(WriterError::Locked),"
+new = "            Err(TryLockError::WouldBlock) => {}"
+
+[[proof]]
+id = "rs-12"
+test = "rs:host/tests/session_log.rs > only_one_writer_holds_a_session"
+origin = "docs/internals/session-log.md:77"
+behavior = "同一份會話同一時間只有一個寫入者，第二個回 Locked"
+mutation = "contended-lease-ignored"
+why = "第一個寫入者還在時，第二個也開得起來"
+at = "host/tests/session_log.rs:279"
+
+[[mutation]]
+id = "credentials-need-exactly-600"
+how = "憑證檔的權限判法寫成恰好 0600"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/mod.rs"
+old = "    if mode & GROUP_OTHER_BITS == 0 {"
+new = "    if mode & (GROUP_OTHER_BITS | 0o700) == 0o600 {"
+
+[[proof]]
+id = "rs-13"
+test = "rs:host/tests/credentials.rs > 權限位元"
+origin = "docs/internals/credentials-file.md:156"
+behavior = "只看群組與其他人的位元，擁有者自己的不看：0400、0700 都過"
+mutation = "credentials-need-exactly-600"
+why = "樣本裡 0400 要收，改壞後被拒絕"
+at = "host/tests/credentials.rs:140"
+
+# ── Rust：spawner 與監督行程 ──
+
+[[mutation]]
+id = "child-inherits-environment"
+how = "子行程的環境多接上 spawner 自己的那一份"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        let env = cstrings(&r.env).ok_or_else(|| protocol_error(\"環境變數含 NUL\"))?;\n"
+new = """
+        let mut env = cstrings(&r.env).ok_or_else(|| protocol_error("環境變數含 NUL"))?;
+        env.extend(std::env::vars_os().filter_map(|(name, value)| {
+            CString::new([name.as_bytes(), b"=", value.as_bytes()].concat()).ok()
+        }));
+"""
+
+[[proof]]
+id = "rs-14"
+test = "rs:tests/spawner.rs > the_child_gets_exactly_the_requested_environment"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:32"
+behavior = "子行程的環境就是要求帶的那一份，不繼承 spawner 自己的"
+mutation = "child-inherits-environment"
+why = "`env` 印出來的多了 spawner 自己的變數"
+at = "tests/spawner.rs:580"
+
+[[mutation]]
+id = "read-only-not-evicted-first"
+how = "逐出只照閒置多久排，漏了「只讀開啟的先」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".min_by_key(|(_, c)| (!c.read_only, c.idle_from()))"
+new = ".min_by_key(|(_, c)| c.idle_from())"
+
+[[proof]]
+id = "rs-15"
+test = "rs:tests/supervisor.rs > read_only_is_evicted_before_a_longer_idle_run"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "名額滿時只讀開啟的先逐出，就算別的閒置更久"
+mutation = "read-only-not-evicted-first"
+why = "閒置更久的 run 先被收，等 ro 的 down 卻收到 run 的"
+at = "tests/supervisor.rs:1824"
+top = "tests/supervisor.rs:461"
