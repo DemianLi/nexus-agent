@@ -261,7 +261,7 @@ proved = "第一個：表裡有上一次那一題"
 [[proof]]
 id = "tsk-1"
 test = "ts:src/per-thread.integration.turn-stats.test.ts > single：回答到一半殺掉 > 殺掉之前是還沒收尾；整台重起、沒人打開那條對話，查到的是中斷"
-origin = "harness/apps/harness/src/turn-stats/turn-stats.ts:80"
+origin = "harness/apps/harness/src/turn-stats/turn-stats.ts:9"
 behavior = "回答到一半、可能還在跑的那一題算還沒收尾，不能說它中斷了"
 feature = "single"
 mutation = "stats-single-running-ignored"
@@ -520,7 +520,7 @@ new = "    const restricting = true;"
 [[proof]]
 id = "kr-12"
 test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 不擋工具的列：內核沒掛起來、掛起來後宿主嫌服務版本，都一樣"
-origin = "docs/internals/plugin-contract.md:95"
+origin = "docs/internals/plugin-contract.md:149"
 behavior = "沒宣告擋得住工具接法的列掉了只掉那一列，對話照開"
 feature = "不擋工具"
 why = "不擋工具的列掉了也標 fatal；擋得住那一條本來就期待有"
@@ -681,7 +681,7 @@ new = "\n  'tools/result': true,"
 [[proof]]
 id = "kr-20"
 test = "ts:src/plugin-tree-kernel-rows.test.ts > 掉了的列擋不擋對話，看它宣告的接法（#4401） > 其他接法、什麼都沒宣告：組 thread 時掉了照開"
-origin = "docs/internals/plugin-contract.md:95"
+origin = "docs/internals/plugin-contract.md:149"
 behavior = "其他接法或什麼都沒宣告的列，掉了照開對話"
 why = "tools/result 只看結果，記成限制類之後帶著其他接法的那一列變成不能掉"
 at = "src/plugin-tree-kernel-rows.test.ts:281"
@@ -778,7 +778,7 @@ new = "        ...conversation,\n      ]),"
 [[proof]]
 id = "pl-4"
 test = "ts:src/process-launcher.test.ts > supervisorLaunch > 前台與對話行程都是 node 帶著 execArgv 起入口，旗標各分各的"
-origin = "harness/apps/harness/src/process-launcher.ts:112"
+origin = "harness/apps/harness/src/process-launcher.ts:15"
 behavior = "前台與對話行程都是 node 帶 execArgv 起各自的入口，旗標各分各的（port 只歸前台）"
 mutation = "pl-front-gets-conversation-argv"
 why = "前台少了 --port 8080"
@@ -1141,7 +1141,7 @@ new = "context.platform !== 'linux' && context.platform !== 'darwin' && !context
 [[proof]]
 id = "pl-23"
 test = "ts:src/process-launcher.test.ts > resolveProcessModel > freebsd 沒給旗標就拋，點名平台、原因與 Docker 映像；設定列寫 single 或寫壞了也拋"
-origin = "docs/reference/process-model.md:13"
+origin = "harness/apps/harness/src/process-launcher.ts:647"
 behavior = "其他平台沒給旗標就拋，點名平台、原因與 Docker 映像"
 mutation = "pl-bsd-treated-as-darwin"
 why = "freebsd 沒有拋"
@@ -1163,7 +1163,7 @@ new = "context.platform !== 'linux' && context.platform !== 'darwin' && !context
 [[proof]]
 id = "pl-24"
 test = "ts:src/process-launcher.test.ts > resolveProcessModel > win32 沒給旗標就拋，點名平台、原因與 Docker 映像；設定列寫 single 或寫壞了也拋"
-origin = "docs/reference/process-model.md:13"
+origin = "harness/apps/harness/src/process-launcher.ts:647"
 behavior = "其他平台沒給旗標就拋，點名平台、原因與 Docker 映像"
 mutation = "pl-windows-treated-as-linux"
 why = "win32 沒有拋"
@@ -1750,6 +1750,8 @@ why = "--help 走到起監督行程那條路而拋錯"
 at = "src/process-launcher.test.ts:745"
 asserts = 1
 proved = "唯一的斷言"
+top = "src/process-launcher.ts:814"
+at_note = "紅在產品直接拋錯：這條要的就是呼叫不拋、回得出預期的值，拋錯的位置記在 top"
 
 [[mutation]]
 id = "pl-flag-message-lists-single"
@@ -1905,6 +1907,7 @@ why = "沒有檔案路徑"
 at = "src/process-launcher.test.ts:849"
 asserts = 2
 proved = "第一個：--patch 那一層"
+literal_note = "改壞是把原本訊息裡的檔名拿掉，剩下的字是原文，不是認這個案例"
 
 [[mutation]]
 id = "pl-per-thread-only-rejects-windows"
@@ -1935,6 +1938,8 @@ why = "--help 加 per-thread 在 macOS 被平台檢查拋錯"
 at = "src/process-launcher.test.ts:870"
 asserts = 1
 proved = "唯一的斷言"
+top = "src/process-launcher.ts:672"
+at_note = "紅在產品直接拋錯：這條要的就是呼叫不拋、回得出預期的值，拋錯的位置記在 top"
 
 [[mutation]]
 id = "pl-host-after-front"
@@ -1951,13 +1956,15 @@ new = "        ...(logRoot === undefined ? [] : ['--composition-session-log']),\
 [[proof]]
 id = "pl-63"
 test = "ts:src/process-launcher.test.ts > 宿主 > supervisorLaunch：給了 host 就帶 --host，放在 --front 之前"
-origin = "harness/apps/harness/src/process-launcher.ts:372"
+origin = "none"
 behavior = "給了 host 就帶 --host，放在 --front 之前"
 mutation = "pl-host-after-front"
 why = "--host 排在 --front 之後"
 at = "src/process-launcher.test.ts:887"
 asserts = 2
 proved = "第二個：順序"
+literal_note = "三個字樣是原本就有的那一段，改壞只搬位置"
+origin_note = "SupervisorLaunchInput 的 host 欄只寫「省略就不起宿主」，沒寫 --host 排在哪；順序只有這條測試寫了"
 
 [[mutation]]
 id = "pl-host-adds-eof-grace"
@@ -1998,6 +2005,7 @@ why = "多了 --host-arg"
 at = "src/process-launcher.test.ts:899"
 asserts = 3
 proved = "第二個"
+literal_note = "--host-arg 是原本就有的旗標名，改壞只是把它移出「有宿主才帶」的條件"
 
 [[mutation]]
 id = "pl-missing-host-allowed"
@@ -2297,7 +2305,7 @@ new = "      if (repoRoot !== undefined) {"
 [[proof]]
 id = "pl-81"
 test = "ts:src/process-launcher.test.ts > findSupervisorBinary > 原始碼樹只在舊位置放一支：拋錯，指名舊路徑與新位置，不回傳它"
-origin = "harness/apps/harness/src/native-binary.ts:8"
+origin = "harness/apps/harness/src/native-binary.ts:9"
 behavior = "原始碼樹只在舊位置放一支時拋錯並指名，不回傳它"
 mutation = "pl-repo-root-old-accepted"
 why = "直接回傳舊檔"
@@ -2324,6 +2332,8 @@ why = "因為舊位置還在而拋錯"
 at = "src/process-launcher.test.ts:1236"
 asserts = 1
 proved = "唯一的斷言"
+top = "src/native-binary.ts:21"
+at_note = "紅在產品直接拋錯：這條要的就是呼叫不拋、回得出預期的值，拋錯的位置記在 top"
 
 [[mutation]]
 id = "pl-search-stops-at-root"
@@ -2336,7 +2346,7 @@ new = "    if (existsSync(join(dir, 'pnpm-workspace.yaml'))) return undefined;"
 [[proof]]
 id = "pl-83"
 test = "ts:src/process-launcher.test.ts > findSupervisorBinary > 舊檔在 repo 根之上（本地 git 在外層）：拋錯，指名舊路徑與 repo 根底下的新位置"
-origin = "harness/apps/harness/src/native-binary.ts:8"
+origin = "harness/apps/harness/src/native-binary.ts:9"
 behavior = "舊檔在 repo 根之上時拋錯並指名舊路徑與新位置"
 mutation = "pl-search-stops-at-root"
 why = "沒有拋，回 undefined"
@@ -2363,6 +2373,8 @@ why = "因為 repo 根之上的舊檔而拋錯"
 at = "src/process-launcher.test.ts:1256"
 asserts = 1
 proved = "唯一的斷言"
+top = "src/native-binary.ts:21"
+at_note = "紅在產品直接拋錯：這條要的就是呼叫不拋、回得出預期的值，拋錯的位置記在 top"
 
 [[mutation]]
 id = "pl-search-past-root"
@@ -2382,6 +2394,8 @@ why = "找到了上兩層的舊檔而拋錯"
 at = "src/process-launcher.test.ts:1265"
 asserts = 1
 proved = "唯一的斷言"
+top = "src/native-binary.ts:17"
+at_note = "紅在產品直接拋錯：這條要的就是呼叫不拋、回得出預期的值，拋錯的位置記在 top"
 
 [[mutation]]
 id = "pl-not-found-returns-path"
@@ -2757,6 +2771,7 @@ why = "沒指定時也帶了 --approval-ledger"
 at = "src/process-launcher.test.ts:1579"
 asserts = 3
 proved = "第三個：沒指定"
+literal_note = "langgraph 是另一種 agent loop 的名字，改壞把「等於 native」寫成「不等於 langgraph」，是條件寫反邊的錯"
 
 [[mutation]]
 id = "pl-ledger-without-log"
@@ -2845,13 +2860,14 @@ new = "  writeKernelTreeFile(kernelTree.file);"
 [[proof]]
 id = "pl-109"
 test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：開關開著寫出期望樹檔並帶 --tree 與 --kernel；關著兩者都沒有、也不寫檔（#3444、#3027）"
-origin = "harness/apps/harness/src/process-launcher.ts:405"
+origin = "none"
 behavior = "開關關著不寫期望樹檔"
 mutation = "pl-tree-file-always"
 why = "關著也有檔"
 at = "src/process-launcher.test.ts:1674"
 asserts = 6
 proved = "最後一個：讀檔要失敗"
+origin_note = "kernelTree 欄的註解只講旗標何時帶，沒寫開關關著時不寫期望樹檔；只有程式碼與這條測試寫了"
 
 [[mutation]]
 id = "pl-missing-composition-allowed"
@@ -2864,7 +2880,7 @@ new = "  if (false) {"
 [[proof]]
 id = "pl-110"
 test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：開關開著而旁邊沒有 nexus-composition，拒起"
-origin = "docs/reference/process-model.md:28"
+origin = "harness/apps/harness/src/settings/process-model.ts:13"
 behavior = "開關開著而旁邊沒有 nexus-composition 就拒起"
 mutation = "pl-missing-composition-allowed"
 why = "沒有拒起的訊息"
@@ -3005,3 +3021,79 @@ why = "建不出來的也列了"
 at = "src/process-launcher.test.ts:1784"
 asserts = 3
 proved = "第一個"
+
+[[note]]
+run = "ts-11-0049"
+why = "第一次跑紅在呼叫產品那一行的敘述裡，但拋錯位置在產品檔，規格沒寫 top；補上 top 與理由再跑"
+
+[[note]]
+run = "ts-11-0050"
+why = "第一次跑紅在呼叫產品那一行的敘述裡，但拋錯位置在產品檔，規格沒寫 top；補上 top 與理由再跑"
+
+[[note]]
+run = "ts-11-0053"
+why = "第一次跑紅在呼叫產品那一行的敘述裡，但拋錯位置在產品檔，規格沒寫 top；補上 top 與理由再跑"
+
+[[note]]
+run = "ts-11-0095"
+why = "第一次跑紅在呼叫產品那一行的敘述裡，但拋錯位置在產品檔，規格沒寫 top；補上 top 與理由再跑"
+
+[[note]]
+run = "ts-11-0096"
+why = "第一次跑紅在呼叫產品那一行的敘述裡，但拋錯位置在產品檔，規格沒寫 top；補上 top 與理由再跑"
+
+[[note]]
+run = "ts-11-0106"
+why = "格式檢查要 literal_note，補上後重跑"
+
+[[note]]
+run = "ts-11-0131"
+why = "格式檢查要 literal_note，補上後重跑"
+
+[[note]]
+run = "ts-11-0132"
+why = "格式檢查要 literal_note，補上後重跑；出處原本那一行沒講排在 --front 之前；文件沒寫，改填 none"
+
+[[note]]
+run = "ts-11-0133"
+why = "格式檢查要 literal_note，補上後重跑"
+
+[[note]]
+run = "ts-11-0019"
+why = "出處原本指到 :95，那一行只寫限制類的會不開，沒寫別的列照開；改指 :149"
+
+[[note]]
+run = "ts-11-0021"
+why = "出處原本指到 :95，沒寫其他接法照開；改指 :149"
+
+[[note]]
+run = "ts-11-0018"
+why = "出處原本指到 running() 的註解，沒講中斷；改指檔頭講中斷那一行"
+
+[[note]]
+run = "ts-11-0108"
+why = "出處原本只講旗標歸屬，沒講兩邊怎麼起；改指檔頭"
+
+[[note]]
+run = "ts-11-0065"
+why = "出處原本那一行只寫「停下」，沒寫指向 Docker 映像；改指 resolveProcessModel 的註解"
+
+[[note]]
+run = "ts-11-0066"
+why = "出處原本那一行只寫「停下」，沒寫指向 Docker 映像；改指 resolveProcessModel 的註解"
+
+[[note]]
+run = "ts-11-0048"
+why = "出處原本指到上一行，沒寫拋錯；改指寫了拋錯的那一行"
+
+[[note]]
+run = "ts-11-0052"
+why = "出處原本指到上一行，沒寫拋錯；改指寫了拋錯的那一行"
+
+[[note]]
+run = "ts-11-0142"
+why = "出處原本那一行沒講關著不寫檔；改填 none"
+
+[[note]]
+run = "ts-11-0143"
+why = "出處原本只講放同一個資料夾；改指設定檔頭"
