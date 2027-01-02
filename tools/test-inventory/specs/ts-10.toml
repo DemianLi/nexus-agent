@@ -249,6 +249,7 @@ behavior = "可少掛的列組裝時掉了，只讓它掉，對話照開"
 mutation = "thread-list-has-no-optional-rows"
 why = "row-late 不擋工具，本來可以少掛；這一條的可少掛集合是空的，就建不起來，開對話那一步拋錯。啟動試組走另一份集合，serve 照樣起得來"
 at = "src/per-thread.integration.missing-provider.test.ts:169"
+top = "../../packages/nexus-wire/src/client.ts:881"
 asserts = 1
 proved = "唯一的斷言（開得起來且只剩 row-other）"
 
@@ -279,3 +280,7 @@ why = "規格的行號抄錯一行（實際是 `.rejects.toMatchObject` 那一�
 [[note]]
 run = "ts-10-0007"
 why = "改壞放在 agent-factory，啟動試組也走這裡：row-late 在啟動就被當成不能少掛，監督行程以 6 結束，紅在起 serve，不是在它的斷言。換成只弄壞逐條 thread 交給組裝的可少掛集合"
+
+[[note]]
+run = "ts-10-0015"
+why = "紅在 169 行，但錯是協定客戶端在 client.ts:881 拋的（對話被拒），規格沒寫 top。這條要驗的就是對話開得起來，補上 top 重跑"
