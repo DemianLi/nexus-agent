@@ -86,3 +86,479 @@ why = "組合模式也拿到外殼，isBridgeEntry 是 false，第一個斷言�
 at = "src/kernel-memory-source.test.ts:49"
 asserts = 3
 proved = "第 1 個：組合模式走 v2 列"
+
+# ── kernel-leaf.test.ts ──
+
+[[mutation]]
+id = "kl-era-not-kept"
+how = "握手回了世代與憑證，卻漏了把世代記下來"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+    this.#era = era;
+"""
+new = """
+"""
+
+[[proof]]
+id = "kl-1"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：照指令掛上與收掉 > begin 把世代與憑證原樣帶回，並記下世代"
+origin = "harness/apps/harness/src/kernel-leaf.ts:200"
+behavior = "begin 把世代與憑證原樣帶回，並記下世代"
+mutation = "kl-era-not-kept"
+why = "回覆照舊，leaf.era 還是初值 0"
+at = "src/kernel-leaf.test.ts:48"
+asserts = 2
+proved = "第 2 個：記下世代"
+
+[[mutation]]
+id = "kl-negative-int"
+how = "非負整數的檢查漏了「非負」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+!Number.isSafeInteger(value) || value < 0) {"""
+new = """
+!Number.isSafeInteger(value)) {"""
+
+[[proof]]
+id = "kl-2"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：照指令掛上與收掉 > begin 的 payload 不對就拋"
+origin = "none"
+origin_note = "docs 與 begin 的註解只寫握手帶回世代與憑證，沒寫欄位不對要拋"
+behavior = "begin 的 payload 不對就拋"
+mutation = "kl-negative-int"
+why = "era -1 被收下，第一個 toThrow 沒拋"
+at = "src/kernel-leaf.test.ts:53"
+asserts = 3
+proved = "第 1 個：era 是負的"
+
+[[mutation]]
+id = "kl-era-seq-swapped"
+how = "呼叫 #run 時世代與序號兩個同型別參數放反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+      this.#run(row, era, seq, 'applied', (sites) =>"""
+new = """
+      this.#run(row, seq, era, 'applied', (sites) =>"""
+
+[[proof]]
+id = "kl-3"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：照指令掛上與收掉 > apply：先回 null（收到了），做完才報 applied，世代與序號照搬；插件拿到 handle、驗過的設定與 signal"
+origin = "harness/apps/harness/src/kernel-leaf.ts:211"
+behavior = "apply 收到先回 null，做完才經 report 回報，世代與序號照搬"
+mutation = "kl-era-seq-swapped"
+why = "回報的 era 是 7、seq 是 3"
+at = "src/kernel-leaf.test.ts:73"
+asserts = 7
+proved = "第 2 個：世代與序號照搬"
+
+[[mutation]]
+id = "kl-no-release-on-failure"
+how = "掛失敗時漏了收回已登記的東西"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+      await this.#release(scope);
+      this.#rows.delete(row);"""
+new = """
+      this.#rows.delete(row);"""
+
+[[proof]]
+id = "kl-4"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：照指令掛上與收掉 > apply 拋：報 failed 帶那個錯，已登記的東西收回，不重試"
+origin = "harness/apps/harness/src/kernel-leaf.ts:5"
+origin_note = "檔頭寫不重試；失敗時收回只寫在程式與測試名稱"
+behavior = "apply 拋了報 failed，已登記的東西收回，不重試"
+mutation = "kl-no-release-on-failure"
+why = "回報照舊是 failed，但 take 登記的收尾沒跑，released 是空的"
+at = "src/kernel-leaf.test.ts:112"
+asserts = 4
+proved = "第 2 個：已登記的東西收回"
+
+[[mutation]]
+id = "kl-skip-unknown-handle"
+how = "要的 handle 沒有工廠時略過，不讓這一列失敗"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+        if (factory === undefined) fail(`這個葉子不會造 ${name} 這個 handle`);"""
+new = """
+        if (factory === undefined) continue;"""
+
+[[proof]]
+id = "kl-5"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：照指令掛上與收掉 > 指名的插件或 handle 這個葉子沒有：報 failed，不掛"
+origin = "harness/apps/harness/src/kernel-leaf.ts:74"
+origin_note = "這一行寫插件沒有要報 failed；handle 沒有要報 failed 只寫在測試名稱"
+behavior = "指名的插件或 handle 這個葉子沒有，那一列報 failed，不掛"
+mutation = "kl-skip-unknown-handle"
+why = "第二列掛上了，outcome 是 applied"
+at = "src/kernel-leaf.test.ts:122"
+asserts = 3
+proved = "第 1 個：兩列都 failed 裡的 handle 那一半"
+
+[[mutation]]
+id = "kl-parse-failure-falls-back"
+how = "設定驗不過時吞掉錯、拿原始設定繼續掛"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+      const config = module.config.parse(rawConfig === null ? {} : rawConfig);"""
+new = """
+      let config: unknown = rawConfig;
+      try {
+        config = module.config.parse(rawConfig === null ? {} : rawConfig);
+      } catch {
+        // 用原始設定
+      }"""
+
+[[proof]]
+id = "kl-6"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：照指令掛上與收掉 > 設定驗不過：報 failed，插件的 apply 不跑"
+origin = "harness/apps/harness/src/kernel-leaf.ts:21"
+behavior = "設定驗不過就拋，這一列報 failed，插件的 apply 不跑"
+mutation = "kl-parse-failure-falls-back"
+why = "插件照跑，回報是 applied"
+at = "src/kernel-leaf.test.ts:142"
+asserts = 2
+proved = "第 1 個：報 failed 帶那個錯"
+
+[[mutation]]
+id = "kl-abort-after-dispose"
+how = "收尾跑完才 abort signal，順序反了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+    scope.controller.abort();
+    const errors: string[] = [];
+    for (const dispose of scope.disposers.splice(0).reverse()) {
+      try {
+        await dispose();
+      } catch (error) {
+        errors.push(errorMessage(error));
+      }
+    }
+"""
+new = """
+    const errors: string[] = [];
+    for (const dispose of scope.disposers.splice(0).reverse()) {
+      try {
+        await dispose();
+      } catch (error) {
+        errors.push(errorMessage(error));
+      }
+    }
+    scope.controller.abort();
+"""
+
+[[proof]]
+id = "kl-7"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：照指令掛上與收掉 > dispose：先 abort signal、再逆序串行收回，最後報 disposed；收完 handle 再登記回 Expired"
+origin = "docs/internals/kernel-semantics.md:144"
+behavior = "收掉那一列時先 abort signal，再逆序跑收尾"
+mutation = "kl-abort-after-dispose"
+why = "每筆收尾看到的 signal.aborted 是 false"
+at = "src/kernel-leaf.test.ts:190"
+asserts = 7
+proved = "第 5 個：先 abort 再逆序"
+
+[[mutation]]
+id = "kl-stop-on-first-dispose-error"
+how = "一筆收尾拋了就停，後面的不收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+        errors.push(errorMessage(error));
+"""
+new = """
+        errors.push(errorMessage(error));
+        break;
+"""
+
+[[proof]]
+id = "kl-8"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：照指令掛上與收掉 > 一個 disposer 拋了不擋後面的；報 failed，訊息串起所有的錯"
+origin = "docs/design/plugin-contract-and-kernel.md:291"
+origin_note = "這一行寫逆序逐一清理；拋了繼續只寫在測試名稱"
+behavior = "一筆收尾拋了不擋後面的，報 failed 串起所有的錯"
+mutation = "kl-stop-on-first-dispose-error"
+why = "三拋了之後就停，只跑了三"
+at = "src/kernel-leaf.test.ts:222"
+asserts = 3
+proved = "第 1 個：三筆都跑了"
+
+[[mutation]]
+id = "kl-no-serialize"
+how = "同一列的指令不串起來，收到就做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+    const next = (this.#tails.get(row) ?? Promise.resolve()).then(work);"""
+new = """
+    const next = work();"""
+
+[[proof]]
+id = "kl-9"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：照指令掛上與收掉 > 同一列的 dispose 等在途的 apply 做完才開始"
+origin = "harness/apps/harness/src/kernel-leaf.ts:211"
+behavior = "同一列的指令依到的順序串行，dispose 等在途的 apply 做完"
+mutation = "kl-no-serialize"
+why = "dispose 在 apply 還沒做完時就收掉那一列，apply 醒來登記拿到 Expired，「apply 完」沒記下"
+at = "src/kernel-leaf.test.ts:251"
+asserts = 3
+proved = "第 2 個：先 apply 完再收"
+
+[[mutation]]
+id = "kl-unmounted-dispose-fails"
+how = "沒掛過的列收到 dispose 當成錯"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+    if (scope === undefined) return;
+    sites.push"""
+new = """
+    if (scope === undefined) fail(`第 ${String(row)} 列沒有掛著`);
+    sites.push"""
+
+[[proof]]
+id = "kl-10"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：照指令掛上與收掉 > 沒掛過的列收到 dispose 也報 disposed（內核等的是這則回報）"
+origin = "harness/apps/harness/src/kernel-leaf.ts:232"
+behavior = "沒掛過的列收到 dispose 也報 disposed"
+mutation = "kl-unmounted-dispose-fails"
+why = "回報變成 failed 帶訊息"
+at = "src/kernel-leaf.test.ts:258"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "kl-empty-plugin-name"
+how = "plugin 的檢查漏了空字串"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+    if (typeof plugin !== 'string' || plugin === '') fail"""
+new = """
+    if (typeof plugin !== 'string') fail"""
+
+[[proof]]
+id = "kl-11"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：照指令掛上與收掉 > payload 欄位不對就拋，不報"
+origin = "none"
+origin_note = "leaf_exec.rs 與語意文件只寫回錯算指令失敗，沒寫葉子怎麼檢查欄位"
+behavior = "apply、dispose 的 payload 欄位不對就拋，不回報"
+mutation = "kl-empty-plugin-name"
+why = "空的 plugin 名被收下，第一個 toThrow 沒拋"
+at = "src/kernel-leaf.test.ts:263"
+asserts = 6
+proved = "第 1 個：plugin 是空字串"
+
+[[mutation]]
+id = "kl-nothing-returned-ok"
+how = "「宣告空的才允許沒回傳」寫成只看有沒有回傳"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+  if (returned === undefined && declared.length === 0) return [];"""
+new = """
+  if (returned === undefined) return [];"""
+
+[[proof]]
+id = "kl-12"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：提供的服務與綁定（#3463） > 回傳跟 provides 對不上（沒回東西）：這一列報 failed"
+origin = "docs/internals/kernel-semantics.md:213"
+behavior = "apply 的回傳要剛好是 provides 宣告的那幾個物件，apply 什麼都沒回時那一列報 failed"
+feature = "apply 什麼都沒回"
+mutation = "kl-nothing-returned-ok"
+why = "沒回東西被當成沒事，回報 applied；其他三個案例回的是物件，走不到這一行"
+at = "src/kernel-leaf.test.ts:295"
+asserts = 3
+proved = "第 1 個：outcome 是 failed"
+
+[[mutation]]
+id = "kl-missing-declared-ok"
+how = "缺值的宣告服務被放過，只檢查有給值的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+    if (typeof value !== 'object' || value === null) {
+      fail"""
+new = """
+    if (value !== undefined && (typeof value !== 'object' || value === null)) {
+      fail"""
+
+[[proof]]
+id = "kl-13"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：提供的服務與綁定（#3463） > 回傳跟 provides 對不上（少了宣告的）：這一列報 failed"
+origin = "docs/internals/kernel-semantics.md:213"
+behavior = "apply 的回傳要剛好是 provides 宣告的那幾個物件，回傳的物件少了宣告提供的那一個時那一列報 failed"
+feature = "回傳的物件少了宣告提供的那一個"
+mutation = "kl-missing-declared-ok"
+why = "缺的那個值是 undefined 被放過，回報 applied；字串值照樣擋、沒回東西在前面就拋"
+at = "src/kernel-leaf.test.ts:295"
+asserts = 3
+proved = "第 1 個：outcome 是 failed"
+
+[[mutation]]
+id = "kl-non-object-service-ok"
+how = "服務值只擋 undefined 與 null，不看型別"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+    if (typeof value !== 'object' || value === null) {
+      fail"""
+new = """
+    if (value === undefined || value === null) {
+      fail"""
+
+[[proof]]
+id = "kl-14"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：提供的服務與綁定（#3463） > 回傳跟 provides 對不上（不是物件）：這一列報 failed"
+origin = "docs/internals/kernel-semantics.md:213"
+behavior = "apply 的回傳要剛好是 provides 宣告的那幾個物件，宣告提供的那一個值不是物件時那一列報 failed"
+feature = "宣告提供的那一個值不是物件"
+mutation = "kl-non-object-service-ok"
+why = "字串 x 被當成服務收下，回報 applied；缺值的案例照樣擋"
+at = "src/kernel-leaf.test.ts:295"
+asserts = 3
+proved = "第 1 個：outcome 是 failed"
+
+[[mutation]]
+id = "kl-extra-returned-ok"
+how = "多回的鍵只在沒宣告任何服務時才擋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+  if (extra.length > 0) fail("""
+new = """
+  if (extra.length > 0 && declared.length === 0) fail("""
+
+[[proof]]
+id = "kl-15"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：提供的服務與綁定（#3463） > 回傳跟 provides 對不上（多了沒宣告的）：這一列報 failed"
+origin = "docs/internals/kernel-semantics.md:213"
+behavior = "apply 的回傳要剛好是 provides 宣告的那幾個物件，回傳多了沒宣告提供的鍵時那一列報 failed"
+feature = "回傳多了沒宣告提供的鍵"
+mutation = "kl-extra-returned-ok"
+why = "宣告了一個服務的列多回一個鍵不再擋，回報 applied；其他三個案例沒有多餘的鍵"
+at = "src/kernel-leaf.test.ts:295"
+asserts = 3
+proved = "第 1 個：outcome 是 failed"
+
+[[mutation]]
+id = "kl-returned-disposer-dropped"
+how = "服務方法回傳的函式沒交給消費者那一列收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+      (dispose) => scope.defer(dispose),
+"""
+new = """
+      () => undefined,
+"""
+
+[[proof]]
+id = "kl-16"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：提供的服務與綁定（#3463） > 照內核指名的那一列取物件；方法回的函式交給消費者那一列收；提供者收掉之後回 Expired"
+origin = "harness/apps/harness/src/kernel-leaf.ts:55"
+origin_note = "這一行寫 defer 交給這一列保管；服務方法回的函式算消費者那一列的只寫在測試名稱"
+behavior = "照指名的列取物件；方法回的函式由消費者那一列收；提供者收掉後回 Expired"
+mutation = "kl-returned-disposer-dropped"
+why = "消費者列收掉時沒有跑那個函式，calls 是空的"
+at = "src/kernel-leaf.test.ts:327"
+asserts = 4
+proved = "第 2 個：回傳的函式交給消費者收"
+
+[[mutation]]
+id = "kl-has-unchecked"
+how = "代理的 has 漏了過期檢查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+    has(_, property) {
+      check();
+"""
+new = """
+    has(_, property) {
+"""
+
+[[proof]]
+id = "kl-17"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：提供的服務與綁定（#3463） > 提供者收掉之前 in 與寫入照常，收掉之後兩者回 Expired"
+origin = "docs/internals/kernel-semantics.md:213"
+origin_note = "語意文件寫讀屬性與呼叫之前先看；in 與寫入只寫在測試名稱"
+behavior = "提供者收掉之後，對它的服務做 in 或寫入都回 Expired"
+mutation = "kl-has-unchecked"
+why = "收掉之後 in 照樣回 true，沒拋"
+at = "src/kernel-leaf.test.ts:357"
+asserts = 5
+proved = "第 3 個：收掉之後 in 回 Expired"
+
+[[mutation]]
+id = "kl-empty-provides-unchecked"
+how = "provides 是空陣列時當成沒給，不看回傳"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+      if (module.provides !== undefined) {"""
+new = """
+      if (module.provides?.length) {"""
+
+[[proof]]
+id = "kl-18"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：提供的服務與綁定（#3463） > provides 是空的：沒回東西算掛上，回了東西報 failed；沒給 provides 就不看回傳"
+origin = "harness/apps/harness/src/kernel-leaf.ts:31"
+behavior = "有給 provides（空的也算）就逐項核回傳，沒給就不看"
+mutation = "kl-empty-provides-unchecked"
+why = "loud 回了東西卻掛上，結果是三個 applied"
+at = "src/kernel-leaf.test.ts:381"
+asserts = 2
+proved = "第 1 個：三列的結果"
+
+[[mutation]]
+id = "kl-bound-row-without-service-ok"
+how = "只看指名的列在不在，沒看它有沒有這個服務"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+    if (provider === undefined || service === undefined) {"""
+new = """
+    if (provider === undefined) {"""
+
+[[proof]]
+id = "kl-19"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：提供的服務與綁定（#3463） > 指名的列掛著但沒提供那個名字：這一列報 failed"
+origin = "none"
+origin_note = "語意文件只寫葉子照 bindings 取物件，沒寫取不到怎麼辦"
+behavior = "指名的列掛著但沒提供那個名字，消費者那一列報 failed"
+mutation = "kl-bound-row-without-service-ok"
+why = "代理包住 undefined 交出去，插件沒讀它，回報 applied"
+at = "src/kernel-leaf.test.ts:394"
+asserts = 2
+proved = "第 1 個：outcome 是 failed"
+
+[[mutation]]
+id = "kl-absent-row-falls-back"
+how = "指名的列不在時退回去找宿主的 handle 工廠"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+        if (provider !== undefined) {
+          handles[name]"""
+new = """
+        if (provider !== undefined && this.#rows.has(provider)) {
+          handles[name]"""
+
+[[proof]]
+id = "kl-20"
+test = "ts:src/kernel-leaf.test.ts > 葉子薄層：提供的服務與綁定（#3463） > 指名的那一列沒有這個服務：這一列報 failed"
+origin = "none"
+origin_note = "語意文件只寫葉子照 bindings 取物件、不自己挑，沒寫那一列不在時怎麼辦"
+behavior = "指名的那一列沒有這個服務（列不在），消費者那一列報 failed 並指名那一列"
+mutation = "kl-absent-row-falls-back"
+why = "改去找 greeter 的工廠，失敗訊息變成「不會造 greeter」，不指名第 9 列"
+at = "src/kernel-leaf.test.ts:403"
+asserts = 2
+proved = "第 2 個：訊息指名第 9 列"
