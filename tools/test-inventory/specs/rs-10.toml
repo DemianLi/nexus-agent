@@ -317,6 +317,42 @@ old = "meta.uid() != me || meta.mode() & 0o777 != 0o600 {"
 new = "meta.uid() != me {"
 
 [[mutation]]
+id = "stderr-pump-until-eof"
+how = "轉送 stderr 讀到 EAGAIN 不回去，一直讀到 EOF"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "            if n < 0 && errno() == libc::EAGAIN {\n                return;\n            }\n            self.read = None;"
+new = "            if n < 0 && errno() == libc::EAGAIN {\n                continue;\n            }\n            self.read = None;"
+
+[[mutation]]
+id = "stall-a-quarter"
+how = "沉默到上限的四分之一就判 stalled"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".is_some_and(|at| self.cpu.silence(now, at) >= stall)"
+new = ".is_some_and(|at| self.cpu.silence(now, at) >= stall / 4)"
+
+[[mutation]]
+id = "wrong-bound-eprintln"
+how = "綁錯 thread 那一行用 eprintln! 印（寫不出去會 panic）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "say!(\"對話行程 {} 綁錯 thread，殺掉\", conversation.proc.pid);"
+new = "eprintln!(\"對話行程 {} 綁錯 thread，殺掉\", conversation.proc.pid);"
+
+[[mutation]]
+id = "group-signal-no-pdeathsig"
+how = "壓制訊號送給整個群組、子行程也沒設 PDEATHSIG"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "unsafe { libc::kill(pid, signo) };"
+new = "unsafe { libc::kill(-pid, signo) };"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0"
+new = "libc::prctl(libc::PR_SET_PDEATHSIG, 0) != 0"
+
+[[mutation]]
 id = "stall-warning-exclusive"
 how = "警告的門檻寫成嚴格小於，剛好 4000 不警告"
 [[mutation.edits]]
@@ -942,7 +978,7 @@ id = "rs10-040"
 test = "rs:tests/supervisor.rs > flooding_stderr_does_not_starve_the_others"
 origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:13"
 behavior = "stderr 一次最多讀 READ_BUDGET，狂寫的不讓別的餓死"
-mutation = "stderr-no-budget"
+mutation = "stderr-pump-until-eof"
 why = "狂寫的那條讀不完，下一條的 up 出不來。只能由期限內收不收得到看出來；"
 at = "tests/supervisor.rs:1382"
 asserts = 4
@@ -955,7 +991,7 @@ id = "rs10-041"
 test = "rs:tests/supervisor.rs > stderr_that_cannot_be_written_does_not_take_the_supervisor_down"
 origin = "harness/native/sandbox-spawner/README.md:57"
 behavior = "監督行程的 stderr 寫不出去就丟掉，不會倒下"
-mutation = "say-uses-eprintln"
+mutation = "wrong-bound-eprintln"
 why = "寫 EPIPE 時 panic，前台連線斷掉、拿不到 down"
 at = "tests/supervisor.rs:1414"
 asserts = 2
@@ -978,8 +1014,8 @@ id = "rs10-043"
 test = "rs:tests/supervisor.rs > a_silence_shorter_than_the_limit_is_not_stalled"
 origin = "harness/native/sandbox-spawner/README.md:72"
 behavior = "沉默短於 stall 的不判 stalled"
-mutation = "stall-a-third"
-why = "600 ms 的沉默超過 500 ms，被殺，拿到的是 down"
+mutation = "stall-a-quarter"
+why = "600 ms 的沉默超過 375 ms，被殺，拿到的是 down"
 at = "tests/supervisor.rs:1463"
 asserts = 4
 proved = "沉默過後還是 up 而且同一個 socket"
@@ -1023,7 +1059,7 @@ id = "rs10-047"
 test = "rs:tests/supervisor.rs > sigkilled_supervisor_while_holding_leaves_nothing_stopped"
 origin = "harness/native/sandbox-spawner/README.md:73"
 behavior = "壓制訊號只送 leader，群組裡的子行程不會被停住"
-mutation = "signal-group"
+mutation = "group-signal-no-pdeathsig"
 why = "子行程也被停住，監督行程死後沒人叫醒它"
 at = "tests/supervisor.rs:1563"
 asserts = 3
@@ -1169,3 +1205,19 @@ why = "紅在 1129（等監督行程結束），不是孤兒那一行：hello �
 [[note]]
 run = "rs-10-0041"
 why = "拿掉讀取上限、每輪又只處理第一個通道仍綠（花的時間從 6 秒變 22 秒，別條還是在 20 秒內起得來）。三種改壞都沒讓它紅，留在名單上：餓死與否取決於寫端與讀端的快慢"
+
+[[note]]
+run = "rs-10-0044"
+why = "門檻三分之一（500 ms）時，600 ms 沉默超出的那段只有約 150 ms，監督行程每 250 ms 左右醒一次，可能剛好錯過，沒殺到。改成四分之一"
+
+[[note]]
+run = "rs-10-0052"
+why = "拿掉 stderr 的讀取上限仍綠：讀端偶爾讀到 EAGAIN 就交回迴圈。改成 EAGAIN 也不回去"
+
+[[note]]
+run = "rs-10-0056"
+why = "壓制訊號送整個群組仍綠：監督行程死後那個群組變成孤兒群組，核心對裡面停住的行程送 SIGHUP、SIGCONT，子行程直接死掉，讀到的不是 T。改成連 PDEATHSIG 一起拿掉"
+
+[[note]]
+run = "rs-10-0059"
+why = "紅在 1409（起監督行程、等前台連進來），不是要驗的那一行：broken_stderr 下起動的第一行訊息就 panic。改成只有綁錯 thread 那一行用 eprintln!"
