@@ -520,3 +520,265 @@ why = "連沿用一起拿掉：自己算進候選就歧義、卸掉自己、候�
 [[note]]
 run = "rs-04-0029"
 why = "綠：沿用綁定擋在候選過濾前面，事後解析也走不到。三種改法都沒紅在斷言，停在這裡"
+
+# ── kernel_commit.rs ──
+
+[[mutation]]
+id = "required-check-after-mount"
+how = "必掛列的檢查放到候選都掛上之後，拒絕時樹上已經多了 fiber"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        for old in &plan.removes {\n            if let Some(name) = self.required_under(*old) {\n                return Err(CommitError::MissingRequired {\n                    name: name.to_string(),\n                });\n            }\n        }\n"
+new = ""
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        doomed.extend(plan.removes);\n"
+new = "        for old in &plan.removes {\n            if let Some(name) = self.required_under(*old) {\n                return Err(CommitError::MissingRequired {\n                    name: name.to_string(),\n                });\n            }\n        }\n        doomed.extend(plan.removes);\n"
+
+[[mutation]]
+id = "new-group-not-validated"
+how = "新加的 group 沒先驗裡面的設定"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                    None => {\n                        self.validate(rows, &format!(\"{here}/\"))?;\n                        plan.adds.push(("
+new = "                    None => {\n                        plan.adds.push(("
+
+[[mutation]]
+id = "busy-check-missing"
+how = "提交時漏了查是不是還有一次在跑"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        if self.commit.is_some() {\n            return Err(CommitError::Busy);\n        }\n"
+new = ""
+
+[[mutation]]
+id = "failed-commit-disposes-old"
+how = "提交失敗時連要被換掉的舊 fiber 一起收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        for root in &commit.roots {\n            self.request_dispose(*root);\n        }"
+new = "        for root in commit.roots.iter().chain(&commit.doomed) {\n            self.request_dispose(*root);\n        }"
+
+[[mutation]]
+id = "removals-applied-early"
+how = "拿掉的列在提交當下就收，沒等切換"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        doomed.extend(plan.removes);\n"
+new = "        for old in &plan.removes {\n            self.request_dispose(*old);\n        }\n        doomed.extend(plan.removes);\n"
+
+[[mutation]]
+id = "staged-published-early"
+how = "候選的服務一登記就發佈到名字表，沒等切換"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        let uid = self.store.insert_staged(imp);\n"
+new = "        let uid = self.store.insert_staged(imp);\n        self.store.publish(uid);\n"
+
+[[mutation]]
+id = "candidates-cannot-see-staged"
+how = "解析時沒把這次提交暫存的服務算給候選看"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                    if *n == name\n"
+new = "                    if false\n                        && *n == name\n"
+
+[[mutation]]
+id = "waiting-candidate-blocks-switch"
+how = "只是缺服務的候選也當成不健康"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            .filter(|m| !orphaned.iter().any(|(id, _)| id == *m))\n"
+new = ""
+
+[[mutation]]
+id = "group-always-replaced"
+how = "group 當一般列整個換掉，沒逐層比裡面的列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                    Some(old)\n                        if self\n                            .fiber(old)\n                            .is_some_and(|f| f.group_rows.is_some() && f.owner == *owner) =>\n                    {"
+new = "                    Some(old)\n                        if self\n                            .fiber(old)\n                            .is_some_and(|f| f.group_rows.is_none() && f.owner == *owner) =>\n                    {"
+
+[[mutation]]
+id = "config-comparison-inverted"
+how = "比對列有沒有變時把設定相同寫反"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                && f.config == *config\n"
+new = "                && f.config != *config\n"
+
+[[mutation]]
+id = "disabled-rows-counted"
+how = "同名列的序號把停用的列也算進去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            if disabled {\n                continue;\n            }\n            let nth = seen.entry(key).or_insert(0);\n"
+new = "            let nth = seen.entry(key).or_insert(0);\n            if disabled {\n                *nth += 1;\n                continue;\n            }\n"
+
+[[mutation]]
+id = "failed-candidate-not-fatal"
+how = "判提交時只看自我停用的候選，漏了掛失敗的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "let reason = f.error.clone().or_else(|| f.disabled.clone());"
+new = "let reason = f.disabled.clone();"
+
+[[proof]]
+id = "kc-1"
+test = "rs:host/tests/kernel_commit.rs > a_tree_without_a_required_row_is_rejected_and_the_old_tree_does_not_move"
+origin = "docs/internals/kernel-semantics.md:101"
+behavior = "必掛列不見就整棵拒絕，樹上什麼都沒動、連 fiber 都沒建"
+mutation = "required-check-after-mount"
+why = "拒絕前候選已經掛上，report 多了 fiber"
+at = "host/tests/kernel_commit.rs:185"
+asserts = 6
+proved = "第 3 個：report 跟提交前一樣"
+
+[[proof]]
+id = "kc-2"
+test = "rs:host/tests/kernel_commit.rs > a_bad_config_anywhere_in_the_tree_rejects_the_whole_tree"
+origin = "docs/internals/kernel-semantics.md:101"
+behavior = "任何一列設定解析不過就整棵拒絕"
+mutation = "new-group-not-validated"
+why = "新 group 裡的壞設定沒被擋，提交被接受，match 走到 panic"
+at = "host/tests/kernel_commit.rs:209"
+asserts = 4
+proved = "第 2 個：回 Config 錯"
+
+[[proof]]
+id = "kc-3"
+test = "rs:host/tests/kernel_commit.rs > only_one_commit_runs_at_a_time"
+origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:10"
+behavior = "同一時間只有一次提交在跑，再提交回 Busy"
+mutation = "busy-check-missing"
+why = "第二次提交被接受"
+at = "host/tests/kernel_commit.rs:222"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "kc-4"
+test = "rs:host/tests/kernel_commit.rs > a_failed_candidate_leaves_the_old_version_serving"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "失敗則收掉候選，舊 fiber 與它們的服務都沒動"
+mutation = "failed-commit-disposes-old"
+why = "舊的提供者與消費者也被收掉，report 變了"
+at = "host/tests/kernel_commit.rs:261"
+asserts = 6
+proved = "第 2 個（迴圈第 1 筆）：report 沒變"
+rows = 3
+
+[[proof]]
+id = "kc-5"
+test = "rs:host/tests/kernel_commit.rs > a_removal_is_not_applied_when_another_row_fails"
+origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:27"
+behavior = "樹上沒有了的列要到切換才收，提交失敗就不收"
+mutation = "removals-applied-early"
+why = "leaf-a 提交當下就收了"
+at = "host/tests/kernel_commit.rs:289"
+asserts = 3
+proved = "第 2 個：leaf-a 仍是 Active"
+
+[[proof]]
+id = "kc-6"
+test = "rs:host/tests/kernel_commit.rs > a_healthy_candidate_takes_over_and_the_old_one_goes_after_the_switch"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "切換才開始收被取代與被拿掉的 fiber"
+mutation = "removals-applied-early"
+why = "被拿掉的 leaf-a 在 Committed 之前就開始卸載"
+at = "host/tests/kernel_commit.rs:340"
+asserts = 11
+proved = "第 9 個：移除的卸載在切換之後"
+
+[[proof]]
+id = "kc-7"
+test = "rs:host/tests/kernel_commit.rs > a_candidate_may_provide_the_same_name_while_the_old_one_still_serves"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "候選的服務先暫存，名字表仍指著舊提供者"
+mutation = "staged-published-early"
+why = "候選一 apply 就搶了名字表，讀到 2"
+at = "host/tests/kernel_commit.rs:371"
+asserts = 5
+proved = "第 3 個：切換之前讀到舊的 1"
+
+[[proof]]
+id = "kc-8"
+test = "rs:host/tests/kernel_commit.rs > rows_added_together_see_each_others_services_before_the_switch"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "同一次提交裡新加的提供者與消費者在切換前看得到彼此"
+mutation = "candidates-cannot-see-staged"
+why = "消費者看不到暫存的提供者，停在等待，提交失敗"
+at = "host/tests/kernel_commit.rs:394"
+asserts = 2
+proved = "第 1 個：Committed"
+
+[[proof]]
+id = "kc-9"
+test = "rs:host/tests/kernel_commit.rs > a_new_row_whose_service_nobody_provides_waits_beside_the_rest"
+origin = "docs/internals/kernel-semantics.md:108"
+behavior = "只是缺服務的候選不擋切換"
+mutation = "waiting-candidate-blocks-switch"
+why = "缺服務的候選被當不健康，提交失敗"
+at = "host/tests/kernel_commit.rs:407"
+asserts = 3
+proved = "第 1 個：Committed"
+
+[[proof]]
+id = "kc-10"
+test = "rs:host/tests/kernel_commit.rs > only_the_changed_row_inside_a_group_is_touched"
+origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:28"
+behavior = "group 持有的列逐層比，改到哪一列只動那一列"
+mutation = "group-always-replaced"
+why = "group 整個重掛，舊的 g 收掉"
+at = "host/tests/kernel_commit.rs:441"
+asserts = 8
+proved = "第 2 個：group 沒有重掛"
+
+[[proof]]
+id = "kc-11"
+test = "rs:host/tests/kernel_commit.rs > committing_the_same_tree_again_changes_nothing"
+origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:16"
+behavior = "設定與插件都沒變的列不動"
+mutation = "config-comparison-inverted"
+why = "沒變的列被重建，report 變了"
+at = "host/tests/kernel_commit.rs:480"
+asserts = 3
+proved = "第 1 個：report 沒變"
+
+[[proof]]
+id = "kc-12"
+test = "rs:host/tests/kernel_commit.rs > a_disabled_row_does_not_shift_which_same_named_row_is_matched"
+origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:14"
+behavior = "同層的列用名字加第幾個同名的對上，停用的列不佔號"
+mutation = "disabled-rows-counted"
+why = "啟用的那一列對不到舊 fiber，變成拿掉必掛列，提交被拒，commit 輔助函式的 expect 拋"
+at = "host/tests/kernel_commit.rs:496"
+asserts = 2
+proved = "不在這兩個斷言裡：提交被接受（expect）"
+at_note = "紅在提交輔助函式的 expect：同一棵樹要被接受就是這條要驗的，序號移了位舊 fiber 被當成拿掉才會被拒"
+top = "host/tests/kernel_commit.rs:120"
+
+[[proof]]
+id = "kc-13"
+test = "rs:host/tests/kernel_commit.rs > a_candidate_whose_health_is_not_active_is_not_switched_in"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "候選不是 Active 就不切換、提交失敗"
+mutation = "failed-candidate-not-fatal"
+why = "掛失敗的候選沒擋住，切換了"
+at = "host/tests/kernel_commit.rs:514"
+asserts = 3
+proved = "第 1 個：CommitFailed"
+
+[[proof]]
+id = "kc-14"
+test = "rs:host/tests/kernel_commit.rs > seeded_commits_with_injected_faults_keep_the_old_tree_until_the_candidate_is_healthy"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "候選健康之前與提交失敗時，舊樹不動"
+mutation = "failed-commit-disposes-old"
+why = "某個種子的失敗提交連舊 fiber 一起收，simulate 裡失敗分支的 report 斷言紅"
+at = "host/tests/kernel_commit.rs:663"
+asserts = 0
+proved = "simulate 裡的「失敗時舊樹被動了」；測試本身沒有斷言"
+rows = 300
+at_note = "測試本身只有迴圈呼叫 simulate，斷言都在 simulate 裡"
+top = "host/tests/kernel_commit.rs:634"
