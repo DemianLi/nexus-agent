@@ -1319,20 +1319,24 @@ old = "            subject.log.append('permission/preset', { preset: effective }
 new = "            void effective;"
 
 [[mutation]]
-id = "assembly-missing-presets-skipped"
-how = "有圍堵而權限組合服務取不到時靜靜略過，照樣建 thread"
+id = "presets-treated-as-optional"
+how = "權限組合那一列被當成可少掛的：不在必掛名單，組裝時服務取不到也靜靜略過"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-row-rules.ts"
+old = "    reloadNote: '它是 /permission 的唯一入口。沒有 --workspace 時關掉是合法的。',\n    startupFailure: 'always',\n"
+new = "    reloadNote: '它是 /permission 的唯一入口。沒有 --workspace 時關掉是合法的。',\n"
 [[mutation.edits]]
 path = "harness/apps/harness/src/assembly-root.ts"
 old = "if (workspaceRoot !== undefined && !(rowsMissing && kernelRowsPending)) {"
 new = "if (workspaceRoot !== undefined && !rowsMissing) {"
 
 [[mutation]]
-id = "tree-keeps-removed-service"
-how = "收回內核列提供的服務時什麼都沒做，列拿掉後服務還留在樹上"
+id = "tree-does-not-adopt-service"
+how = "內核列交出的服務沒有收進樹裡"
 [[mutation.edits]]
 path = "harness/apps/harness/src/leaf-tree.ts"
-old = "      const index = this.#kernelServices.indexOf(entry);\n      if (index >= 0) this.#kernelServices.splice(index, 1);\n"
-new = "      void entry;\n"
+old = "    this.#kernelServices.push(entry);\n"
+new = ""
 
 [[proof]]
 id = "b3-1"
@@ -1419,7 +1423,7 @@ id = "b3-8"
 test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 在組合模式：掛上、呼叫（真的組合行程加真的對話行程） > 有 --workspace 而 permission-presets 那一列起不來：thread 建不起來，訊息指名它"
 origin = "docs/internals/plugin-contract.md:149"
 behavior = "必掛的列起不來，對話不開"
-mutation = "assembly-missing-presets-skipped"
+mutation = "presets-treated-as-optional"
 why = "少了那個服務 thread 照樣建起來，回 success"
 at = "src/kernel-conformance.integration.batch3.test.ts:300"
 asserts = 2
@@ -1429,9 +1433,17 @@ proved = "第二個：不是 success"
 id = "b3-9"
 test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 在組合模式：宿主取得到服務、卸載後讀回 undefined（真的樹、真的葉子薄層、真的內核） > 三個服務掛上後宿主取得到；列拿掉之後讀回 undefined"
 origin = "docs/internals/plugin-contract.md:219"
-behavior = "列拿掉（卸載）後它提供的服務讀不到"
-mutation = "tree-keeps-removed-service"
-why = "三列收掉後宿主仍讀得到服務"
-at = "src/kernel-conformance.integration.batch3.test.ts:388"
+behavior = "服務掛上後宿主讀得到"
+mutation = "tree-does-not-adopt-service"
+why = "三列掛上了，宿主卻一個服務都讀不到"
+at = "src/kernel-conformance.integration.batch3.test.ts:376"
 asserts = 5
-proved = "第四個：讀回 undefined"
+proved = "第二個：掛上後取得到"
+
+[[note]]
+run = "ts-04-0073"
+why = "只略過組裝點的檢查，必掛稽核（`startupFailure: 'always'`）那一道照樣拒絕開 thread，所以綠。兩道都當可少掛才是這一列「起不來也照開」"
+
+[[note]]
+run = "ts-04-0071"
+why = "列拿掉之後 `assignServices` 只交給清單上還在的列，樹裡沒收回的服務本來就不會交給宿主，所以只弄壞收回看不見（後半句由這一層擋著）。改成證明前半句：掛上後取得到"
