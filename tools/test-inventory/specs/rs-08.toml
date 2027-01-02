@@ -193,12 +193,12 @@ old = "        let keep = composition.state == PairState::Bound\n"
 new = "        let keep = composition.state != PairState::Ready\n"
 
 [[mutation]]
-id = "check-pairs-no-phase-check"
-how = "自檢漏了比葉子的 phase"
+id = "check-pairs-bound-accepts-any-phase"
+how = "自檢給 Bound 的期望值寫成葉子現在的 phase，Bound 等於不比"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
-old = "            if leaf.phase != phase {\n                broken(\"葉子的 phase 跟一對的狀態不同\");\n            }"
-new = "            let _ = (leaf.phase, phase);"
+old = "                PairState::Bound => Phase::Up,\n                PairState::Leafless { .. } => broken"
+new = "                PairState::Bound => leaf.phase,\n                PairState::Leafless { .. } => broken"
 
 [[mutation]]
 id = "refill-ready-not-handled"
@@ -517,8 +517,8 @@ id = "u-025"
 test = "rs:src/lib.rs > supervisor::tests::check_pairs_rejects_a_bound_pair_whose_leaf_is_not_up"
 origin = "harness/native/sandbox-spawner/src/supervisor/composition.rs:163"
 behavior = "組合行程回過 bound 而葉子不是 Up 時，自檢要 panic 並指出 phase 不同"
-mutation = "check-pairs-no-phase-check"
-why = "自檢不再比 phase，check_pairs 正常返回，should_panic 的期望落空"
+mutation = "check-pairs-bound-accepts-any-phase"
+why = "Bound 的那一對不管葉子在哪個 phase 都過，check_pairs 正常返回，should_panic 的期望落空"
 at = "src/supervisor/mod.rs:4184"
 at_note = "should_panic 的斷言在屬性上；沒 panic 時沒有可定位的行，預期的行是最後那次 check_pairs"
 asserts = 0
@@ -579,3 +579,6 @@ why = "葉子仍是 Up、沒在收，改壞後回了 up"
 at = "src/supervisor/mod.rs:4365"
 asserts = 2
 proved = "不回 up"
+[[note]]
+run = "rs-08-0022"
+why = "自檢不比 phase 之後 check_pairs 正常返回，測試紅是因為 should_panic 沒等到 panic；這種紅沒有任何 panic 位置，prove.py 定不出行號。換別種改壞再試"
