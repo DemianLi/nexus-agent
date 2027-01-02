@@ -131,6 +131,9 @@ def main() -> None:
     ap.add_argument('--timeout', type=int, default=150)
     ap.add_argument('--ids', help='只跑這幾個（逗號分隔）')
     ap.add_argument('--budget', type=int, default=0, help='秒；到了就不再開新的')
+    ap.add_argument('--reach', help='reach.py 的輸出；給了就只為還沒紅過的測試挑改壞（規則在 pick.py）')
+    ap.add_argument('--prior', action='append', default=[], help='之前的結果檔：裡面紅過的算紅過（可重複）')
+    ap.add_argument('--seed', type=int, default=4827)
     args = ap.parse_args()
     run = run_ts if args.lang == 'ts' else run_rs
 
@@ -144,6 +147,11 @@ def main() -> None:
     jobs: queue.Queue = queue.Queue()
     for x in todo:
         jobs.put(x)
+    picker = None
+    if args.reach:
+        from pick import Picker
+        picker = Picker(todo, args.reach, args.prior, [args.results], args.seed)
+        print(f'還沒紅過 {len(set(picker.reach) - picker.red)} / {len(picker.reach)} 條', flush=True)
 
     lock, stop, began = threading.Lock(), threading.Event(), time.time()
 
@@ -161,10 +169,16 @@ def main() -> None:
         baseline(root)
         count = 0
         while not stop.is_set() and (not args.budget or time.time() - began < args.budget):
-            try:
-                x = jobs.get_nowait()
-            except queue.Empty:
-                break
+            if picker:
+                with lock:
+                    x = picker.next()
+                if x is None:
+                    break
+            else:
+                try:
+                    x = jobs.get_nowait()
+                except queue.Empty:
+                    break
             path = Path(root, x['path'])
             clean = path.read_bytes()
             text = clean.decode()
@@ -179,6 +193,8 @@ def main() -> None:
             row = {k: x[k] for k in ('id', 'path', 'line', 'op', 'how')} | res | {'seconds': round(time.time() - started, 1)}
             with lock, open(args.results, 'a') as f:
                 f.write(json.dumps(row, ensure_ascii=False) + '\n')
+                if picker:
+                    picker.saw(row['red'])
             count += 1
             if count % RECHECK == 0:
                 baseline(root)
