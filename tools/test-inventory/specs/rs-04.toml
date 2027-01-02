@@ -1783,3 +1783,1320 @@ why = "讓提交在舊的還在 apply 時失敗，舊 fiber 永遠停在 Loading
 [[note]]
 run = "rs-04-0075"
 why = "紅在 settle 的「沒有穩定」（support 檔第 50 行，從測試第 1294 行走進去）：這條守的就是不互等，互等只有樹不穩定一種外顯，工具又對不回行號，記不下來。留給覆核"
+
+# ── kernel_commit_replacement.rs ──
+
+[[mutation]]
+id = "candidate-binds-old"
+how = "候選解析不管這次提交：舊提供者要收掉也照樣綁，也不等替代"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        if waiting {\n            return Vec::new();\n        }\n"
+new = "        let _ = waiting;\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        if candidate && self.under_doomed(provider) {\n            return true;\n        }\n"
+new = "        let _ = candidate;\n"
+
+[[mutation]]
+id = "rep-member-error-ignored"
+how = "判提交時只看自我停用的候選，漏了掛失敗的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "let reason = f.error.clone().or_else(|| f.disabled.clone());"
+new = "let reason = f.disabled.clone();"
+
+[[mutation]]
+id = "doomed-bindable"
+how = "候選沒排除這次要收掉的提供者"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        if candidate && self.under_doomed(provider) {\n            return true;\n        }\n"
+new = "        let _ = candidate;\n"
+
+[[mutation]]
+id = "self-counts-as-provider"
+how = "算誰提供服務時沒把自己排除"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        if provider == consumer\n            || self.under_doomed(provider)"
+new = "        if self.under_doomed(provider)"
+
+[[mutation]]
+id = "outside-rows-drop-old"
+how = "要收掉的提供者連不在提交裡的列也不給綁"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        if candidate && self.under_doomed(provider) {"
+new = "        let _ = candidate;\n        if self.under_doomed(provider) {"
+
+[[mutation]]
+id = "no-replacement-wait"
+how = "有正在換掉的舊提供者時不等替代，照樣綁看得到的其他提供者"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        if waiting {\n            return Vec::new();\n        }\n"
+new = "        let _ = waiting;\n"
+
+[[mutation]]
+id = "staged-replaces-before-active"
+how = "暫存的替代還沒 ACTIVE 就蓋掉舊的那一個"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                        && (ready || !old.is_some_and(|u| self.awaits_replacement(id, name, *u)))"
+new = "                        && (ready || old.is_none_or(|_| true))"
+
+[[mutation]]
+id = "wait-counts-unbindable"
+how = "綁不到的舊提供者在換掉也照樣等"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "            .any(|uid| self.may_bind_uid(id, *uid) && self.awaits_replacement(id, name, *uid));"
+new = "            .any(|uid| self.awaits_replacement(id, name, *uid));"
+
+[[mutation]]
+id = "fingerprint-ignores-providers"
+how = "重試指紋沒算提供者那一列的設定"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "            config: f.config.clone(),\n            providers,\n"
+new = "            config: f.config.clone(),\n            providers: providers.into_iter().take(0).collect(),\n"
+
+[[mutation]]
+id = "retry-never-charged"
+how = "欠帳的 apply 不花重試預算"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "        else {\n            return true;\n        };\n        if self"
+new = "        else {\n            return true;\n        };\n        if index < usize::MAX {\n            return true;\n        }\n        if self"
+
+[[mutation]]
+id = "only-latest-failure-kept"
+how = "每一列只記最後一次失敗的指紋"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "                self.retries.failures.push(Failure {"
+new = "                self.retries.failures.retain(|k| k.row != row);\n                self.retries.failures.push(Failure {"
+
+[[mutation]]
+id = "fingerprint-first-provider-only"
+how = "重試指紋只算第一個提供者"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "            config: f.config.clone(),\n            providers,\n"
+new = "            config: f.config.clone(),\n            providers: providers.into_iter().take(1).collect(),\n"
+
+[[mutation]]
+id = "waiting-not-exempt"
+how = "只是缺服務的候選也當成不健康"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            .filter(|m| !orphaned.iter().any(|(id, _)| id == *m))\n"
+new = ""
+
+[[mutation]]
+id = "lacking-not-transitive"
+how = "缺服務的判斷不往下傳：有列提供就不算只是缺服務"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                            .all(|id| lacking.contains(id))"
+new = "                            .all(|_| false)"
+
+[[mutation]]
+id = "sealed-counted-down"
+how = "切換前的盤點沒排除被封住的列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            .filter(|id| !self.is_sealed(*id))\n"
+new = ""
+
+[[mutation]]
+id = "leans-on-counts-optional"
+how = "靠著停下的列這件事把選配依賴也算進去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                !f.optional(name)\n                    && self\n                        .store"
+new = "                self\n                        .store"
+
+[[mutation]]
+id = "everything-exempt"
+how = "缺服務時不看有沒有列提供，一律當成只是缺服務"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                            .all(|id| lacking.contains(id))"
+new = "                            .all(|_| true)"
+
+[[mutation]]
+id = "ambiguous-counts-as-served"
+how = "切換後有多個提供者也算綁得上"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        let (Some(provider), None) = (serving.next(), serving.next()) else {"
+new = "        let (Some(provider), _) = (serving.next(), serving.next()) else {"
+
+[[mutation]]
+id = "doomed-first-of-many"
+how = "候選沒排除要收掉的提供者，看到多個時又直接綁第一個"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        if candidate && self.under_doomed(provider) {\n            return true;\n        }\n"
+new = "        let _ = candidate;\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        if waiting {\n            return Vec::new();\n        }\n"
+new = "        let _ = waiting;\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                    [uid] => *uid,\n"
+new = "                    [uid, ..] => *uid,\n"
+
+[[mutation]]
+id = "declared-not-counted"
+how = "算誰提供服務時只看登記著的，不看宣告"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        (declared && p.subject == c.subject)\n            || registered"
+new = "        let _ = declared;\n        registered"
+
+[[mutation]]
+id = "removed-registrations-still-count"
+how = "拿掉的列實際登記著的服務仍算有人提供"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        if provider == consumer\n            || self.under_doomed(provider)\n            || wired"
+new = "        if provider == consumer\n            || (self.under_doomed(provider) && self.store.of_owner(service, provider).is_none())\n            || wired"
+
+[[mutation]]
+id = "rep-staged-invisible"
+how = "解析時沒把這次提交暫存的服務算給候選看"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                    if *n == name\n"
+new = "                    if false\n                        && *n == name\n"
+
+[[mutation]]
+id = "required-also-exempt"
+how = "必掛的列缺服務也放行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                .filter(|(id, _)| self.fiber(**id).is_some_and(|f| !f.required))\n"
+new = ""
+
+[[mutation]]
+id = "waiting-binds-closing"
+how = "等待中的列不等上游收完：切換時不壓住，綁提供者時也只看它自己是不是在收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                f.parked = true;\n"
+new = ""
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        let mut at = Some(provider);\n        while let Some(f) = at.and_then(|id| self.fiber(id)) {\n            if !f.alive {\n                return true;\n            }\n            at = f.parent;\n        }\n        false"
+new = "        self.fiber(provider).is_some_and(|f| !f.alive)"
+
+[[mutation]]
+id = "wire-ignored-for-policy"
+how = "切換後綁不綁得上沒查政策與擁有者"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            Some((uid, version)) if self.may_bind_uid(consumer, uid) => version,\n            Some(_) => return false,"
+new = "            Some((_, version)) => version,"
+
+[[mutation]]
+id = "wire-falls-back"
+how = "接線指的那一列沒提供時退回任何提供者"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = ".find(|u| self.store.get(*u).is_some_and(|i| i.owner == wire.provider))"
+new = ".find(|u| {\n                        self.store.get(*u).is_some_and(|i| {\n                            i.owner == wire.provider\n                                || !self.store.values().any(|x| x.owner == wire.provider)\n                        })\n                    })"
+
+[[mutation]]
+id = "every-down-row-logged"
+how = "缺服務的日誌把切換後停著的每一列都講一次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            for (id, missing) in orphaned {"
+new = "            let _ = orphaned;\n            for (id, missing) in down.clone() {"
+
+[[mutation]]
+id = "every-rebuilt-logged"
+how = "跟著重建的列不管起不起得來都當成缺服務講"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            .filter_map(|id| Some((id, down.get(&id)?.clone())))"
+new = "            .map(|id| (id, down.get(&id).cloned().unwrap_or_default()))"
+
+[[mutation]]
+id = "only-first-missing"
+how = "缺的服務只講第一個"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                .filter(|name| !self.served_after_switch(id, name, &down))\n                .cloned()\n                .collect()"
+new = "                .filter(|name| !self.served_after_switch(id, name, &down))\n                .take(1)\n                .cloned()\n                .collect()"
+
+[[mutation]]
+id = "rep-dependents-not-rebuilt"
+how = "提供者換掉時綁著它的列不跟著建候選"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = ".is_some_and(|f| f.committed.iter().any(|(_, uid)| moved.contains(uid)))"
+new = ".is_some_and(|f| f.committed.iter().any(|(_, uid)| moved.contains(uid) && plan.adds.len() > usize::MAX - 1))"
+
+[[mutation]]
+id = "rep-failed-row-unchanged"
+how = "比對列有沒有變時漏了「失敗過的要重建」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                && f.error.is_none()\n"
+new = ""
+
+[[mutation]]
+id = "old-rows-disposed-early"
+how = "要換掉與拿掉的舊 fiber 在提交當下就收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        doomed.extend(plan.removes);\n"
+new = "        doomed.extend(plan.removes);\n        for old in &doomed {\n            self.request_dispose(*old);\n        }\n"
+
+[[mutation]]
+id = "every-bound-row-rebuilt"
+how = "只要綁著東西的列都跟著重建，不看是不是綁著換掉的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = ".is_some_and(|f| f.committed.iter().any(|(_, uid)| moved.contains(uid)))"
+new = ".is_some_and(|f| !f.committed.is_empty() && moved.len() < usize::MAX)"
+
+[[mutation]]
+id = "removed-treated-as-replaced"
+how = "只拿掉、沒有列頂替的提供者也當成換掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                    if offered || (has_successor && undeclared) {"
+new = "                    if offered || (has_successor && undeclared) || self.next_commit > 0 {"
+
+[[mutation]]
+id = "group-rows-not-incoming"
+how = "盤點這次新掛的列時沒拆開新的 group"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                Fresh::Group { owner, rows, .. } => {\n                    incoming_in(rows, owner.as_ref().unwrap_or(&subject), &mut out)\n                }"
+new = "                Fresh::Group { .. } => {}"
+
+[[mutation]]
+id = "optional-loss-counts-as-waiting"
+how = "拿掉的是選配依賴也當成要停在等待"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                !f.optional(name)\n                    && (gone.contains(uid)"
+new = "                (gone.contains(uid)"
+
+[[mutation]]
+id = "wires-not-carried"
+how = "建跟著重建的候選時沒把明確接線帶過去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        self.carry_wires(&plan.rebuilt, &successors, &doomed);\n"
+new = "        let _ = Self::carry_wires;\n"
+
+[[mutation]]
+id = "wire-carried-to-removed"
+how = "接線指的列拿掉了還照舊接過去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                .or((!doomed.contains(&provider)).then_some(provider));"
+new = "                .or(Some(provider));"
+
+[[mutation]]
+id = "wire-carried-to-changed-row"
+how = "自己改了設定的候選也帶上舊接線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                .filter(|_| rebuilt.contains(&consumer));"
+new = "                .filter(|_| !rebuilt.is_empty() || consumer != provider);"
+
+[[mutation]]
+id = "optional-not-awaited"
+how = "候選不等別的候選會提供的依賴"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            && !self.given_up(consumer, service)\n            && self\n                .candidates(commit.id)"
+new = "            && !self.given_up(consumer, service)\n            && false\n            && self\n                .candidates(commit.id)"
+
+[[mutation]]
+id = "give-up-first-in-line"
+how = "放行等不到的選配依賴時照順序挑第一個，不看誰在等誰"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            .min_by_key(|id| {\n                let ahead = self.waits_behind(**id, members, &held);\n                ahead.iter().filter(|id| held.contains_key(id)).count()\n            });"
+new = "            .min_by_key(|id| {\n                let _ = self.waits_behind(**id, members, &held);\n                0\n            });"
+
+[[mutation]]
+id = "pending-member-counts-busy"
+how = "候選還停在 Pending 就當提交還在忙"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                !matches!(f.phase, super::fiber::Phase::Idle)\n"
+new = "                !matches!(f.phase, super::fiber::Phase::Idle) || f.state == State::Pending\n"
+
+[[mutation]]
+id = "waiting-rows-still-tried"
+how = "必要依賴沒了的列不算停在等待，照樣重建"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                !f.optional(name)\n                    && (gone.contains(uid) || self.outranged(range, name, *uid, incoming))"
+new = "                !f.optional(name)\n                    && (gone.contains(uid) || self.outranged(range, name, *uid, incoming))\n                    && incoming.len() > usize::MAX - 1"
+
+[[mutation]]
+id = "outranged-ignored"
+how = "替代的版本不在範圍也當成跟得上"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        next.peek().is_some() && !next.any(|version| range.satisfies(version))"
+new = "        next.peek().is_some() && !next.any(|version| range.satisfies(version)) && range.intervals.is_empty()"
+
+[[mutation]]
+id = "wire-stays-on-old"
+how = "建候選時接線仍指舊的那一列，沒接到替代"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            let provider = successors\n                .get(&provider)\n                .copied()\n                .or((!doomed.contains(&provider)).then_some(provider));"
+new = "            let provider = Some(provider).or(successors.get(&provider).copied());"
+
+[[mutation]]
+id = "wire-follows-renamed"
+how = "接線指的列沒了時改接到任何宣告提供同一服務的新候選"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                .or((!doomed.contains(&provider)).then_some(provider));"
+new = "                .or((!doomed.contains(&provider)).then_some(provider))\n                .or_else(|| {\n                    self.ids().into_iter().find(|id| {\n                        self.fiber(*id).is_some_and(|f| {\n                            f.candidate.is_some()\n                                && f.spec\n                                    .as_ref()\n                                    .is_some_and(|s| s.provides.iter().any(|p| p.name == service))\n                        })\n                    })\n                });"
+
+[[mutation]]
+id = "declared-row-treated-undeclared"
+how = "沒宣告的判斷看的是子插件自己而不是那一列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                    let undeclared = !row\n                        .and_then(|row| row.spec.as_ref())\n                        .is_some_and(|s| s.provides.iter().any(|p| p.name == imp.name));"
+new = "                    let _ = row;\n                    let undeclared = !f\n                        .spec\n                        .as_ref()\n                        .is_some_and(|s| s.provides.iter().any(|p| p.name == imp.name));"
+
+[[mutation]]
+id = "undeclared-successor-ignored"
+how = "沒宣告的提供者有替代也不算換掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                    if offered || (has_successor && undeclared) {"
+new = "                    if offered || (has_successor && undeclared && self.next_commit > usize::MAX as u64 - 1) {"
+
+[[mutation]]
+id = "incoming-subject-root"
+how = "盤點新加的列時主體一律當主機層"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                .map_or_else(Subject::root, |f| f.subject.clone());\n            match fresh {"
+new = "                .map_or_else(Subject::root, |_| Subject::root());\n            match fresh {"
+
+[[mutation]]
+id = "candidate-placement-lost"
+how = "候選沒記它在清單上的位置"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            f.placement = Placement::Row(row);\n        }\n        id"
+new = "            let _ = (row, Placement::Row(0));\n        }\n        id"
+
+[[mutation]]
+id = "waiting-rows-not-parked"
+how = "切換時沒把等待中的列壓到上游收完之後"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                f.parked = true;\n"
+new = ""
+
+[[mutation]]
+id = "wait-ignores-bindability"
+how = "等不等別的候選只看宣告的名字，不看綁不綁得到"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        next != consumer\n            && (self.offers(next, service, consumer)\n                || self.store.published(service).into_iter().any(replaces))"
+new = "        let _ = replaces;\n        next != consumer\n            && self.fiber(next).is_some_and(|f| {\n                f.spec\n                    .as_ref()\n                    .is_some_and(|s| s.provides.iter().any(|p| p.name == service))\n            })"
+
+[[mutation]]
+id = "outside-rows-wait-too"
+how = "不在提交裡的列也跟著等別的候選提供"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        self.fiber(consumer).and_then(|f| f.candidate) == Some(commit.id)\n            && !self.given_up(consumer, service)"
+new = "        !self.given_up(consumer, service)"
+
+[[mutation]]
+id = "optional-lack-makes-new-row-wait"
+how = "新列缺選配依賴也當成起不來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        row.spec.inject.iter().filter(|i| !i.optional).any(|i| {"
+new = "        row.spec.inject.iter().any(|i| {"
+
+[[mutation]]
+id = "unreachable-provider-counts"
+how = "留下來的提供者不看主體就算有人提供"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                        .is_some_and(|imp| may_bind(&row.subject, &imp.subject, imp.share.as_ref()))"
+new = "                        .is_some_and(|imp| imp.share.is_none() || may_bind(&row.subject, &imp.subject, imp.share.as_ref()))"
+
+[[mutation]]
+id = "wire-applies-to-every-consumer"
+how = "查接線時只比服務名，不比是哪個消費者"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            .find(|w| w.consumer == consumer && w.service == service);\n        if provider == consumer"
+new = "            .find(|w| w.service == service);\n        if provider == consumer"
+
+[[mutation]]
+id = "wire-applies-to-every-service"
+how = "查接線時只比消費者，不比是哪個服務"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            .find(|w| w.consumer == consumer && w.service == service);\n        if provider == consumer"
+new = "            .find(|w| w.consumer == consumer);\n        if provider == consumer"
+
+[[proof]]
+id = "r-1"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_candidate_waits_for_the_replacement_of_its_provider"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "候選等替代起來才解析，改回好設定時不會綁上舊的壞提供者"
+mutation = "candidate-binds-old"
+why = "c 綁舊的壞值掛失敗，改回的提交被退回"
+at = "host/tests/kernel_commit_replacement.rs:289"
+asserts = 7
+proved = "第 2 個：改回好設定的提交成功"
+
+[[proof]]
+id = "r-2"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_replacement_under_another_name_is_waited_for"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "替代換了列名一樣要等"
+mutation = "candidate-binds-old"
+why = "c 綁舊的壞值掛失敗"
+at = "host/tests/kernel_commit_replacement.rs:306"
+asserts = 2
+proved = "第 1 個：改回時換列名的提交成功"
+
+[[proof]]
+id = "r-3"
+test = "rs:host/tests/kernel_commit_replacement.rs > an_optional_dependency_is_reloaded_with_the_replacement"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "選配依賴也跟著替代重掛"
+mutation = "candidate-binds-old"
+why = "選配的 c 拿舊的壞值掛失敗"
+at = "host/tests/kernel_commit_replacement.rs:314"
+asserts = 3
+proved = "第 1 個：提交成功"
+
+[[proof]]
+id = "r-4"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_chain_of_changed_rows_waits_link_by_link"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "整串改過的列一層一層等替代"
+mutation = "candidate-binds-old"
+why = "中間列轉出舊壞值，末端掛失敗"
+at = "host/tests/kernel_commit_replacement.rs:339"
+asserts = 3
+proved = "第 1 個：提交成功"
+
+[[proof]]
+id = "r-5"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_replacement_that_cannot_start_fails_the_commit_and_nothing_waits_forever"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "替代掛失敗或逾時，提交失敗並指名它"
+mutation = "rep-member-error-ignored"
+why = "掛失敗的 p 沒讓提交當場失敗，退回訊息指名的是等它的 c"
+at = "host/tests/kernel_commit_replacement.rs:361"
+asserts = 3
+proved = "第 2 個（迴圈第 1 筆）：錯誤指名 p"
+rows = 2
+
+[[proof]]
+id = "r-6"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_candidate_never_binds_a_provider_this_commit_removes"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "這次要收掉的提供者，候選一律不綁"
+mutation = "doomed-bindable"
+why = "拿掉提供者時候選仍綁上舊的、讀到 1"
+at = "host/tests/kernel_commit_replacement.rs:408"
+asserts = 3
+proved = "第 2 個（迴圈第 1 筆）：讀到的值是 None"
+rows = 5
+
+[[proof]]
+id = "r-7"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_candidate_does_not_wait_for_itself"
+origin = "docs/internals/kernel-semantics.md:108"
+behavior = "候選自己提供的服務不算「有人提供」，不會因此卡住提交"
+mutation = "self-counts-as-provider"
+why = "w 把自己算成提供者，不是只缺服務，提交失敗"
+at = "host/tests/kernel_commit_replacement.rs:428"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "r-8"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_row_outside_the_commit_keeps_seeing_the_old_provider_while_it_runs"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "不在提交裡的列在切換前照舊綁得到舊提供者"
+mutation = "outside-rows-drop-old"
+why = "o 重載時綁不到舊的，沒讀值，value_seen 拋在輔助函式裡"
+at = "host/tests/kernel_commit_replacement.rs:448"
+asserts = 1
+proved = "唯一的斷言"
+at_note = "值沒讀到時紅在 value_seen 的 expect"
+
+[[proof]]
+id = "r-9"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_changed_consumer_that_cannot_start_on_the_replacement_rejects_the_whole_tree"
+origin = "docs/internals/kernel-semantics.md:113"
+behavior = "改過的消費者在替代上起不來，整份退回"
+mutation = "rep-member-error-ignored"
+why = "掛失敗的候選沒擋住提交"
+at = "host/tests/kernel_commit_replacement.rs:503"
+asserts = 6
+proved = "第 2 個（迴圈第 1 筆）：提交要失敗"
+rows = 3
+
+[[proof]]
+id = "r-10"
+test = "rs:host/tests/kernel_commit_replacement.rs > waiting_for_a_replacement_does_not_pick_the_other_of_two_providers"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "等替代時不改綁另一個看得到的提供者"
+mutation = "no-replacement-wait"
+why = "不等就綁了 q，沒有歧義事件"
+at = "host/tests/kernel_commit_replacement.rs:535"
+asserts = 2
+proved = "第 1 個：有 Ambiguous"
+
+[[proof]]
+id = "r-11"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_replacement_that_provides_before_it_is_active_is_still_waited_for"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "替代先提供、還沒 ACTIVE 時照樣等"
+mutation = "staged-replaces-before-active"
+why = "還沒 ACTIVE 的替代蓋掉舊的，沒在等，直接綁 q，沒有歧義"
+at = "host/tests/kernel_commit_replacement.rs:573"
+asserts = 2
+proved = "第 1 個：有 Ambiguous"
+
+[[proof]]
+id = "r-12"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_replacement_the_candidate_cannot_bind_does_not_make_it_wait"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "綁不到的替代不讓候選等"
+mutation = "wait-counts-unbindable"
+why = "c 多等了一個綁不到的；預期提交或綁定結果改變"
+at = "host/tests/kernel_commit_replacement.rs:607"
+asserts = 2
+proved = "無：預期可能是綠的"
+
+[[proof]]
+id = "r-13"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_replacement_the_policy_denies_does_not_make_the_candidate_wait"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "政策不准綁的替代不讓候選等"
+mutation = "wait-counts-unbindable"
+why = "同上，政策版"
+at = "host/tests/kernel_commit_replacement.rs:650"
+asserts = 2
+proved = "無：預期可能是綠的"
+
+[[proof]]
+id = "r-14"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_good_provider_is_taken_back_by_six_consumers"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "換了提供者的設定就是另一個指紋，不被重試預算擋"
+mutation = "fingerprint-ignores-providers"
+why = "六個消費者的重掛都被當成同一份失敗過的輸入，第六個要不到預算"
+at = "host/tests/kernel_commit_replacement.rs:671"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "r-15"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_good_provider_is_taken_back_after_the_bad_one_was_reopened"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "壞的重開過多次、預算用完後，好的那一份仍收得回"
+mutation = "fingerprint-ignores-providers"
+why = "好設定被當成欠帳的同一份，預算已用完"
+at = "host/tests/kernel_commit_replacement.rs:680"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "r-16"
+test = "rs:host/tests/kernel_commit_replacement.rs > the_same_bad_provider_still_runs_out_of_retries"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "同一份壞的一直重試會用完預算"
+mutation = "retry-never-charged"
+why = "預算不花，第 7、8 次仍是一般的失敗"
+at = "host/tests/kernel_commit_replacement.rs:690"
+asserts = 1
+proved = "唯一的斷言（第 7 筆）"
+rows = 2
+
+[[proof]]
+id = "r-17"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_bad_provider_seen_before_is_still_charged_after_another_bad_one"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "試過的壞設定，中間換過另一份壞的之後仍算欠帳"
+mutation = "only-latest-failure-kept"
+why = "另一份壞設定把舊紀錄洗掉，回到舊的又免費"
+at = "host/tests/kernel_commit_replacement.rs:706"
+asserts = 4
+proved = "第 4 個：回到試過的要報預算用完"
+
+[[proof]]
+id = "r-18"
+test = "rs:host/tests/kernel_commit_replacement.rs > every_providers_config_tells_attempts_apart"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "每個提供者那一列的設定都進指紋"
+mutation = "fingerprint-first-provider-only"
+why = "第二個順序裡 counter 排第二，改好它指紋沒變"
+at = "host/tests/kernel_commit_replacement.rs:728"
+asserts = 2
+proved = "第 2 個（迴圈第 2 筆）：改好後成功"
+rows = 2
+
+[[proof]]
+id = "r-19"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_providers_config_tells_attempts_apart_whether_optional_and_after_the_switch"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "提供者換設定就是另一個指紋，選配依賴也一樣"
+mutation = "fingerprint-ignores-providers"
+why = "好設定被當成欠帳的同一份"
+at = "host/tests/kernel_commit_replacement.rs:743"
+asserts = 4
+proved = "第 1 個：改好後成功"
+rows = 2
+
+[[proof]]
+id = "r-20"
+test = "rs:host/tests/kernel_commit_replacement.rs > removing_a_broken_provider_leaves_its_consumer_waiting_until_it_is_added_back"
+origin = "docs/internals/kernel-semantics.md:108"
+behavior = "提供者拿掉後消費者停在等待，提交照切"
+mutation = "waiting-not-exempt"
+why = "缺服務的候選擋了切換"
+at = "host/tests/kernel_commit_replacement.rs:773"
+asserts = 10
+proved = "第 1 個：拿掉的提交成功"
+
+[[proof]]
+id = "r-21"
+test = "rs:host/tests/kernel_commit_replacement.rs > an_optional_consumer_of_a_removed_broken_provider_runs_without_it"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "要收掉的提供者不綁，選配的不帶它起來"
+mutation = "doomed-bindable"
+why = "選配的候選綁上要收掉的壞提供者而掛失敗"
+at = "host/tests/kernel_commit_replacement.rs:794"
+asserts = 4
+proved = "第 1 個：提交成功"
+
+[[proof]]
+id = "r-22"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_whole_chain_waits_when_the_provider_at_its_head_is_removed"
+origin = "docs/internals/kernel-semantics.md:108"
+behavior = "缺服務一層一層往外推，整串停在等待"
+mutation = "lacking-not-transitive"
+why = "下游缺的服務有列宣告提供就不算只缺服務，提交失敗"
+at = "host/tests/kernel_commit_replacement.rs:832"
+asserts = 6
+proved = "第 1 個（迴圈第 1 筆）：提交成功"
+rows = 2
+
+[[proof]]
+id = "r-23"
+test = "rs:host/tests/kernel_commit_replacement.rs > the_same_rows_wait_from_an_empty_tree_and_from_the_old_one"
+origin = "docs/internals/kernel-semantics.md:108"
+behavior = "放行的列跟從哪棵樹換過去無關"
+mutation = "lacking-not-transitive"
+why = "隔一層的樹被退回"
+at = "host/tests/kernel_commit_replacement.rs:1003"
+asserts = 2
+proved = "第 1 個（迴圈第 2 筆）：提交成功"
+rows = 15
+
+[[proof]]
+id = "r-24"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_sealed_candidate_neither_fails_the_commit_nor_counts_as_lacking"
+origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:30"
+behavior = "被封住的候選不擋切換、也不講成缺服務"
+mutation = "sealed-counted-down"
+why = "被封住的列被講成缺服務，日誌多一行"
+at = "host/tests/kernel_commit_replacement.rs:1029"
+asserts = 3
+proved = "第 3 個：日誌是空的"
+
+[[proof]]
+id = "r-25"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_row_that_only_optionally_needs_a_stopping_row_is_not_reported_as_lacking"
+origin = "docs/internals/kernel-semantics.md:104"
+behavior = "只是選配依賴停下的列，不算缺服務"
+mutation = "leans-on-counts-optional"
+why = "x 被算成靠著停下的列，日誌多一行"
+at = "host/tests/kernel_commit_replacement.rs:1040"
+asserts = 3
+proved = "第 3 個：日誌是空的"
+
+[[proof]]
+id = "r-26"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_row_whose_provider_is_there_but_unusable_fails_from_either_tree"
+origin = "docs/internals/kernel-semantics.md:113"
+behavior = "提供者在卻綁不上、或依賴繞圈的整份退回"
+mutation = "everything-exempt"
+why = "缺服務一律放行，提交成功"
+at = "host/tests/kernel_commit_replacement.rs:1202"
+asserts = 4
+proved = "第 2 個（迴圈第 1 筆）：提交要失敗"
+rows = 11
+
+[[proof]]
+id = "r-27"
+test = "rs:host/tests/kernel_commit_replacement.rs > two_rows_that_need_each_other_do_not_ride_on_the_removed_provider"
+origin = "docs/internals/kernel-semantics.md:113"
+behavior = "必要依賴繞成一圈的推不到，整份退回"
+mutation = "everything-exempt"
+why = "互缺的兩列被放行"
+at = "host/tests/kernel_commit_replacement.rs:1216"
+asserts = 2
+proved = "第 1 個：提交要失敗"
+
+[[proof]]
+id = "r-28"
+test = "rs:host/tests/kernel_commit_replacement.rs > an_ambiguous_dependency_still_fails_when_a_third_provider_is_removed"
+origin = "docs/internals/kernel-semantics.md:113"
+behavior = "分不出要綁哪一個的整份退回"
+mutation = "ambiguous-counts-as-served"
+why = "兩個提供者也算綁得上，缺的清單空了就放行"
+at = "host/tests/kernel_commit_replacement.rs:1235"
+asserts = 2
+proved = "第 1 個：提交要失敗"
+
+[[proof]]
+id = "r-29"
+test = "rs:host/tests/kernel_commit_replacement.rs > removing_one_of_two_providers_binds_the_one_that_stays"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "拿掉兩個提供者之一，候選綁留下的那個"
+mutation = "doomed-first-of-many"
+why = "候選綁上要拿掉的那一個（先掛的），讀到 1"
+at = "host/tests/kernel_commit_replacement.rs:1252"
+asserts = 2
+proved = "第 2 個：讀到 9"
+
+[[proof]]
+id = "r-30"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_provider_that_failed_itself_counts_through_what_it_declared"
+origin = "docs/internals/kernel-semantics.md:109"
+behavior = "自己掛失敗的提供者靠宣告仍算有提供"
+mutation = "declared-not-counted"
+why = "宣告不算時下游只缺服務；但掛失敗的 p 候選本來就讓提交失敗"
+at = "host/tests/kernel_commit_replacement.rs:1260"
+asserts = 4
+proved = "無：預期可能是綠的"
+
+[[proof]]
+id = "r-31"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_provider_out_of_retries_can_be_removed"
+origin = "docs/internals/kernel-semantics.md:108"
+behavior = "要不到重試預算的提供者可以拿掉"
+mutation = "waiting-not-exempt"
+why = "缺服務的消費者擋了切換"
+at = "host/tests/kernel_commit_replacement.rs:1284"
+asserts = 3
+proved = "第 2 個：拿掉的提交成功"
+
+[[proof]]
+id = "r-32"
+test = "rs:host/tests/kernel_commit_replacement.rs > what_a_removed_row_really_provides_counts_even_undeclared"
+origin = "docs/internals/kernel-semantics.md:108"
+behavior = "拿掉的列實際提供、沒宣告的服務也算拿掉"
+mutation = "removed-registrations-still-count"
+why = "拿掉的列登記著的仍算提供者，消費者不是只缺服務"
+at = "host/tests/kernel_commit_replacement.rs:1292"
+asserts = 2
+proved = "第 1 個：提交成功"
+
+[[proof]]
+id = "r-33"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_replacement_that_appears_late_is_bound_before_the_switch"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "同一次提交新加的提供者，切換前就綁上"
+mutation = "rep-staged-invisible"
+why = "切換時消費者還停著，日誌多講一行缺服務"
+at = "host/tests/kernel_commit_replacement.rs:1317"
+asserts = 3
+proved = "第 3 個（迴圈第 1 筆）：日誌是空的"
+rows = 3
+
+[[proof]]
+id = "r-34"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_required_row_is_never_switched_in_while_it_waits"
+origin = "docs/internals/kernel-semantics.md:113"
+behavior = "必掛的列停在等待不放行"
+mutation = "required-also-exempt"
+why = "必掛列缺依賴也切換了"
+at = "host/tests/kernel_commit_replacement.rs:1336"
+asserts = 8
+proved = "第 2 個：提交要失敗"
+
+[[proof]]
+id = "r-35"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_waiting_row_does_not_bind_the_old_provider_while_its_group_is_closing"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "等待中的列不綁上正在收的 group 裡的提供者"
+mutation = "waiting-binds-closing"
+why = "切換後 c 綁上正在收的舊提供者，掛失敗"
+at = "host/tests/kernel_commit_replacement.rs:1358"
+asserts = 2
+proved = "第 2 個：c 在等 counter"
+
+[[proof]]
+id = "r-36"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_provider_that_stays_blocks_only_the_rows_it_offers_to"
+origin = "docs/internals/kernel-semantics.md:113"
+behavior = "看得到卻不給綁的整份退回"
+mutation = "wire-ignored-for-policy"
+why = "政策不准也當綁得上，放行切換"
+at = "host/tests/kernel_commit_replacement.rs:1429"
+asserts = 5
+proved = "第 5 個（迴圈第 3 筆）：Fails"
+rows = 5
+
+[[proof]]
+id = "r-37"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_wired_candidate_only_counts_the_row_it_is_wired_to"
+origin = "docs/internals/kernel-semantics.md:109"
+behavior = "明確接線只認它指的那一列"
+mutation = "wire-falls-back"
+why = "指到沒提供的列時退回別的提供者，c 起來了"
+at = "host/tests/kernel_commit_replacement.rs:1460"
+asserts = 2
+proved = "第 2 個（迴圈第 2 筆）：健康狀態"
+rows = 3
+
+[[proof]]
+id = "r-38"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_row_that_was_already_waiting_is_not_reported_again"
+origin = "docs/internals/kernel-semantics.md:108"
+behavior = "本來就在等的列不再講一次"
+mutation = "every-down-row-logged"
+why = "沒動、停著的列也講了一行"
+at = "host/tests/kernel_commit_replacement.rs:1472"
+asserts = 3
+proved = "第 3 個：日誌是空的"
+
+[[proof]]
+id = "r-39"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_rebuilt_row_that_starts_is_not_reported_as_waiting"
+origin = "docs/internals/kernel-semantics.md:108"
+behavior = "重建後起得來的列不講成缺服務"
+mutation = "every-rebuilt-logged"
+why = "起得來的 c 也講了一行"
+at = "host/tests/kernel_commit_replacement.rs:1483"
+asserts = 3
+proved = "第 3 個：日誌是空的"
+
+[[proof]]
+id = "r-40"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_waiting_row_does_not_bind_a_child_whose_parent_is_still_unloading"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "父 fiber 還在收時，等待中的列不綁它子 fiber 的服務"
+mutation = "waiting-binds-closing"
+why = "切換後 c 在父收完前綁上子的服務、讀到值"
+at = "host/tests/kernel_commit_replacement.rs:1516"
+asserts = 3
+proved = "第 3 個：沒讀到值"
+
+[[proof]]
+id = "r-41"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_row_that_loses_two_services_is_reported_with_both"
+origin = "docs/internals/kernel-semantics.md:108"
+behavior = "缺兩個服務時日誌兩個都講"
+mutation = "only-first-missing"
+why = "只講第一個"
+at = "host/tests/kernel_commit_replacement.rs:1532"
+asserts = 3
+proved = "第 3 個（迴圈第 2 筆）：訊息含 relayed"
+rows = 2
+
+[[proof]]
+id = "r-42"
+test = "rs:host/tests/kernel_commit_replacement.rs > breaking_a_provider_rejects_the_tree_and_repairing_it_reaches_every_row_below"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "把提供者改壞，依賴者試掛失敗、整份退回"
+mutation = "rep-dependents-not-rebuilt"
+why = "依賴者沒試掛，壞提供者直接切換"
+at = "host/tests/kernel_commit_replacement.rs:1614"
+asserts = 9
+proved = "第 1 個（迴圈第 1 筆）：提交要失敗"
+rows = 5
+
+[[proof]]
+id = "r-43"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_row_that_failed_below_a_healthy_middle_row_recovers_with_the_provider"
+origin = "docs/internals/kernel-semantics.md:115"
+behavior = "失敗的列在提交再要它時重建"
+mutation = "rep-failed-row-unchanged"
+why = "失敗的 c 被當成沒變，留著沒讀到新值"
+at = "host/tests/kernel_commit_replacement.rs:1642"
+asserts = 4
+proved = "第 3 個（迴圈第 1 筆）：讀到 2"
+rows = 5
+
+[[proof]]
+id = "r-44"
+test = "rs:host/tests/kernel_commit_replacement.rs > rebuilt_rows_run_beside_the_old_ones_until_the_switch"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "重建的列跟舊的並存到切換"
+mutation = "old-rows-disposed-early"
+why = "舊 fiber 提交當下就收，沒有並存"
+at = "host/tests/kernel_commit_replacement.rs:1673"
+asserts = 4
+proved = "第 2 個：新舊同時起著"
+
+[[proof]]
+id = "r-45"
+test = "rs:host/tests/kernel_commit_replacement.rs > rows_that_do_not_depend_on_the_replaced_provider_are_left_alone"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "沒綁著換掉提供者的列不動"
+mutation = "every-bound-row-rebuilt"
+why = "綁著別的服務的列也被重建"
+at = "host/tests/kernel_commit_replacement.rs:1706"
+asserts = 4
+proved = "第 1 個：其他列的編號不變（迴圈第 2 筆 e）"
+rows = 6
+
+[[proof]]
+id = "r-46"
+test = "rs:host/tests/kernel_commit_replacement.rs > removing_a_provider_does_not_rebuild_the_rows_below_it"
+origin = "docs/internals/kernel-semantics.md:104"
+behavior = "只是拿掉提供者時下游不重建、停在等待"
+mutation = "removed-treated-as-replaced"
+why = "下游被重建，編號變了"
+at = "host/tests/kernel_commit_replacement.rs:1804"
+asserts = 4
+proved = "第 2 個（迴圈第 1 筆）：編號不變"
+rows = 9
+
+[[proof]]
+id = "r-47"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_provider_counts_as_replaced_however_the_replacement_is_listed"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "替代放在新 group 裡也算換掉"
+mutation = "group-rows-not-incoming"
+why = "group 裡的替代沒算到，依賴者停在等待、提交成功"
+at = "host/tests/kernel_commit_replacement.rs:1844"
+asserts = 5
+proved = "第 1 個（迴圈第 2 筆）：提交要失敗"
+rows = 6
+
+[[proof]]
+id = "r-48"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_row_that_also_loses_a_provider_is_rebuilt_only_when_it_would_come_back"
+origin = "docs/internals/kernel-semantics.md:104"
+behavior = "拿掉的是選配依賴時照樣重建"
+mutation = "optional-loss-counts-as-waiting"
+why = "選配的那一筆沒重建"
+at = "host/tests/kernel_commit_replacement.rs:1869"
+asserts = 3
+proved = "第 2 個（迴圈第 2 筆）：有重建"
+rows = 2
+
+[[proof]]
+id = "r-49"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_required_row_below_a_broken_provider_keeps_the_old_tree"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "必掛列在改壞的提供者下試掛失敗，舊樹照跑"
+mutation = "rep-dependents-not-rebuilt"
+why = "沒試掛就切換了"
+at = "host/tests/kernel_commit_replacement.rs:1886"
+asserts = 4
+proved = "第 1 個：提交要失敗"
+
+[[proof]]
+id = "r-50"
+test = "rs:host/tests/kernel_commit_replacement.rs > explicit_wiring_survives_a_rebuild"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "重建的列接線照舊"
+mutation = "wires-not-carried"
+why = "重建的候選分不出綁哪一個，提交失敗"
+at = "host/tests/kernel_commit_replacement.rs:1946"
+asserts = 7
+proved = "第 3 個：有 Committed"
+rows = 3
+
+[[proof]]
+id = "r-51"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_wire_to_a_removed_row_is_not_carried_over"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "接線指的列拿掉了就不接"
+mutation = "wire-carried-to-removed"
+why = "候選帶著指向要拿掉列的接線，試掛時沒綁上，切換後才重載"
+at = "host/tests/kernel_commit_replacement.rs:1989"
+asserts = 6
+proved = "第 4 個：沒有重載"
+
+[[proof]]
+id = "r-52"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_row_whose_own_config_changed_starts_without_its_wire"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "自己改了設定的列接線不跟著走"
+mutation = "wire-carried-to-changed-row"
+why = "改了設定的候選也帶上接線"
+at = "host/tests/kernel_commit_replacement.rs:2009"
+asserts = 3
+proved = "第 3 個：wires 是空的"
+
+[[proof]]
+id = "r-53"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_good_provider_replaced_by_a_slow_good_one_reaches_the_rows_below_an_optional_one"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "選配依賴也等替代起來，下游不會看到過渡的樣子"
+mutation = "optional-not-awaited"
+why = "中間列不帶依賴先起來，下游讀到壞值"
+at = "host/tests/kernel_commit_replacement.rs:2092"
+asserts = 3
+proved = "第 1 個（迴圈第 1 筆）：提交成功"
+rows = 6
+
+[[proof]]
+id = "r-54"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_candidate_goes_on_without_an_optional_dependency_that_will_not_come"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "等不到時一次放行一個，先放沒人等的那個"
+mutation = "give-up-first-in-line"
+why = "照順序先放行了 n，n 沒帶到依賴掛失敗"
+at = "host/tests/kernel_commit_replacement.rs:2138"
+asserts = 6
+proved = "第 1 個（迴圈第 1 筆）：提交成功"
+rows = 2
+
+[[proof]]
+id = "r-55"
+test = "rs:host/tests/kernel_commit_replacement.rs > two_candidates_that_optionally_need_each_other_still_switch"
+origin = "docs/internals/kernel-semantics.md:46"
+behavior = "互相選配的兩列，提交有結果"
+mutation = "pending-member-counts-busy"
+why = "停著的候選讓提交一直在忙，50 次 run 沒有結果"
+at = "host/tests/kernel_commit_replacement.rs:2171"
+asserts = 3
+proved = "第 2 個：提交成功"
+
+[[proof]]
+id = "r-56"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_row_that_will_wait_is_not_tried_on_another_broken_provider"
+origin = "docs/internals/kernel-semantics.md:104"
+behavior = "切換後會停在等待的列不試掛"
+mutation = "waiting-rows-still-tried"
+why = "要停的列照樣建候選"
+at = "host/tests/kernel_commit_replacement.rs:2247"
+asserts = 6
+proved = "第 3 個（迴圈第 1 筆）：c 編號不變"
+rows = 5
+
+[[proof]]
+id = "r-57"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_replacement_outside_the_range_only_costs_the_row_that_cannot_take_it"
+origin = "docs/internals/kernel-semantics.md:104"
+behavior = "替代版本不在範圍的依賴者停在等待、不試掛"
+mutation = "outranged-ignored"
+why = "照樣建了候選，c 編號變了"
+at = "host/tests/kernel_commit_replacement.rs:2284"
+asserts = 6
+proved = "第 6 個：c 沒有試掛"
+rows = 4
+
+[[proof]]
+id = "r-58"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_row_below_one_that_loses_its_version_is_not_tried_without_it"
+origin = "docs/internals/kernel-semantics.md:104"
+behavior = "停下的列提供的服務對下游也算拿掉，下游不試掛"
+mutation = "outranged-ignored"
+why = "m 被重建而 e 跟著試掛、沒帶到掛失敗"
+at = "host/tests/kernel_commit_replacement.rs:2309"
+asserts = 3
+proved = "第 1 個：提交成功"
+
+[[proof]]
+id = "r-59"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_replacement_outside_the_range_of_an_optional_dependency_still_rebuilds_the_row"
+origin = "docs/internals/kernel-semantics.md:104"
+behavior = "版本不合的是選配依賴照樣重建"
+mutation = "optional-loss-counts-as-waiting"
+why = "選配的 c 被當成要停著，沒重建"
+at = "host/tests/kernel_commit_replacement.rs:2327"
+asserts = 4
+proved = "第 2 個：c 有重建"
+
+[[proof]]
+id = "r-60"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_wired_row_is_tried_on_the_replacement_of_the_row_it_is_wired_to"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "接線指的列有同名替代就接過去試掛"
+mutation = "wire-stays-on-old"
+why = "接線仍指舊列，c 只停著、提交成功"
+at = "host/tests/kernel_commit_replacement.rs:2344"
+asserts = 2
+proved = "第 1 個：提交要失敗"
+
+[[proof]]
+id = "r-61"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_wire_does_not_follow_a_renamed_provider"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "替代換了列名就不接"
+mutation = "wire-follows-renamed"
+why = "接線接到改名的新列，c 起來了"
+at = "host/tests/kernel_commit_replacement.rs:2362"
+asserts = 3
+proved = "第 2 個：c 在等 counter"
+
+[[proof]]
+id = "r-62"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_service_a_child_provides_counts_as_declared_when_its_row_declares_it"
+origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:30"
+behavior = "列宣告、子插件提供的，算那一列宣告的"
+mutation = "declared-row-treated-undeclared"
+why = "子插件提供的被當成沒宣告、有替代，依賴者重建"
+at = "host/tests/kernel_commit_replacement.rs:2385"
+asserts = 3
+proved = "第 2 個：c 編號不變"
+
+[[proof]]
+id = "r-63"
+test = "rs:host/tests/kernel_commit_replacement.rs > an_undeclared_provider_follows_its_group_and_its_consumer_waits"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "沒宣告的提供者看 group 有沒有替代"
+mutation = "undeclared-successor-ignored"
+why = "依賴者沒重建"
+at = "host/tests/kernel_commit_replacement.rs:2398"
+asserts = 3
+proved = "第 2 個：c 有重建"
+
+[[proof]]
+id = "r-64"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_provider_renamed_inside_an_owned_group_counts_as_replaced"
+origin = "docs/internals/kernel-semantics.md:103"
+behavior = "有擁有者的 group 裡新的列算頂替同組的提供者"
+mutation = "incoming-subject-root"
+why = "新列主體算錯，沒被當成頂替，依賴者停著、提交成功"
+at = "host/tests/kernel_commit_replacement.rs:2408"
+asserts = 2
+proved = "第 1 個：提交要失敗"
+
+[[proof]]
+id = "r-65"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_rebuilt_row_keeps_its_place_in_the_list"
+origin = "docs/internals/kernel-semantics.md:127"
+behavior = "重建的列留在清單原來的位置"
+mutation = "candidate-placement-lost"
+why = "重建的 y 排到後面"
+at = "host/tests/kernel_commit_replacement.rs:2454"
+asserts = 2
+proved = "第 2 個（迴圈第 2 筆）：呼叫順序"
+rows = 2
+
+[[proof]]
+id = "r-66"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_waiting_row_starts_only_after_the_rows_above_it_reloaded"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "等待中的列等上游重載完才起來"
+mutation = "waiting-rows-not-parked"
+why = "c 先綁上舊的樣子，掛失敗"
+at = "host/tests/kernel_commit_replacement.rs:2475"
+asserts = 4
+proved = "第 3 個（迴圈第 1 筆）：全部 Active"
+rows = 2
+
+[[proof]]
+id = "r-67"
+test = "rs:host/tests/kernel_commit_replacement.rs > the_row_at_the_end_of_the_waiting_line_is_let_go_first"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "先放行排在等待串最後的那一個"
+mutation = "give-up-first-in-line"
+why = "照順序先放行了 n，提交失敗"
+at = "host/tests/kernel_commit_replacement.rs:2494"
+asserts = 3
+proved = "第 1 個：提交成功"
+
+[[proof]]
+id = "r-68"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_candidate_that_also_lacks_a_required_dependency_does_not_hold_the_commit"
+origin = "docs/internals/kernel-semantics.md:108"
+behavior = "放行後仍缺必要依賴的照停在等待算"
+mutation = "waiting-not-exempt"
+why = "缺必要依賴的候選擋了提交"
+at = "host/tests/kernel_commit_replacement.rs:2516"
+asserts = 3
+proved = "第 1 個：提交成功"
+
+[[proof]]
+id = "r-69"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_candidate_does_not_wait_for_what_it_could_not_bind"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "綁不上的不等"
+mutation = "wait-ignores-bindability"
+why = "第一次 run 還在等綁不到的"
+at = "host/tests/kernel_commit_replacement.rs:2556"
+asserts = 1
+proved = "唯一的斷言（迴圈第 1 筆）"
+rows = 2
+
+[[proof]]
+id = "r-70"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_row_outside_the_commit_does_not_wait_for_a_new_optional_provider"
+origin = "docs/internals/kernel-semantics.md:106"
+behavior = "不在提交裡的列不等新的選配提供者"
+mutation = "outside-rows-wait-too"
+why = "重載的 o 在等，不是 Active"
+at = "host/tests/kernel_commit_replacement.rs:2576"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "r-71"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_broken_replacement_that_does_start_is_always_tried"
+origin = "docs/internals/kernel-semantics.md:104"
+behavior = "會起來的壞替代，依賴者一定試掛"
+mutation = "optional-lack-makes-new-row-wait"
+why = "缺選配的新列被當成起不來，依賴者沒試掛、提交成功"
+at = "host/tests/kernel_commit_replacement.rs:2627"
+asserts = 2
+proved = "第 1 個（迴圈第 1 筆）：提交要失敗"
+rows = 5
+
+[[proof]]
+id = "r-72"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_provider_out_of_reach_does_not_keep_a_new_row_from_waiting"
+origin = "docs/internals/kernel-semantics.md:109"
+behavior = "別的主體、沒共享的提供者不算有人提供"
+mutation = "unreachable-provider-counts"
+why = "m 被當成起得來，下游試掛失敗"
+at = "host/tests/kernel_commit_replacement.rs:2652"
+asserts = 3
+proved = "第 1 個：提交成功"
+
+[[proof]]
+id = "r-73"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_wire_of_another_consumer_does_not_hide_an_unusable_provider"
+origin = "docs/internals/kernel-semantics.md:109"
+behavior = "接線只影響它的那個消費者"
+mutation = "wire-applies-to-every-consumer"
+why = "d 的提供者被別人的接線遮掉，放行了"
+at = "host/tests/kernel_commit_replacement.rs:2682"
+asserts = 2
+proved = "第 1 個：提交要失敗"
+
+[[proof]]
+id = "r-74"
+test = "rs:host/tests/kernel_commit_replacement.rs > a_wire_for_another_service_does_not_hide_an_unusable_provider"
+origin = "docs/internals/kernel-semantics.md:109"
+behavior = "接線只影響它的那個服務"
+mutation = "wire-applies-to-every-service"
+why = "d 的 counter 被它 passed 的接線遮掉，放行了"
+at = "host/tests/kernel_commit_replacement.rs:2688"
+asserts = 2
+proved = "第 1 個：提交要失敗"
