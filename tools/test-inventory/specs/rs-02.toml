@@ -1483,3 +1483,119 @@ why = "wake-1：紅在輔助函式 `assert_flags` 的斷言（訊息對得上改
 [[note]]
 run = "rs-02-0062"
 why = "wake-1b：紅在輔助函式 `assert_flags` 的斷言（訊息對得上改壞的那一個旗標），要靠回溯找測試的行，但工具把 host 套件回溯裡的路徑記成 `src/…`、少了 `host/`，`at` 是空的。這條測試的斷言全在輔助函式裡，三種改壞都一樣，留給覆核的人"
+
+# ── host/tests/approval.rs（4 條） ──
+
+[[mutation]]
+id = "ap-equal-takes-earlier"
+how = "一樣嚴時取前面那一位的，不是後面的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/approval.rs"
+old = "if earlier.strictness() > later.strictness() {"
+new = "if earlier.strictness() >= later.strictness() {"
+
+[[proof]]
+id = "ap-1"
+test = "rs:host/tests/approval.rs > shared_cases"
+origin = "harness/native/sandbox-spawner/host/src/approval.rs:213"
+behavior = "照登記順序判；`tightenOnly` 取較嚴的，一樣嚴取後面的"
+mutation = "ap-equal-takes-earlier"
+why = "兩位一樣嚴的案例理由拿到前面那一位的"
+at = "host/tests/approval.rs:60"
+asserts = 2
+proved = "迴圈裡的比對斷言，第一筆一樣嚴的案例"
+rows = 25
+
+[[mutation]]
+id = "ap-unknown-decision-passes"
+how = "認不得的 `decision` 當成放行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/approval.rs"
+old = '''_ => return Err(RuleError("決定不認得")),'''
+new = "_ => Outcome::Pass,"
+
+[[proof]]
+id = "ap-2"
+test = "rs:host/tests/approval.rs > shared_invalid_rule_sets"
+origin = "harness/native/sandbox-spawner/host/src/approval.rs:3"
+behavior = "認不得的形狀整組不收"
+mutation = "ap-unknown-decision-passes"
+why = "決定認不得的規則組被收下"
+at = "host/tests/approval.rs:69"
+asserts = 2
+proved = "迴圈裡的斷言，決定認不得那一筆"
+rows = 13
+
+[[mutation]]
+id = "ap-unavailable-ignored"
+how = "漏了「這一顆呼叫問不到人」那一支"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/approval.rs"
+old = '''
+        Channel::Human if human_unavailable => Refusal::NoChannel,
+'''
+new = '''
+        Channel::Human if human_unavailable && false => Refusal::NoChannel,
+'''
+
+[[proof]]
+id = "ap-3"
+test = "rs:host/tests/approval.rs > a_human_channel_that_cannot_reach_anyone_is_no_channel"
+origin = "harness/native/sandbox-spawner/host/src/approval.rs:238"
+behavior = "管道是 human 但問不到人時不問人就收掉，原因是沒有管道"
+mutation = "ap-unavailable-ignored"
+why = "政策是 Ask 時回「要問人」"
+at = "host/tests/approval.rs:87"
+asserts = 2
+proved = "`panic!`（該不問人就收掉）"
+rows = 2
+at_note = "`let … else` 的 `panic!` 就是「要是不問人就收掉」的那個檢查"
+
+[[mutation]]
+id = "ap-decide-recursive"
+how = "`decide` 改成遞迴走閘門，每一位多一層堆疊"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/approval.rs"
+old = '''
+    let mut held = Decision::Allow;
+    for gate in gates {
+        let Some(own) = gate.answer(call) else {
+            continue;
+        };
+        if !gate.tighten_only {
+            return stricter(held, own);
+        }
+        held = stricter(held, own);
+    }
+    held
+}'''
+new = '''
+    fn walk(gates: &[RuleSet], call: Call<'_>, held: Decision) -> Decision {
+        let Some((gate, rest)) = gates.split_first() else {
+            return held;
+        };
+        let Some(own) = gate.answer(call) else {
+            return walk(rest, call, held);
+        };
+        if !gate.tighten_only {
+            return stricter(held, own);
+        }
+        let mut frame = [0u8; 512];
+        std::hint::black_box(&mut frame);
+        let out = walk(rest, call, stricter(held, own));
+        std::hint::black_box(&frame);
+        out
+    }
+    walk(gates, call, Decision::Allow)
+}'''
+
+[[proof]]
+id = "ap-4"
+test = "rs:host/tests/approval.rs > a_long_chain_of_gates_does_not_grow_the_stack"
+origin = "harness/native/sandbox-spawner/host/src/approval.rs:3"
+behavior = "判斷本身不遞迴，很長的閘門鏈也判得完"
+mutation = "ap-decide-recursive"
+why = "堆疊爆掉是整個測試行程當掉，不會紅在任何一個斷言；能讓它的斷言紅的改壞（判錯結果）弄壞的不是「不長堆疊」"
+asserts = 1
+proved = "無：改壞後行程當掉，沒有斷言會紅"
+verdict = "uncertain"
