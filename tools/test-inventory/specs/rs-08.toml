@@ -712,6 +712,206 @@ path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
 old = "pub const THREAD_BACKOFF_FORGET: Duration = Duration::from_millis(60_000);"
 new = "pub const THREAD_BACKOFF_FORGET: Duration = Duration::from_millis(45_000);"
 
+[[mutation]]
+id = "evicted-counts-as-failure"
+how = "thread_down 排除的死因漏了逐出"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if !matches!(cause, DeathCause::Evicted | DeathCause::Shutdown) {"
+new = "if !matches!(cause, DeathCause::Shutdown) {"
+
+[[mutation]]
+id = "spawn-failure-only-tells-front"
+how = "不成對起不來時只回 down，沒走記帳那條路"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    Some(thread) => self.thread_down(thread, DeathCause::Crash),\n"
+new = "                    Some(thread) => self.tell_front(&FrontEvent::Down {\n                        thread_id: thread,\n                        cause: DeathCause::Crash,\n                    }),\n"
+
+[[mutation]]
+id = "conversation-exit-only-tells-front"
+how = "對話行程收屍時只回 down，沒走記帳那條路"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            Some(thread) => self.thread_down(thread, cause),\n            None if !matches!"
+new = "            Some(thread) => self.tell_front(&FrontEvent::Down {\n                thread_id: thread,\n                cause,\n            }),\n            None if !matches!"
+
+[[mutation]]
+id = "gate-skips-thread-with-composition"
+how = "閘只擋還沒有任何組合行程的 thread，留著沒有葉子的那一對放行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            .filter(|entry| now < entry.until)\n        {"
+new = "            .filter(|entry| {\n                now < entry.until\n                    && !self\n                        .compositions\n                        .iter()\n                        .any(|p| p.thread.as_ref() == Some(&thread))\n            })\n        {"
+
+[[mutation]]
+id = "pair-start-failure-only-tells-front"
+how = "成對起不來時只回 down，沒走記帳那條路"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "                    Some(thread) => self.thread_down(thread, DeathCause::Crash),\n"
+new = "                    Some(thread) => self.tell_front(&FrontEvent::Down {\n                        thread_id: thread,\n                        cause: DeathCause::Crash,\n                    }),\n"
+
+[[mutation]]
+id = "composition-exit-only-tells-front"
+how = "組合行程收屍時只回 down，沒走記帳那條路"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "                Some(thread) => self.thread_down(thread, cause),\n"
+new = "                Some(thread) => self.tell_front(&FrontEvent::Down {\n                    thread_id: thread,\n                    cause,\n                }),\n"
+
+[[mutation]]
+id = "gate-replies-fixed-cause"
+how = "閘回 down 時死因寫死成 crash，沒用表裡記的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                thread_id: thread,\n                cause,\n            });\n            return;\n        }\n        if let Some(index)"
+new = "                thread_id: thread,\n                cause: DeathCause::Crash,\n            });\n            return;\n        }\n        if let Some(index)"
+
+[[mutation]]
+id = "later-failures-open-no-window"
+how = "第二次起的失敗沒用上次算好的等待，窗長 0"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                entry.failures.saturating_add(1),\n                entry.next_wait,"
+new = "                entry.failures.saturating_add(1),\n                Duration::ZERO,"
+
+[[mutation]]
+id = "gate-only-when-room"
+how = "閘只在名額還有空時擋"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            .filter(|entry| now < entry.until)\n        {"
+new = "            .filter(|entry| now < entry.until && self.conversations.len() < self.capacity as usize)\n        {"
+
+[[mutation]]
+id = "gate-audits-every-request"
+how = "被擋的每個請求都寫一行稽核"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let first = !std::mem::replace(&mut entry.noted, true);"
+new = "let first = !entry.noted;"
+
+[[mutation]]
+id = "gate-lets-warm-through"
+how = "池裡有預熱行程時閘放行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            .filter(|entry| now < entry.until)\n        {"
+new = "            .filter(|entry| now < entry.until && !self.conversations.iter().any(|c| c.warm()))\n        {"
+
+[[mutation]]
+id = "table-bound-off-by-one"
+how = "表滿的判斷寫成超過才丟"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if self.thread_backoff.len() >= args::THREAD_BACKOFF_ENTRIES\n"
+new = "if self.thread_backoff.len() > args::THREAD_BACKOFF_ENTRIES\n"
+
+[[mutation]]
+id = "gate-before-shutdown"
+how = "停機判斷讓給閘：表上有紀錄的 thread 停機中也走閘"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if self.shutting_down {\n            self.tell_front(&FrontEvent::Down {\n                thread_id: thread,"
+new = "        if self.shutting_down && !self.thread_backoff.contains_key(&thread) {\n            self.tell_front(&FrontEvent::Down {\n                thread_id: thread,"
+
+[[mutation]]
+id = "thread-backoff-borrows-warm-variable"
+how = "每條 thread 的退避用了預熱池的那個變數"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        let start = self.backoff_start();\n        let cap"
+new = "        let start = self.warm_backoff;\n        self.warm_backoff = (start * 2).min(args::WARM_BACKOFF_MAX);\n        let cap"
+
+[[mutation]]
+id = "serve-pending-inverted-take-warm"
+how = "起排著的時，拿預熱的判斷寫反：拿不到的反而不起"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            if !self.take_warm(&thread, open) {\n                self.start_conversation"
+new = "            if self.take_warm(&thread, open) {\n                self.start_conversation"
+
+[[mutation]]
+id = "window-keeps-queued"
+how = "開窗後漏了把這條從隊伍拿掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                self.pending.retain(|(queued, _)| *queued != thread);\n"
+new = ""
+
+[[mutation]]
+id = "queue-removed-without-window"
+how = "沒有窗（until 等於現在）也把排著的拿掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                .is_some_and(|e| now < e.until)\n"
+new = "                .is_some_and(|e| now <= e.until)\n"
+
+[[mutation]]
+id = "gate-counts-per-process"
+how = "閘的上限變成每個行程各數各的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "        if self.held.len() < self.limit as usize {\n            self.held.push(ticket);"
+new = "        if self.held.iter().filter(|t| t.pid == ticket.pid).count() < self.limit as usize {\n            self.held.push(ticket);"
+
+[[mutation]]
+id = "exit-does-not-reclaim-slots"
+how = "收屍時漏了收回名額"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        self.reclaim_model_requests(pid);\n"
+new = ""
+
+[[mutation]]
+id = "compositions-are-unreachable"
+how = "判誰收得到框時漏了組合行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "    conversations.iter().any(|c| open(&c.proc)) || compositions.iter().any(|p| open(&p.proc))"
+new = "    let _ = compositions;\n    conversations.iter().any(|c| open(&c.proc))"
+
+[[mutation]]
+id = "timer-skips-gate-expiry"
+how = "計時器那一輪漏了判排隊逾時"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        self.expire_model_requests(now);\n"
+new = ""
+
+[[mutation]]
+id = "handoff-ignores-reachable"
+how = "交名額時不看對方收不收得到"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "            if !reachable(waiter.ticket.pid) {\n                continue;\n            }\n"
+new = "            let _ = &reachable;\n"
+
+[[mutation]]
+id = "hears-ignores-stop"
+how = "判收不收得到時漏看是不是已經開始收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "proc.pid == pid && proc.stop.is_none() && !proc.chan.write_closed()"
+new = "proc.pid == pid && !proc.chan.write_closed()"
+
+[[mutation]]
+id = "hears-ignores-write-closed"
+how = "判收不收得到時漏看寫端是否已關"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "proc.pid == pid && proc.stop.is_none() && !proc.chan.write_closed()"
+new = "proc.pid == pid && proc.stop.is_none()"
+
+[[mutation]]
+id = "no-gate-acquire-unanswered"
+how = "沒開閘時 acquire 沒有回答"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
+old = "            (None, ConversationReport::Acquire { request }) => vec![Answer::Granted(Ticket {\n                pid,\n                request: *request,\n            })],\n"
+new = "            (None, ConversationReport::Acquire { .. }) => Vec::new(),\n"
+
 [[proof]]
 id = "u-001"
 test = "rs:src/lib.rs > supervisor::tests::pace_measures_a_stop_anywhere_in_the_round"
@@ -1721,6 +1921,341 @@ why = "45 秒 < 2×30 秒"
 at = "src/supervisor/mod.rs:5651"
 asserts = 1
 proved = "常數之間的關係"
+
+[[proof]]
+id = "u-090"
+test = "rs:src/lib.rs > supervisor::tests::only_a_threads_own_deaths_count_as_failures"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "逐出與停機不記這條 thread 的失敗，其他死因記"
+mutation = "evicted-counts-as-failure"
+why = "evicted 那一筆進了表"
+at = "src/supervisor/mod.rs:5669"
+asserts = 2
+rows = 8
+proved = "evicted 那一筆"
+
+[[proof]]
+id = "u-091"
+test = "rs:src/lib.rs > supervisor::tests::a_failed_unpaired_spawn_is_counted"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "不成對的行程沒起成記一次失敗，死因 crash"
+mutation = "spawn-failure-only-tells-front"
+why = "表裡沒有這一筆，輔助函式 entry 直接 panic"
+at = "src/supervisor/mod.rs:5683"
+top = "src/supervisor/mod.rs:5489"
+at_note = "紅在輔助函式的 panic（表裡沒有這一筆），回溯指到這一行；它驗的就是有沒有記"
+asserts = 1
+proved = "有記這一筆"
+
+[[proof]]
+id = "u-092"
+test = "rs:src/lib.rs > supervisor::tests::an_unpaired_conversation_exit_is_counted"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "不成對的對話行程死了記一次失敗，帶它的死因"
+mutation = "conversation-exit-only-tells-front"
+why = "表裡沒有這一筆，entry panic"
+at = "src/supervisor/mod.rs:5695"
+top = "src/supervisor/mod.rs:5489"
+at_note = "紅在輔助函式的 panic（表裡沒有這一筆），回溯指到這一行；它驗的就是有沒有記"
+asserts = 2
+proved = "有記這一筆"
+
+[[proof]]
+id = "u-093"
+test = "rs:src/lib.rs > supervisor::tests::a_gated_ensure_does_not_refill_a_leafless_pair"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "窗內的 ensure 不替留著的組合行程補葉子，只回 down"
+mutation = "gate-skips-thread-with-composition"
+why = "有組合行程就不擋，走補葉子，沒回 down"
+at = "src/supervisor/mod.rs:5718"
+at_note = "only_down 有 #[track_caller]，裡面的 assert_eq 失敗就指到這一行"
+asserts = 6
+proved = "窗內只回一則 down"
+
+[[proof]]
+id = "u-094"
+test = "rs:src/lib.rs > supervisor::tests::a_failed_pair_start_is_counted"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "一對沒起成記一次失敗"
+mutation = "pair-start-failure-only-tells-front"
+why = "表裡沒有這一筆，entry panic"
+at = "src/supervisor/mod.rs:5732"
+top = "src/supervisor/mod.rs:5489"
+at_note = "紅在輔助函式的 panic（表裡沒有這一筆），回溯指到這一行；它驗的就是有沒有記"
+asserts = 2
+proved = "有記這一筆"
+
+[[proof]]
+id = "u-095"
+test = "rs:src/lib.rs > supervisor::tests::a_composition_exit_is_counted"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "組合行程死了記一次失敗，帶它的死因"
+mutation = "composition-exit-only-tells-front"
+why = "表裡沒有這一筆，entry panic"
+at = "src/supervisor/mod.rs:5744"
+top = "src/supervisor/mod.rs:5489"
+at_note = "紅在輔助函式的 panic（表裡沒有這一筆），回溯指到這一行；它驗的就是有沒有記"
+asserts = 2
+proved = "有記這一筆"
+
+[[proof]]
+id = "u-096"
+test = "rs:src/lib.rs > supervisor::tests::a_pair_dying_counts_once_in_either_order"
+origin = "harness/native/sandbox-spawner/README.md:116"
+behavior = "一對不管誰先死，這條只記一次、前台只收一則 down"
+mutation = "composition-counts-even-if-leaf-collecting"
+why = "組合行程先收屍那一個順序記了兩次"
+at = "src/supervisor/mod.rs:5764"
+asserts = 2
+rows = 2
+proved = "組合行程先死那一筆只記一次"
+
+[[proof]]
+id = "u-097"
+test = "rs:src/lib.rs > supervisor::tests::the_gate_answers_with_the_recorded_cause"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "閘回的 down 帶上一次的死因"
+mutation = "gate-replies-fixed-cause"
+why = "表裡是 memory，回的是 crash"
+at = "src/supervisor/mod.rs:5778"
+at_note = "only_down 有 #[track_caller]，裡面的 assert_eq 失敗就指到這一行"
+asserts = 0
+proved = "回的死因是 memory"
+
+[[proof]]
+id = "u-098"
+test = "rs:src/lib.rs > supervisor::tests::the_gate_down_follows_the_death_notice"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "收屍送出 down 之後，窗內再來的 ensure 被閘回一則 down"
+mutation = "later-failures-open-no-window"
+why = "第二次失敗沒有窗，最後的 ensure 去起新行程，只有收屍那一則 down"
+at = "src/supervisor/mod.rs:5791"
+asserts = 3
+proved = "收屍與閘各一則 down"
+
+[[proof]]
+id = "u-099"
+test = "rs:src/lib.rs > supervisor::tests::a_gated_ensure_makes_no_room_and_queues_nothing"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "窗內被擋的 ensure 不排隊、不讓位、不收任何行程"
+mutation = "gate-only-when-room"
+why = "名額滿時不擋，排隊並送 drain，沒回 down"
+at = "src/supervisor/mod.rs:5818"
+at_note = "only_down 有 #[track_caller]，裡面的 assert_eq 失敗就指到這一行"
+asserts = 2
+proved = "回了 down 而不是排隊讓位"
+
+[[proof]]
+id = "u-100"
+test = "rs:src/lib.rs > supervisor::tests::one_audit_line_per_window"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "每個窗只寫一行 backoff 稽核"
+mutation = "gate-audits-every-request"
+why = "noted 永遠沒設，五個請求寫五行"
+at = "src/supervisor/mod.rs:5839"
+asserts = 4
+proved = "一個窗一行"
+
+[[proof]]
+id = "u-101"
+test = "rs:src/lib.rs > supervisor::tests::a_gated_ensure_leaves_the_warm_pool_alone"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "窗內的 ensure 不拿預熱池的行程"
+mutation = "gate-lets-warm-through"
+why = "預熱行程被指派給 t"
+at = "src/supervisor/mod.rs:5875"
+asserts = 2
+proved = "預熱行程仍沒有 thread"
+
+[[proof]]
+id = "u-102"
+test = "rs:src/lib.rs > supervisor::tests::the_table_is_bounded_and_expires"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "表最多 4096 條，滿了丟最舊的"
+mutation = "table-bound-off-by-one"
+why = "表長到 4097"
+at = "src/supervisor/mod.rs:5890"
+asserts = 4
+proved = "表長不超過上限"
+
+[[proof]]
+id = "u-103"
+test = "rs:src/lib.rs > supervisor::tests::shutdown_is_answered_before_the_gate"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:12"
+behavior = "停機中的 ensure 一律回 down(shutdown)，閘在它後面"
+mutation = "gate-before-shutdown"
+why = "有紀錄的 thread 停機中走閘，回的是 memory"
+at = "src/supervisor/mod.rs:5915"
+at_note = "only_down 有 #[track_caller]，裡面的 assert_eq 失敗就指到這一行"
+asserts = 1
+proved = "回的是 shutdown"
+
+[[proof]]
+id = "u-104"
+test = "rs:src/lib.rs > supervisor::tests::the_warm_backoff_and_the_thread_table_are_independent"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "每條 thread 的退避與預熱池的退避各算各的"
+mutation = "thread-backoff-borrows-warm-variable"
+why = "note_thread_failure 改到了 warm_backoff"
+at = "src/supervisor/mod.rs:5926"
+asserts = 2
+proved = "thread 失敗不動預熱退避"
+
+[[proof]]
+id = "u-105"
+test = "rs:src/lib.rs > supervisor::tests::a_queued_thread_without_a_window_is_started_by_serve_pending"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "已經排在隊伍裡、表上沒有窗的 thread，名額出來照起"
+mutation = "serve-pending-inverted-take-warm"
+why = "沒有預熱的可拿就沒起"
+at = "src/supervisor/mod.rs:5943"
+asserts = 3
+proved = "起了一個"
+
+[[proof]]
+id = "u-106"
+test = "rs:src/lib.rs > supervisor::tests::an_unpaired_thread_queued_during_a_drain_is_not_restarted_when_its_death_opens_a_window"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "排著的 thread 自己的行程死了開出窗，從隊伍拿掉，serve_pending 不替它起"
+mutation = "window-keeps-queued"
+why = "隊伍裡的還在，serve_pending 又起了一個（pending 因此空掉，紅在行程數那一行）"
+at = "src/supervisor/mod.rs:5967"
+asserts = 4
+proved = "沒有替它起新的"
+
+[[proof]]
+id = "u-107"
+test = "rs:src/lib.rs > supervisor::tests::a_paired_thread_queued_during_a_drain_is_not_refilled_when_its_death_opens_a_window"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "成對：開出窗之後 serve_pending 不替排著的補葉子"
+mutation = "window-keeps-queued"
+why = "serve_pending 補了葉子，組合行程不再是 Leafless"
+at = "src/supervisor/mod.rs:5987"
+asserts = 4
+proved = "組合行程仍沒有葉子"
+
+[[proof]]
+id = "u-108"
+test = "rs:src/lib.rs > supervisor::tests::a_thread_queued_during_a_drain_is_restarted_when_its_first_failure_opens_no_window"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "第一次失敗沒有窗，排著的照起"
+mutation = "queue-removed-without-window"
+why = "第一次失敗就被拿掉，沒起"
+at = "src/supervisor/mod.rs:6007"
+asserts = 3
+proved = "照起"
+
+[[proof]]
+id = "u-109"
+test = "rs:src/lib.rs > supervisor::tests::a_failure_that_opens_a_window_takes_the_thread_out_of_the_queue"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "開了窗的 thread 從隊伍拿掉，別的不動"
+mutation = "window-keeps-queued"
+why = "t 還在隊伍裡"
+at = "src/supervisor/mod.rs:6025"
+asserts = 3
+proved = "第二次開窗後只剩 u"
+
+[[proof]]
+id = "u-110"
+test = "rs:src/lib.rs > supervisor::tests::two_conversations_share_one_machine_wide_limit"
+origin = "harness/native/sandbox-spawner/README.md:70"
+behavior = "名額是全機的，兩條對話加總不超過上限"
+mutation = "gate-counts-per-process"
+why = "B 的第二個 acquire 當場給了（它自己只拿 1 個）"
+at = "src/supervisor/mod.rs:6128"
+asserts = 6
+proved = "第三個排隊"
+
+[[proof]]
+id = "u-111"
+test = "rs:src/lib.rs > supervisor::tests::a_killed_holder_gives_its_slot_to_the_head_of_the_queue"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:8"
+behavior = "持有名額的行程結束，收屍時收回、交給隊首"
+mutation = "exit-does-not-reclaim-slots"
+why = "B 沒拿到"
+at = "src/supervisor/mod.rs:6169"
+asserts = 5
+proved = "B 拿到名額"
+
+[[proof]]
+id = "u-112"
+test = "rs:src/lib.rs > supervisor::tests::a_composition_holds_and_gives_back_slots_too"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:8"
+behavior = "組合行程的 acquire 照給，死了照收回"
+mutation = "compositions-are-unreachable"
+why = "組合行程要名額沒人回"
+at = "src/supervisor/mod.rs:6196"
+asserts = 3
+proved = "組合行程拿得到名額"
+
+[[proof]]
+id = "u-113"
+test = "rs:src/lib.rs > supervisor::tests::a_request_queued_past_the_wait_times_out_on_the_timer"
+origin = "harness/native/sandbox-spawner/README.md:70"
+behavior = "排超過等待上限的回 timed-out，由計時器判"
+mutation = "timer-skips-gate-expiry"
+why = "期限到了沒有回任何東西，走到 match 的 other 臂"
+at = "src/supervisor/mod.rs:6243"
+at_note = "match 的另一臂就是「沒收到預期的 timed-out」的斷言"
+asserts = 6
+proved = "到期回 timed-out"
+
+[[proof]]
+id = "u-114"
+test = "rs:src/lib.rs > supervisor::tests::at_shutdown_queued_requests_of_a_stopping_process_end_without_a_slot"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:9"
+behavior = "停機中收不到框的行程，排著的丟掉、不交名額"
+mutation = "handoff-ignores-reachable"
+why = "A 還名額時交給了在收的 B"
+at = "src/supervisor/mod.rs:6283"
+asserts = 4
+proved = "沒交出名額"
+
+[[proof]]
+id = "u-115"
+test = "rs:src/lib.rs > supervisor::tests::a_process_being_stopped_with_frames_still_queued_gets_no_slot"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:9"
+behavior = "開始收、寫端還沒關的行程也不給名額"
+mutation = "hears-ignores-stop"
+why = "B 被當成收得到，拿到名額"
+at = "src/supervisor/mod.rs:6318"
+asserts = 5
+proved = "沒交出名額"
+
+[[proof]]
+id = "u-116"
+test = "rs:src/lib.rs > supervisor::tests::a_process_whose_control_channel_no_longer_writes_gets_no_slot"
+origin = "harness/native/sandbox-spawner/src/supervisor/gate.rs:9"
+behavior = "寫端已關、還沒開始收的行程不給名額"
+mutation = "hears-ignores-write-closed"
+why = "B 被當成收得到，拿到名額"
+at = "src/supervisor/mod.rs:6344"
+asserts = 4
+proved = "沒交出名額"
+
+[[proof]]
+id = "u-117"
+test = "rs:src/lib.rs > supervisor::tests::without_the_flag_there_is_no_gate"
+origin = "harness/native/sandbox-spawner/README.md:70"
+behavior = "沒給 --model-requests 時 acquire 當場給、不記帳"
+mutation = "no-gate-acquire-unanswered"
+why = "沒回任何東西"
+at = "src/supervisor/mod.rs:6363"
+asserts = 2
+rows = 3
+proved = "第一筆 acquire 當場給"
+
+[[proof]]
+id = "u-118"
+test = "rs:src/lib.rs > supervisor::tests::the_first_failure_of_a_thread_opens_no_window"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "一條 thread 第一次失敗不開窗，前台重送的那一次 ensure 照常起"
+mutation = "first-failure-opens-window"
+why = "第一次失敗就有 1 秒的窗"
+at = "src/supervisor/mod.rs:5529"
+asserts = 3
+proved = "第一次失敗的窗長是 0"
 [[note]]
 run = "rs-08-0022"
 why = "自檢不比 phase 之後 check_pairs 正常返回，測試紅是因為 should_panic 沒等到 panic；這種紅沒有任何 panic 位置，prove.py 定不出行號。換別種改壞再試"
