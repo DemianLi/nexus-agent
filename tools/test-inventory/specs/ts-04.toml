@@ -525,6 +525,7 @@ origin = "harness/packages/nexus-core/src/config-schema.ts:25"
 behavior = "別的節點多一條沒宣告的 `refine` 要紅"
 mutation = "cf-any-declaration-covers"
 why = "guidance 有宣告，startActive 的 refine 也跟著放行，回空陣列"
+literal_note = "`refine` 是產品裡限制種類的名字（`ConfigSchemaLossKind`），改壞是對整個種類放行，不是認這個案例"
 at = "src/kernel-conformance-config-form.test.ts:200"
 asserts = 1
 proved = "唯一的斷言"
@@ -1004,3 +1005,7 @@ why = "`onResult` 回 undefined 被報沒量到"
 at = "src/kernel-conformance-hooks.test.ts:388"
 asserts = 1
 proved = "唯一的斷言"
+
+[[note]]
+run = "ts-04-0029"
+why = "紅在 `at`，但改壞多了字面值 `refine` 而沒寫 `literal_note`，`check.py` 不收。補上理由重跑，改壞沒動"
