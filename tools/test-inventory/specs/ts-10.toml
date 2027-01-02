@@ -751,3 +751,106 @@ why = "記憶永遠對不上時，第一條對話之後 apply 就是 3 次，紅
 [[note]]
 run = "ts-10-0044"
 why = "在 PluginTree.dispose 裡回報，serve 正常關機時這條路沒有寫到紀錄（收樹在紀錄器收尾之後，或根本沒走到），紀錄沒變所以綠。換成在 serve 的 close 裡、紀錄器 flush 之前補寫"
+
+# ── per-thread.integration.serve-echo-on-tree.test.ts（6 條）──
+
+[[mutation]]
+id = "thread-reads-startup-list"
+how = "每條 thread 沒有重讀清單，沿用這個行程啟動時讀的那一份"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "      const loaded = await options.load(warn);\n      options.onGaps?.(gapsOf(loaded.dropped));"
+new = "      const loaded = options.startup;\n      options.onGaps?.(gapsOf(loaded.dropped));"
+
+[[mutation]]
+id = "startup-drops-stay-dropped"
+how = "讀清單那一步在啟動掉了的列之後一直停用，宣告改了也不放回來"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "if (!stillKnownAssembly(loaded, key)) return entry;"
+new = "if (!stillKnownAssembly(loaded, key) && !startupDroppedIds.has(row.id)) return entry;"
+
+[[mutation]]
+id = "trial-drops-stay-dropped"
+how = "啟動試組掉過的列之後一直停用，宣告改了也不重試"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "if (!stillKnownAssembly(loaded, key)) return entry;"
+new = "if (!stillKnownAssembly(loaded, key) && !assemblyIds.has(row.id)) return entry;"
+
+[[mutation]]
+id = "contract-message-loses-reason"
+how = "契約不相容掉列時，訊息沒帶是哪個服務、哪個版本"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "return { kind: 'dropped', stage: 'requires', message: contract.message };"
+new = "return { kind: 'dropped', stage: 'requires', message: '契約不相容' };"
+
+[[proof]]
+id = "ee-e"
+test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > E：寫入口停用 echo，serve 的下一條 thread 沒有它，啟用就回來 > 紀錄 +1 行、出貨檔位元組不變；寫入之後立刻開的 thread 就看到新狀態"
+origin = "docs/internals/plugin-contract.md:130"
+behavior = "寫入口停用之後立刻開的下一條 thread 就沒有那顆插件"
+mutation = "thread-reads-startup-list"
+why = "b 用的是停用之前讀的清單，echo 還叫得到"
+at = "src/per-thread.integration.serve-echo-on-tree.test.ts:131"
+asserts = 8
+proved = "停用後下一條 thread 沒有 echo"
+
+[[proof]]
+id = "ee-f"
+test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > F：改前綴，serve 的下一條 thread 是新值 > 改了就是新值、還原就回舊值；寫入之後立刻開的 thread 就看到"
+origin = "docs/internals/plugin-contract.md:130"
+behavior = "設定改了，下一條 thread 看到新值"
+mutation = "thread-reads-startup-list"
+why = "b 用的是改之前讀的清單，回聲還是舊前綴"
+at = "src/per-thread.integration.serve-echo-on-tree.test.ts:149"
+asserts = 3
+proved = "第 2 個：b 看到新前綴"
+
+[[proof]]
+id = "ee-c1"
+test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > C：echo 在啟動試組就掉了 > 設定驗不過：不重試的那一列，用寫入口改回合法值後下一條 thread 重試、echo 回來，樹上那一列不會回不來"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:25"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "啟動時因設定掉的列，宣告改了之後下一條 thread 重試"
+mutation = "startup-drops-stay-dropped"
+why = "改回合法值之後 echo 仍被停用，b 叫不到"
+at = "src/per-thread.integration.serve-echo-on-tree.test.ts:184"
+asserts = 8
+proved = "改回合法值後 b 叫得到新前綴"
+
+[[proof]]
+id = "ee-c2"
+test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > C：echo 在啟動試組就掉了 > 設定改回「原來的」宣告（還原成繼承值）也能重試：紀錄裡的覆蓋拿掉後 echo 回來"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:25"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "還原成繼承值也算宣告改了，下一條 thread 重試"
+mutation = "startup-drops-stay-dropped"
+why = "config-reset 之後 echo 仍被停用"
+at = "src/per-thread.integration.serve-echo-on-tree.test.ts:209"
+asserts = 2
+proved = "第 2 個：b 叫得到 echo"
+
+[[proof]]
+id = "ee-c3"
+test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > C：echo 在啟動試組就掉了 > 試組在 apply 掉了（設定驗得過）：不重試，寫入口改了宣告後下一條 thread 重試、echo 回來"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:25"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "試組在 apply 掉的列，宣告改了之後下一條 thread 重試"
+mutation = "trial-drops-stay-dropped"
+why = "改了宣告之後這一列仍被停用，b 叫不到"
+at = "src/per-thread.integration.serve-echo-on-tree.test.ts:259"
+asserts = 11
+proved = "改宣告後 b 叫得到"
+
+[[proof]]
+id = "ee-k"
+test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > C：echo 在啟動試組就掉了 > 契約不相容：那一列在啟動就掉在 requires，日誌指名原因，echo 與 serve 其餘照常"
+origin = "docs/internals/plugin-contract.md:457"
+behavior = "版本不合掉在 requires 時，訊息指名服務與版本"
+mutation = "contract-message-loses-reason"
+why = "訊息不帶服務與版本，正規式對不上"
+at = "src/per-thread.integration.serve-echo-on-tree.test.ts:299"
+asserts = 2
+proved = "第 1 個：日誌指名原因"
