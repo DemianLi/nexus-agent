@@ -1966,11 +1966,11 @@ test = "rs:src/lib.rs > supervisor::tests::a_gated_ensure_does_not_refill_a_leaf
 origin = "harness/native/sandbox-spawner/README.md:78"
 behavior = "窗內的 ensure 不替留著的組合行程補葉子，只回 down"
 mutation = "gate-skips-thread-with-composition"
-why = "有組合行程就不擋，走補葉子，沒回 down"
-at = "src/supervisor/mod.rs:5718"
+why = "有組合行程就不擋，走補葉子；這條測試沒建 run 目錄，葉子起不來、照樣回一則 down(crash)（5718 照過），但這一對已經離開 Leafless"
+at = "src/supervisor/mod.rs:5719"
 at_note = "only_down 有 #[track_caller]，裡面的 assert_eq 失敗就指到這一行"
 asserts = 6
-proved = "窗內只回一則 down"
+proved = "窗內沒有去補葉子：一對仍是 Leafless"
 
 [[proof]]
 id = "u-094"
@@ -2029,7 +2029,7 @@ origin = "harness/native/sandbox-spawner/README.md:78"
 behavior = "收屍送出 down 之後，窗內再來的 ensure 被閘回一則 down"
 mutation = "later-failures-open-no-window"
 why = "第二次失敗沒有窗，最後的 ensure 去起新行程，只有收屍那一則 down"
-at = "src/supervisor/mod.rs:5791"
+at = "src/supervisor/mod.rs:5794"
 asserts = 3
 proved = "收屍與閘各一則 down"
 
@@ -2097,7 +2097,7 @@ origin = "harness/native/sandbox-spawner/README.md:78"
 behavior = "每條 thread 的退避與預熱池的退避各算各的"
 mutation = "thread-backoff-borrows-warm-variable"
 why = "note_thread_failure 改到了 warm_backoff"
-at = "src/supervisor/mod.rs:5926"
+at = "src/supervisor/mod.rs:5929"
 asserts = 2
 proved = "thread 失敗不動預熱退避"
 
@@ -2129,10 +2129,10 @@ test = "rs:src/lib.rs > supervisor::tests::a_paired_thread_queued_during_a_drain
 origin = "harness/native/sandbox-spawner/README.md:78"
 behavior = "成對：開出窗之後 serve_pending 不替排著的補葉子"
 mutation = "window-keeps-queued"
-why = "serve_pending 補了葉子，組合行程不再是 Leafless"
-at = "src/supervisor/mod.rs:5987"
+why = "t 還排在隊伍裡（這時 make_room 先收沒有葉子的組合行程讓位，收完就會替 t 起新的一對），pending 不是空的"
+at = "src/supervisor/mod.rs:5986"
 asserts = 4
-proved = "組合行程仍沒有葉子"
+proved = "開窗後 t 不在隊伍裡"
 
 [[proof]]
 id = "u-108"
@@ -2279,3 +2279,19 @@ why = "紅在預期的行，但 why 寫 failures 5 不對：實得 3。門檻是
 [[note]]
 run = "rs-08-0092"
 why = "要改的 at 沒改到：產生規格的小程式把行號往上推回 assert! 開頭（5448），這一次實跑紅在 5449，跟 0082 一樣。把 at 寫成 5449 重跑"
+
+[[note]]
+run = "rs-08-0100"
+why = "紅在 5719 不是 5718：閘放過之後走補葉子，這條測試沒建 run 目錄，葉子起不來，thread_down 照樣回一則 down(crash)，所以 only_down 過了；紅的是緊接著的「仍是 Leafless」。這就是「沒有補葉子」要驗的，改 at 與 why"
+
+[[note]]
+run = "rs-08-0105"
+why = "紅在 5986（pending 是空的）不是 5987：開窗沒把 t 拿掉時，make_room 會收掉沒有葉子的組合行程讓名額，t 留在隊伍裡等它收完，所以不是當場補葉子。t 不在隊伍裡就是「不會替它補」要驗的，改 at 與 why"
+
+[[note]]
+run = "rs-08-0119"
+why = "紅在 5794 是對的那個斷言（收屍與閘各一則 down）；預期寫成 5791 是行號換算抓到同一段文字較早出現的那個斷言。改 at"
+
+[[note]]
+run = "rs-08-0121"
+why = "紅在 5929 的 assert_eq!；5926 是取值的 let，不是斷言，是行號換算抓錯。改 at"
