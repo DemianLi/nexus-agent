@@ -59,3 +59,103 @@ why = "0x20000000000003 是平手且尾數是奇數，要進位到 …996；捨�
 at = "host/src/credentials/scalar.rs:236"
 asserts = 3
 proved = "第 2 個：平手進到偶數"
+
+# ── composition/approval_port.rs ──
+
+[[mutation]]
+id = "ap-full-drops-newest"
+how = "帳本滿了丟掉的是最新那一格，不是最舊的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs"
+old = "        queue.pop_front();"
+new = "        queue.pop_back();"
+
+[[proof]]
+id = "ap-1"
+test = "rs:host/src/lib.rs > composition::approval_port::tests::a_full_ledger_forgets_the_oldest_judgement"
+origin = "none"
+origin_note = "帳本上限（MAX_PENDING=256）與滿了丟最舊的，文件、README 與程式註解都沒寫；approval_port.rs 檔頭第 9 行講的是閘門鏈的上限，不是帳本"
+behavior = "判過的紀錄滿了，丟最舊的那一格"
+mutation = "ap-full-drops-newest"
+why = "丟掉最新的之後，最舊的「0」還在，asked 回 None"
+at = "host/src/composition/approval_port.rs:309"
+asserts = 3
+proved = "第 1 個：最舊的那格已經不在"
+
+[[mutation]]
+id = "ap-disconnect-keeps-judged"
+how = "斷線只清開著的詢問，判過的紀錄留給下一個葉子"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs"
+old = "*ledger = Ledger::default();"
+new = "ledger.open.clear();"
+
+[[proof]]
+id = "ap-2"
+test = "rs:host/src/lib.rs > composition::approval_port::tests::a_disconnected_leaf_takes_its_judgements_with_it"
+origin = "none"
+origin_note = "檔頭第 8 行只寫閘門鏈在葉子斷線時全丟，沒寫帳本裡判過的紀錄；docs/ 也沒有"
+behavior = "葉子斷線，它判過的紀錄一起丟掉"
+mutation = "ap-disconnect-keeps-judged"
+why = "斷線後舊的判斷還在，asked 用得掉它、回 None"
+at = "host/src/composition/approval_port.rs:319"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "ap-low-surrogate-not-replaced"
+how = "只換高位代理的跳脫，漏了低位代理那一段（dc00–dfff）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs"
+old = "b'8' | b'9' | b'a'..=b'f' | b'A'..=b'F', _, _, ..]"
+new = "b'8' | b'9' | b'a' | b'b' | b'A' | b'B', _, _, ..]"
+
+[[proof]]
+id = "ap-3"
+test = "rs:host/src/lib.rs > composition::approval_port::tests::a_lone_surrogate_in_a_line_does_not_hide_it"
+origin = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs:90"
+behavior = "行裡有落單的代理對跳脫時換成 U+FFFD 再解，那一行照樣拿去對帳"
+mutation = "ap-low-surrogate-not-replaced"
+why = "樣本裡落單的是低位代理 \\udfff，沒換掉就整行解不開"
+at = "host/src/composition/approval_port.rs:326"
+asserts = 2
+proved = "第 1 個：含落單代理的行照樣對帳"
+
+[[mutation]]
+id = "ap-missing-id-becomes-empty"
+how = "稽核事件沒有 id 時當成空字串繼續對，沒有當場說出來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs"
+old = "        let Some(id) = data[\"id\"].as_str() else {\n            return Some(format!(\"{kind} 沒有 id\"));\n        };\n"
+new = "        let id = data[\"id\"].as_str().unwrap_or_default();\n"
+
+[[proof]]
+id = "ap-4"
+test = "rs:host/src/lib.rs > composition::approval_port::tests::an_audit_event_without_an_id_does_not_match"
+origin = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs:22"
+behavior = "沒有 id 的稽核事件對不上，而且講的是缺 id"
+mutation = "ap-missing-id-becomes-empty"
+why = "改壞後回的是「approval/decided  沒有開著的詢問」，不是缺 id"
+at = "host/src/composition/approval_port.rs:339"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "ap-unknown-method-judged"
+how = "method 分派的兜底寫成去判，不認得的 method 也當 approval_judge"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs"
+old = "            METHOD_JUDGE => self.judge(payload),\n"
+new = "            m if m != METHOD_GATES => self.judge(payload),\n"
+
+[[proof]]
+id = "ap-5"
+test = "rs:host/src/lib.rs > composition::approval_port::tests::a_method_it_does_not_know_is_refused_not_judged"
+origin = "none"
+origin_note = "檔頭只列兩個 method，沒寫別的 method 怎麼回；pair_protocol.rs:73 講的是橋自己的 unknown_method，不是核准這一層"
+behavior = "不認得的 method 回 unknown_method，不拿去判"
+mutation = "ap-unknown-method-judged"
+why = "approval_other 帶著合法的判斷 payload，被當成 judge 就回 run"
+at = "host/src/composition/approval_port.rs:357"
+asserts = 1
+proved = "唯一的斷言"
