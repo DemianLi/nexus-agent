@@ -1306,6 +1306,12 @@ mod tests {
             &["R 7"],
         ),
         (
+            "收回的核准說明不了多出來的那一行",
+            "R turn\nR call c\nR ask i c\nR end\nR resume\nR cancel i\nR call c\nR err c MCP_UNREACHABLE",
+            &["R 1"],
+        ),
+        ("沒有問題可對的答覆不理", "R turn\nR call c\nR reject i\nR seed", &["R 1"]),
+        (
             "核准對的是 callId 加工具名",
             "R turn\nR call c\nR ask i c mcp__crm__other\nR end\nR seed",
             &["R 1"],
@@ -1842,6 +1848,8 @@ mod tests {
             assert!(after("", code), "{code}");
             assert!(!after("R ask i c", code), "停在核准 {code}");
         }
+        let not_utf8 = CallResult::Error(Some(vec![0xff]));
+        assert_eq!(classify(&not_utf8), Class::Unknown);
     }
 
     #[test]

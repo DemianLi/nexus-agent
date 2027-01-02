@@ -259,6 +259,34 @@ mod tests {
     }
 
     #[test]
+    fn a_line_without_a_field_it_needs_is_ignored() {
+        for (kind, data) in [
+            ("tool/call", r#"{"callId":"c","name":"t"}"#),
+            ("tool/result", r#"{"callId":"c"}"#),
+            ("approval/asked", r#"{"id":"i","toolName":"t"}"#),
+            ("approval/decided", r#"{"id":"i"}"#),
+            ("interrupt/raised", r#"{"interruptId":"i"}"#),
+            (
+                "subagent/catalog",
+                r#"{"childId":"a","callId":"c","mode":"one-shot"}"#,
+            ),
+        ] {
+            assert!(event(kind, data).is_some(), "{kind}");
+            assert_eq!(event(kind, "1"), None, "{kind}");
+            let fields: HashMap<String, String> = serde_json::from_str(data).unwrap();
+            for missing in fields.keys() {
+                let mut rest = fields.clone();
+                rest.remove(missing);
+                let rest = serde_json::to_string(&rest).unwrap();
+                assert_eq!(event(kind, &rest), None, "{kind} 少了 {missing}");
+            }
+        }
+        let child = r#"{"childId":"\ud800","callId":"c","mode":"one-shot"}"#;
+        assert_eq!(event("subagent/catalog", child), None);
+        assert_eq!(event("turn/step", "{}"), None);
+    }
+
+    #[test]
     fn a_reply_says_which_call_ids_it_repeated_and_for_which_tools() {
         let repeated = |fields: &str| {
             let data = format!(r#"{{"message":{{"type":"ai","data":{fields}}}}}"#);
@@ -285,6 +313,9 @@ mod tests {
             );
         }
         assert!(repeated(r#"{"content":"c"}"#).is_empty());
+        assert!(repeated(r#"{"tool_calls":["c","c"]}"#).is_empty());
+        let no_data = event("assistant/message", r#"{"message":{"type":"ai"}}"#);
+        assert!(matches!(no_data, Some(TraceEvent::Step { repeated }) if repeated.is_empty()));
         // 讀不出內容的回覆也是一則：前一則重複的要換掉。
         let unread = event("assistant/message", r#"{"message":"x"}"#);
         let empty = HashMap::new();
