@@ -1044,3 +1044,430 @@ why = "紅了（產品裡 panic，回溯走到測試的呼叫行），但工具�
 [[note]]
 run = "rs-02-0039"
 why = "紅了（產品裡 panic，回溯走到測試的呼叫行），但工具把 host 套件回溯裡的路徑記成 `src/…`、少了 `host/`，對不回測試的行，`at` 是空的。三種看得見 panic 的改壞（pp-12、pp-12b、pp-12c）都一樣，留給覆核的人"
+
+# ── host/src/pair.rs（2 條） ──
+
+[[mutation]]
+id = "pair-readable-is-done"
+how = "有東西可讀也當成沒有要讀的了（事件判斷多含了 POLLIN）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "if hangup[0].revents & libc::POLLHUP != 0 {"
+new = "if hangup[0].revents & (libc::POLLHUP | libc::POLLIN) != 0 {"
+
+[[proof]]
+id = "pair-1"
+test = "rs:host/src/lib.rs > pair::tests::nothing_is_left_only_after_the_end_of_what_was_sent"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:172"
+behavior = "只有整條關了、或關了寫的方向而且讀完了，才算沒有要讀的；不拿走位元組"
+mutation = "pair-readable-is-done"
+why = "還有一個沒讀的位元組就回 true"
+at = "host/src/pair.rs:952"
+asserts = 6
+proved = "第 2 個斷言（有沒讀的）"
+
+[[mutation]]
+id = "pair-pid-first"
+how = "先看有沒有 pid，再看 uid"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = '''
+            _ if theirs != uid => Peer::Stranger {
+                pid,
+                reason: format!("uid 不同（{theirs}）"),
+            },
+            Some(pid) => Peer::Ours(pid),
+            None => unreadable,'''
+new = '''
+            None => unreadable,
+            _ if theirs != uid => Peer::Stranger {
+                pid,
+                reason: format!("uid 不同（{theirs}）"),
+            },
+            Some(pid) => Peer::Ours(pid),'''
+
+[[proof]]
+id = "pair-2"
+test = "rs:host/src/lib.rs > pair::tests::another_uid_and_an_unreadable_peer_are_refused_for_different_reasons"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:288"
+behavior = "拒絕理由分得出 uid 不同與讀不到身分；uid 先看"
+mutation = "pair-pid-first"
+why = "別的 uid 又沒有 pid 時理由變成「讀不到身分」"
+at = "host/src/pair.rs:973"
+asserts = 5
+proved = "第 3 個斷言（uid 先看）"
+origin_note = "出處那行只說理由要寫出來；「uid 先看」只有測試裡的註解寫"
+
+# ── host/src/peer.rs（2 條） ──
+
+[[mutation]]
+id = "peer-pid-from-uid"
+how = "欄位抄錯：pid 取成 uid"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/peer.rs"
+old = '''
+        uid: cred.uid,
+        pid: cred.pid,'''
+new = '''
+        uid: cred.uid,
+        pid: cred.uid as libc::pid_t,'''
+
+[[proof]]
+id = "peer-1"
+test = "rs:host/src/lib.rs > peer::tests::a_connected_socket_reports_the_process_and_user_on_the_other_end"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:8"
+behavior = "連線的身分是對端行程的 `SO_PEERCRED` pid 與 uid"
+mutation = "peer-pid-from-uid"
+why = "pid 變成使用者編號，跟自己的行程號不同"
+at = "host/src/peer.rs:41"
+asserts = 2
+proved = "第 2 個斷言（pid）"
+
+[[mutation]]
+id = "peer-error-is-zero"
+how = "讀取失敗時給一個全零的身分，不回 None"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/peer.rs"
+old = "    let cred = crate::sys::so_peercred(fd).ok()?;"
+new = '''
+    let cred = crate::sys::so_peercred(fd).unwrap_or(libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    });'''
+
+[[proof]]
+id = "peer-2"
+test = "rs:host/src/lib.rs > peer::tests::a_file_that_is_not_a_socket_has_no_peer"
+origin = "harness/native/sandbox-spawner/host/src/peer.rs:8"
+behavior = "讀不到是 None"
+mutation = "peer-error-is-zero"
+why = "`/dev/null` 讀出一個身分"
+at = "host/src/peer.rs:47"
+asserts = 1
+proved = "唯一的斷言"
+
+# ── host/src/session_log/scan.rs（1 條） ──
+
+[[mutation]]
+id = "scan-raw-control"
+how = "字串裡沒跳脫的控制字元放行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/scan.rs"
+old = '''.position(|&byte| byte == b'"' || byte == b'\\' || byte < 0x20)?;'''
+new = '''.position(|&byte| byte == b'"' || byte == b'\\')?;'''
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/scan.rs"
+old = '''
+                _ => return None,
+            }
+        }
+    }
+
+    fn hex4'''
+new = '''
+                byte => out.push(byte),
+            }
+        }
+    }
+
+    fn hex4'''
+
+[[proof]]
+id = "scan-1"
+test = "rs:host/src/lib.rs > session_log::scan::tests::every_truncation_and_bit_flip_scans_like_an_independent_parser"
+origin = "harness/native/sandbox-spawner/host/src/session_log/scan.rs:1"
+behavior = "收的語法同讀方的 `JSON.parse`"
+mutation = "scan-raw-control"
+why = "字串裡有控制字元的行，掃描器收下而參照解析器不收"
+at = "host/src/session_log/scan.rs:377"
+asserts = 9
+proved = "迴圈裡的比對斷言"
+rows = 18
+
+# ── host/src/session_log/trace.rs（3 條） ──
+
+[[mutation]]
+id = "trace-missing-is-ok"
+how = "`isError` 和 `error` 都沒有時當成成功"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/trace.rs"
+old = "(Some(Val::Bool(false)), _) => CallResult::Ok,"
+new = "(Some(Val::Bool(false)), _) | (None, None) => CallResult::Ok,"
+
+[[proof]]
+id = "trace-1"
+test = "rs:host/src/lib.rs > session_log::trace::tests::a_field_it_cannot_read_never_reads_as_a_clean_ending"
+origin = "harness/native/sandbox-spawner/host/src/session_log/trace.rs:13"
+behavior = "讀不出來的結果算錯誤（空字串代碼），不算乾淨收尾"
+mutation = "trace-missing-is-ok"
+why = "只有 `callId` 的結果讀成 Ok"
+at = "host/src/session_log/trace.rs:221"
+asserts = 12
+proved = "第 2 個斷言（兩格都沒有）"
+
+[[mutation]]
+id = "trace-raised-id-default"
+how = "`interrupt/raised` 沒有 id 時當成空字串，不忽略整行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/trace.rs"
+old = '''id: text(&data, "interruptId")?,'''
+new = '''id: text(&data, "interruptId").unwrap_or_default(),'''
+
+[[proof]]
+id = "trace-2"
+test = "rs:host/src/lib.rs > session_log::trace::tests::a_line_without_a_field_it_needs_is_ignored"
+origin = "harness/native/sandbox-spawner/host/src/session_log/trace.rs:1"
+behavior = "要用的欄位少了，整行忽略"
+mutation = "trace-raised-id-default"
+why = "少了 `interruptId` 仍回事件"
+at = "host/src/session_log/trace.rs:281"
+asserts = 5
+proved = "迴圈裡第 3 個斷言，`interrupt/raised` 那一筆"
+rows = 6
+origin_note = "文件與檔頭只寫「其餘的種類一律 None」，沒有寫少欄位怎麼辦"
+
+[[mutation]]
+id = "trace-once-is-repeated"
+how = "只要一次的 callId 也算重複"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/trace.rs"
+old = "tools.retain(|_, tools| tools.len() > 1);"
+new = "tools.retain(|_, tools| !tools.is_empty());"
+
+[[proof]]
+id = "trace-3"
+test = "rs:host/src/lib.rs > session_log::trace::tests::a_reply_says_which_call_ids_it_repeated_and_for_which_tools"
+origin = "harness/native/sandbox-spawner/host/src/session_log/trace.rs:26"
+behavior = "只列要了不只一次的 callId，和每次要的工具"
+mutation = "trace-once-is-repeated"
+why = "只要一次的 `d` 也列進來"
+at = "host/src/session_log/trace.rs:300"
+asserts = 9
+proved = "第 1 個斷言（tool_calls）"
+
+# ── host/src/session_log/writer.rs（3 條） ──
+
+[[mutation]]
+id = "writer-no-truncate"
+how = "寫失敗只 fsync，忘了截回寫前大小"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "if file.set_len(before).and_then(|()| file.sync_all()).is_err() {"
+new = "if { let _ = before; file.sync_all() }.is_err() {"
+
+[[proof]]
+id = "writer-1"
+test = "rs:host/src/lib.rs > session_log::writer::tests::a_failed_append_is_truncated_back_and_can_be_resent"
+origin = "harness/native/sandbox-spawner/host/src/session_log/writer.rs:154"
+behavior = "寫失敗就截回寫前大小，之後重送得上"
+mutation = "writer-no-truncate"
+why = "半行留在檔尾"
+at = "host/src/session_log/writer.rs:480"
+asserts = 4
+proved = "第 2 個斷言（內容回到寫前）"
+
+[[mutation]]
+id = "writer-not-marked-broken"
+how = "截不回去時回了 Broken，卻忘了把狀態記成 Broken"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = '''
+            self.state = State::Broken;
+            return Err(WriterError::Broken);'''
+new = "            return Err(WriterError::Broken);"
+
+[[proof]]
+id = "writer-2"
+test = "rs:host/src/lib.rs > session_log::writer::tests::a_failed_append_that_cannot_be_truncated_back_stops_the_writer"
+origin = "harness/native/sandbox-spawner/host/src/session_log/writer.rs:39"
+behavior = "追加失敗又截不回去，這個寫入器不再寫"
+mutation = "writer-not-marked-broken"
+why = "下一次追加照寫成功"
+at = "host/src/session_log/writer.rs:509"
+asserts = 8
+proved = "第 3 個斷言（之後的追加仍回 Broken）"
+
+[[mutation]]
+id = "writer-sync-error-ignored"
+how = "截回之後 fsync 失敗不管"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "if file.set_len(before).and_then(|()| file.sync_all()).is_err() {"
+new = "if file.set_len(before).map(|()| drop(file.sync_all())).is_err() {"
+
+[[proof]]
+id = "writer-3"
+test = "rs:host/src/lib.rs > session_log::writer::tests::a_truncation_that_cannot_be_synced_stops_the_writer"
+origin = "harness/native/sandbox-spawner/host/src/session_log/writer.rs:39"
+behavior = "截回沒落盤也算截不回去，不再寫"
+mutation = "writer-sync-error-ignored"
+why = "回的是原本的 Io 錯誤，不是 Broken"
+at = "host/src/session_log/writer.rs:536"
+asserts = 4
+proved = "第 2 個斷言（這次回 Broken）"
+origin_note = "出處只寫「截不回去」；fsync 失敗也算，寫在 `persist` 的程式裡"
+
+# ── host/src/sys.rs（1 條） ──
+
+[[mutation]]
+id = "sys-parent-unchecked"
+how = "漏了核父行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/sys.rs"
+old = "if parent_id() != parent {"
+new = "if parent_id() != parent && false {"
+
+[[proof]]
+id = "sys-1"
+test = "rs:host/src/lib.rs > sys::tests::a_child_whose_parent_is_not_the_given_one_is_never_execed"
+origin = "harness/native/sandbox-spawner/host/src/sys.rs:71"
+behavior = "父行程不是給的那一個就讓 spawn 回 ESRCH，程式不跑"
+mutation = "sys-parent-unchecked"
+why = "錯的父行程也起得來"
+at = "host/src/sys.rs:164"
+asserts = 3
+proved = "`expect_err`（不該起得來）"
+at_note = "`expect_err` 就是「不該起得來」的那個檢查"
+
+# ── host/src/wake.rs（5 條） ──
+
+[[mutation]]
+id = "wake-write-blocking"
+how = "寫端忘了設非阻塞"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/wake.rs"
+old = '''
+        set_nonblocking(&write)?;
+'''
+new = ""
+
+[[mutation]]
+id = "wake-write-cloexec-lost"
+how = "寫端的 fd 拿掉 close-on-exec"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/wake.rs"
+old = '''
+        set_nonblocking(&write)?;
+'''
+new = '''
+        set_nonblocking(&write)?;
+        rustix::io::fcntl_setfd(&write, rustix::io::FdFlags::empty())?;
+'''
+
+[[mutation]]
+id = "wake-read-blocking"
+how = "讀端忘了設非阻塞"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/wake.rs"
+old = '''
+        set_nonblocking(&read)?;
+'''
+new = ""
+
+[[mutation]]
+id = "wake-writes-nothing"
+how = "`wake` 寫了空的一段，沒寫那一個位元組"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/wake.rs"
+old = "match (&*self.0).write(&[1]) {"
+new = "match (&*self.0).write(&[]) {"
+
+[[mutation]]
+id = "wake-unwrap-write"
+how = "寫失敗（管道滿了、讀端關了）直接 `unwrap`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/wake.rs"
+old = "match (&*self.0).write(&[1]) {"
+new = "match (&*self.0).write(&[1]).map(Ok::<usize, std::io::Error>).unwrap() {"
+
+[[proof]]
+id = "wake-1"
+test = "rs:host/src/lib.rs > wake::tests::兩端都是_cloexec_與非阻塞"
+origin = "harness/native/sandbox-spawner/host/src/wake.rs:3"
+behavior = "兩端都是 `O_CLOEXEC`、非阻塞"
+mutation = "wake-write-blocking"
+why = "寫端是阻塞的"
+at = "host/src/wake.rs:92"
+asserts = 0
+proved = "`assert_flags` 裡的斷言"
+top = "host/src/wake.rs:85"
+
+[[proof]]
+id = "wake-1b"
+test = "rs:host/src/lib.rs > wake::tests::兩端都是_cloexec_與非阻塞"
+origin = "harness/native/sandbox-spawner/host/src/wake.rs:3"
+behavior = "兩端都是 `O_CLOEXEC`、非阻塞"
+mutation = "wake-write-cloexec-lost"
+why = "寫端沒有 CLOEXEC"
+at = "host/src/wake.rs:92"
+asserts = 0
+proved = "`assert_flags` 裡的斷言"
+top = "host/src/wake.rs:84"
+
+[[proof]]
+id = "wake-1c"
+test = "rs:host/src/lib.rs > wake::tests::兩端都是_cloexec_與非阻塞"
+origin = "harness/native/sandbox-spawner/host/src/wake.rs:3"
+behavior = "兩端都是 `O_CLOEXEC`、非阻塞"
+mutation = "wake-read-blocking"
+why = "讀端是阻塞的"
+at = "host/src/wake.rs:91"
+asserts = 0
+proved = "`assert_flags` 裡的斷言"
+top = "host/src/wake.rs:85"
+
+[[proof]]
+id = "wake-2"
+test = "rs:host/src/lib.rs > wake::tests::叫醒之後可讀_讀乾淨就不可讀"
+origin = "harness/native/sandbox-spawner/host/src/wake.rs:4"
+behavior = "`wake` 之後讀端可讀，`drain` 之後不可讀"
+mutation = "wake-writes-nothing"
+why = "叫醒之後仍不可讀"
+at = "host/src/wake.rs:100"
+asserts = 3
+proved = "第 2 個斷言（叫醒之後可讀）"
+
+[[proof]]
+id = "wake-3"
+test = "rs:host/src/lib.rs > wake::tests::寫滿不卡"
+origin = "harness/native/sandbox-spawner/host/src/wake.rs:4"
+behavior = "管道滿了 `wake` 照樣回，不卡"
+mutation = "wake-write-blocking"
+why = "卡住的寫法只會整條逾時，沒有斷言會紅。試過：寫端不設非阻塞（這一份，逾時）；寫失敗直接 `unwrap`（wake-3b，panic 在產品裡，工具對不回測試的行）。其他讓它紅在斷言的改法弄壞的是「讀乾淨」，不是「不卡」"
+asserts = 2
+proved = "無：改壞後沒有斷言會紅"
+verdict = "uncertain"
+
+[[proof]]
+id = "wake-3b"
+test = "rs:host/src/lib.rs > wake::tests::寫滿不卡"
+origin = "harness/native/sandbox-spawner/host/src/wake.rs:4"
+behavior = "管道滿了 `wake` 照樣回"
+mutation = "wake-unwrap-write"
+why = "同 wake-3"
+asserts = 2
+proved = "無"
+verdict = "uncertain"
+
+[[proof]]
+id = "wake-4"
+test = "rs:host/src/lib.rs > wake::tests::讀端先關_寫端照樣回"
+origin = "harness/native/sandbox-spawner/host/src/wake.rs:5"
+behavior = "讀端先關，`wake` 照樣回"
+mutation = "wake-unwrap-write"
+why = "這條沒有任何斷言，靠「呼叫回得來」；讀端關了就 panic 的改壞會讓它紅在產品裡，沒有測試的斷言行"
+asserts = 0
+proved = "無：沒有斷言"
+verdict = "uncertain"
+
+[[proof]]
+id = "wake-5"
+test = "rs:host/src/lib.rs > wake::tests::waker_先放掉_讀端照樣讀得乾淨"
+origin = "harness/native/sandbox-spawner/host/src/wake.rs:5"
+behavior = "寫端先放掉，讀端照樣 `drain` 得回來"
+mutation = "wake-read-blocking"
+why = "這條沒有任何斷言；`Wake` 自己握著一份寫端，`drain` 能不能回只看讀端非阻塞，壞了是卡住（逾時），不是紅在斷言"
+asserts = 0
+proved = "無：沒有斷言"
+verdict = "uncertain"
