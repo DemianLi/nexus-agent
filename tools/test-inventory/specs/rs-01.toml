@@ -325,25 +325,24 @@ proved = "第 2、3 行收得下"
 at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
 
 [[mutation]]
-id = "oc-used-lines-stay"
-how = "用掉回條時漏了把寫過的行拿掉"
+id = "oc-one-line-uses-whole-receipt"
+how = "寫過一行就把整張回條丟掉，不是只用掉那一行"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs"
-old = "            lines.retain(|line| !used.0.contains(line));\n"
-new = ""
+old = "            lines.retain(|line| !used.0.contains(line));"
+new = "            if lines.iter().any(|line| used.0.contains(line)) { lines.clear(); }"
 
 [[proof]]
 id = "oc-2"
 test = "rs:host/src/lib.rs > composition::outcome_choice::tests::every_current_of_a_question_is_written_once"
 origin = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs:50"
-behavior = "回條裡每一行只准寫一次"
-mutation = "oc-used-lines-stay"
-why = "寫過的那一行還在，第二次寫同一行被收下"
-at = "host/src/composition/outcome_choice.rs:408"
+behavior = "一題的每個 current 各准寫一次"
+mutation = "oc-one-line-uses-whole-receipt"
+why = "寫了 current 9 那一行整張回條就沒了，current 10 那一行被拒"
+at = "host/src/composition/outcome_choice.rs:406"
 asserts = 3
-proved = "寫過的行不能再寫"
-top = "host/src/composition/outcome_choice.rs:337"
-at_note = "`refused` 是驗「這一批要被拒」的輔助函式，紅在這裡就是不該收的被收了"
+proved = "第二個 current 那一行收得下"
+at_note = "這一行的 `.unwrap()` 就是驗「另一個 current 也收得下」"
 
 [[mutation]]
 id = "oc-empty-receipts-stay"
@@ -407,55 +406,51 @@ rows = 18
 at_note = "`expect_err` 就是驗「這一批要被拒」的那一步"
 
 [[mutation]]
-id = "oc-same-line-twice"
-how = "同一批裡同一行寫兩次，沒有擋第二次"
+id = "oc-refused-batch-still-written"
+how = "整批拒收時沒丟掉那一批，反而照樣寫下去"
 [[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs"
-old = "if !used.0.contains(&data) && self.waiting"
-new = "if self.waiting"
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = "                        session.buffer.truncate(from);\n"
+new = "                        let _ = session.writer.append(&session.buffer);\n"
 
 [[proof]]
 id = "oc-6"
 test = "rs:host/src/lib.rs > composition::outcome_choice::tests::a_batch_that_cannot_be_trusted_is_refused_whole"
 origin = "docs/internals/session-log.md:43"
-behavior = "核不過的一批整批拒收"
-mutation = "oc-same-line-twice"
-why = "同一批寫兩次同一行，兩次都配得到回條"
-at = "host/src/composition/outcome_choice.rs:520"
+behavior = "核不過的一批整批拒收，一行都不寫下去"
+mutation = "oc-refused-batch-still-written"
+why = "被拒的批寫進磁碟，\"none\" 那份的目錄出現了"
+at = "host/src/composition/outcome_choice.rs:535"
 asserts = 3
-proved = "\"twice\" 那一批被拒"
+proved = "被拒的那幾份日誌都沒有落盤"
 rows = 6
-top = "host/src/composition/outcome_choice.rs:337"
-at_note = "`refused` 是驗「這一批要被拒」的輔助函式，紅在這裡就是不該收的被收了"
 
 [[mutation]]
-id = "oc-resume-forgets-child"
-how = "接回既有日誌時沒認它是子代理的"
+id = "oc-fork-counts-as-child"
+how = "判斷子代理日誌時只看有沒有 `parentSession`，分叉出來的對話也被當成子代理"
 [[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
-old = "child: is_child_header(&header),"
-new = "child: false,"
+path = "harness/native/sandbox-spawner/host/src/session_log/verdict.rs"
+old = "line.get(\"parentSession\").is_some() && line.get(\"isSeeded\") != Some(&Val::Bool(true))"
+new = "line.get(\"parentSession\").is_some()"
 
 [[proof]]
 id = "oc-7"
 test = "rs:host/src/lib.rs > composition::outcome_choice::tests::only_the_log_of_a_conversation_takes_a_choice"
-origin = "none"
-behavior = "只有主對話的日誌收 `tool/outcome-choice`，接回來的子代理日誌也不收"
-mutation = "oc-resume-forgets-child"
-why = "接回的子代理日誌當成主對話的，那一行配得到回條就收了"
-at = "host/src/composition/outcome_choice.rs:562"
+origin = "harness/native/sandbox-spawner/host/src/session_log/verdict.rs:210"
+behavior = "對話自己的日誌（含分叉出來的）收選擇，子代理的不收"
+mutation = "oc-fork-counts-as-child"
+why = "分叉出來的對話被當成子代理，抄來的那一行被拒"
+at = "host/src/composition/outcome_choice.rs:566"
 asserts = 3
-proved = "接回的子代理日誌拒收"
-origin_note = "docs/ 只寫核對的兩種來源，沒寫只收主對話的日誌；只有 outcome_choice.rs 的錯誤訊息"
-top = "host/src/composition/outcome_choice.rs:337"
-at_note = "`refused` 是驗「這一批要被拒」的輔助函式，紅在這裡就是不該收的被收了"
+proved = "分叉出來的對話收得下"
+at_note = "這一行的 `.unwrap()` 就是驗「分叉出來的對話收得下」"
 
 [[mutation]]
-id = "oc-reset-keeps-receipts"
-how = "葉子斷線重設時漏了丟回條"
+id = "oc-receipts-disconnected-noop"
+how = "`Receipts::disconnected` 什麼都沒做"
 [[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
-old = "                        self.receipts.disconnected();\n"
+path = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs"
+old = "        self.waiting.clear();\n"
 new = ""
 
 [[proof]]
@@ -463,7 +458,7 @@ id = "oc-8"
 test = "rs:host/src/lib.rs > composition::outcome_choice::tests::a_gone_leaf_takes_its_receipts_with_it"
 origin = "none"
 behavior = "葉子斷線，還沒寫的回條一起丟掉"
-mutation = "oc-reset-keeps-receipts"
+mutation = "oc-receipts-disconnected-noop"
 why = "斷線前的回條還在，新日誌照收"
 at = "host/src/composition/outcome_choice.rs:576"
 asserts = 0
@@ -533,3 +528,19 @@ asserts = 6
 proved = "回條與行的寫法不同的那幾筆收得下"
 rows = 6
 at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
+
+[[note]]
+run = "rs-01-0016"
+why = "紅在輔助函式 `refused`（outcome_choice.rs:337）。工具的回溯印的是套件相對路徑 `src/…`，跟名單的 `host/src/…` 對不上，取不到測試自己那一行；改成讓同一條紅在自己的 `assert!`"
+
+[[note]]
+run = "rs-01-0023"
+why = "紅在輔助函式 `refused`（outcome_choice.rs:337）。工具的回溯印的是套件相對路徑 `src/…`，跟名單的 `host/src/…` 對不上，取不到測試自己那一行；改成讓同一條紅在自己那一行的 `.unwrap()`"
+
+[[note]]
+run = "rs-01-0025"
+why = "紅在輔助函式 `refused`（outcome_choice.rs:337）。工具的回溯印的是套件相對路徑 `src/…`，跟名單的 `host/src/…` 對不上，取不到測試自己那一行；改成讓同一條紅在自己那一行的 `.unwrap()`"
+
+[[note]]
+run = "rs-01-0020"
+why = "紅在輔助函式 `refused`（outcome_choice.rs:337）。工具的回溯印的是套件相對路徑 `src/…`，跟名單的 `host/src/…` 對不上，取不到測試自己那一行；這條自己沒有任何斷言或 unwrap，唯一的檢查就是 `refused`；再試別的改壞"
