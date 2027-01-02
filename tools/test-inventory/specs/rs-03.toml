@@ -2322,3 +2322,581 @@ why = "第二版改壞（沒 hello、沒被判死就回報）仍綠。換成沒 
 [[note]]
 run = "rs-03-0118"
 why = "紅在輔助函式 assert_a_bad_frame_is_the_next_report（下一筆是多出來的 unregistered），是要驗的「斷掉什麼都不報」；回溯走進測試第 687 行，工具認不出（同 rs-03-0001）。這條自己的兩個斷言在斷線之前，維持未證明"
+
+# ── host.rs（插件清單與呼叫）──
+
+[[mutation]]
+id = "plugin-list-not-loaded"
+how = "讀了清單卻沒把列掛進內核"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+            kernel.load(root, &rows).map_err(|err| err.to_string())?;'''
+new = '''
+            let _ = (root, rows);'''
+
+[[proof]]
+id = "p-1"
+test = "rs:host/tests/host.rs > plugins::a_listed_plugin_is_mounted_before_ready"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:3"
+behavior = "照 `--plugins` 掛插件樹，`ready` 之前掛好"
+why = "插件沒 apply"
+asserts = 2
+proved = "插件 apply 了"
+mutation = "plugin-list-not-loaded"
+at = "host/tests/host.rs:1161"
+
+[[mutation]]
+id = "missing-list-mounts-everything"
+how = "清單不存在時把編進來的插件全部照預設掛上"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        plugins::Loaded::Missing => say!("{} 不存在，不掛插件", path.display()),'''
+new = '''
+        plugins::Loaded::Missing => {
+            say!("{} 不存在，不掛插件", path.display());
+            let rows: Vec<_> = plugins::specs()
+                .iter()
+                .map(|spec| crate::kernel::Row::Plugin {
+                    spec: std::sync::Arc::new((*spec).clone()),
+                    config: crate::json::Value::Null,
+                    disabled: false,
+                })
+                .collect();
+            let root = kernel.root();
+            kernel.load(root, &rows).map_err(|err| err.to_string())?;
+        }'''
+
+[[proof]]
+id = "p-2"
+test = "rs:host/tests/host.rs > plugins::a_missing_list_is_an_empty_tree"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:11"
+behavior = "清單不存在是空樹"
+why = "test-echo 被掛上了"
+asserts = 2
+proved = "沒有任何 test-echo 的行"
+mutation = "missing-list-mounts-everything"
+at = "host/tests/host.rs:1174"
+
+[[mutation]]
+id = "read-error-becomes-empty"
+how = "讀檔錯誤被吞掉，當成讀到空內容"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/plugins.rs"
+old = '''
+        .read_to_end(&mut bytes)
+        .map_err(|err| format!("讀不了 {}：{err}", path.display()))?;'''
+new = '''
+        .read_to_end(&mut bytes)
+        .ok();'''
+
+[[proof]]
+id = "p-3"
+test = "rs:host/tests/host.rs > plugins::a_list_that_cannot_be_read_stops_the_host"
+origin = "harness/native/sandbox-spawner/host/src/host/plugins.rs:12"
+behavior = "讀不了的清單整份拒絕，宿主以設定壞了結束並說讀不了"
+why = "原因變成 JSON 壞了，沒說讀不了"
+asserts = 1
+proved = "log 說讀不了"
+mutation = "read-error-becomes-empty"
+at = "host/tests/host.rs:1182"
+
+[[mutation]]
+id = "unknown-key-ignored"
+how = "不認得的鍵照收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/plugins.rs"
+old = '''
+    fields.finish().map_err(|err| err.0)?;
+'''
+new = '''
+'''
+
+[[proof]]
+id = "p-4"
+test = "rs:host/tests/host.rs > plugins::a_malformed_list_stops_the_host"
+origin = "harness/native/sandbox-spawner/host/src/host/plugins.rs:12"
+behavior = "不認得的鍵整份拒絕，宿主以設定壞了結束"
+why = "宿主照常起來"
+asserts = 1
+proved = "refused 裡「以設定壞了結束」"
+mutation = "unknown-key-ignored"
+at = "host/tests/host.rs:1193"
+at_note = "這一行是輔助函式 refused 之後的斷言；預期紅在 refused 裡，工具認不出"
+
+[[mutation]]
+id = "intercept-message-drops-card"
+how = "拒絕 intercept 的訊息漏了卡的連結"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/plugins.rs"
+old = '''
+"{INTERCEPT_KEY} 不做，改用內核的綁定參數（清單裡還沒有設它的欄位），見 {INTERCEPT_CARD}"'''
+new = '''
+"{INTERCEPT_KEY} 不做，改用內核的綁定參數（清單裡還沒有設它的欄位）"'''
+
+[[proof]]
+id = "p-5"
+test = "rs:host/tests/host.rs > plugins::intercept_stops_the_host_and_points_to_binding_params"
+origin = "harness/native/sandbox-spawner/host/src/host/plugins.rs:10"
+behavior = "`intercept` 拒絕並指向改用的做法"
+why = "訊息沒有 /issues/3407"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "intercept-message-drops-card"
+at = "host/tests/host.rs:1206"
+
+[[mutation]]
+id = "rejected-config-falls-back-to-default"
+how = "設定被拒時改用空設定照掛"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = '''
+                } => match self.mount_spec(parent, spec, config.clone()) {'''
+new = '''
+                } => match self
+                    .mount_spec(parent, spec, config.clone())
+                    .or_else(|_| self.mount_spec(parent, spec, Value::Null))
+                {'''
+
+[[proof]]
+id = "p-6"
+test = "rs:host/tests/host.rs > plugins::a_config_the_plugin_refuses_leaves_the_host_up_without_it"
+origin = "harness/native/sandbox-spawner/host/src/host/plugins.rs:8"
+behavior = "設定判不過的那一列不掛（記一行），宿主照起"
+why = "那一列用預設值掛上了"
+asserts = 2
+proved = "log 記沒掛"
+mutation = "rejected-config-falls-back-to-default"
+at = "host/tests/host.rs:1220"
+
+[[mutation]]
+id = "only-newer-versions-refused"
+how = "只擋比自己新的版本"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        if version != HOST_PROTOCOL_VERSION {'''
+new = '''
+        if version > HOST_PROTOCOL_VERSION {'''
+
+[[proof]]
+id = "c-0"
+test = "rs:host/tests/host.rs > a_hello_with_the_control_channel_version_is_a_version_mismatch"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:21"
+behavior = "版本要相等；別的版本是違規"
+why = "版本 3 被放行"
+asserts = 2
+proved = "回「版本不對」"
+mutation = "only-newer-versions-refused"
+at = "host/tests/host.rs:1239"
+
+[[mutation]]
+id = "finished-call-stays-in-table"
+how = "成功結束的呼叫沒從表上拿掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+        let Some(call) = conn.calls.remove(&id) else {
+            return;
+        };
+        let mut bytes'''
+new = '''
+        let removed = if outcome.is_ok() {
+            conn.calls.get(&id).map(|c| Call {
+                service: c.service.clone(),
+                uid: c.uid,
+                kind: c.kind,
+                seq: c.seq,
+                more: false,
+            })
+        } else {
+            conn.calls.remove(&id)
+        };
+        let Some(call) = removed else {
+            return;
+        };
+        let mut bytes'''
+
+[[proof]]
+id = "c-1"
+test = "rs:host/tests/host.rs > calls::a_call_gets_exactly_one_result_and_errors_keep_the_connection"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:3"
+behavior = "每個 `id` 剛好一框 `result`，結束了的 `id` 可以再用"
+why = "重用 id 1 被當成重複而違規"
+asserts = 6
+proved = "結束的 id 再用"
+mutation = "finished-call-stays-in-table"
+at = "host/tests/host.rs:1350"
+
+[[mutation]]
+id = "chunk-seq-not-advanced"
+how = "送出一塊後序號沒加一"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+                call.seq += 1;
+'''
+new = '''
+'''
+
+[[proof]]
+id = "c-2"
+test = "rs:host/tests/host.rs > calls::a_stream_sends_numbered_chunks_then_its_result"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:1"
+behavior = "串流的塊帶遞增的序號"
+why = "每一塊都是 0"
+asserts = 2
+proved = "塊的序號"
+mutation = "chunk-seq-not-advanced"
+at = "host/tests/host.rs:1359"
+rows = 3
+
+[[mutation]]
+id = "no-repoll-after-chunks"
+how = "推了塊又 Pending 時沒排下一輪"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+        call.more = pending && !chunks.is_empty();'''
+new = '''
+        call.more = false;'''
+
+[[proof]]
+id = "c-3"
+test = "rs:host/tests/host.rs > calls::a_stream_that_pushed_chunks_and_is_still_pending_is_polled_again_next_round"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:7"
+behavior = "推了塊又回 `Pending`：下一輪不等任何 fd 就再 poll"
+why = "第一塊之後就掛著"
+asserts = 3
+proved = "五塊都到"
+mutation = "no-repoll-after-chunks"
+at = "host/tests/host.rs:1380"
+rows = 5
+
+[[mutation]]
+id = "call-deadline-not-polled"
+how = "poll 的時限沒把服務要求的時刻算進去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+                .chain(calls_deadline)
+'''
+new = '''
+'''
+
+[[proof]]
+id = "c-4"
+test = "rs:host/tests/host.rs > calls::a_pending_call_finishes_on_the_deadline_the_service_asks_for"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:1"
+behavior = "服務要求的時刻到了就 poll 它"
+why = "沒有別的事件時永遠不醒"
+asserts = 2
+proved = "拿到結果"
+mutation = "call-deadline-not-polled"
+at = "host/tests/host.rs:1400"
+
+[[mutation]]
+id = "wake-fds-not-polled"
+how = "沒把服務的喚醒 fd 放進 poll"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+            .for_each_remote(|_, remote| fds.extend(remote.wake_fd()));'''
+new = '''
+            .for_each_remote(|_, remote| {
+                let _ = remote.wake_fd();
+            });'''
+
+[[proof]]
+id = "c-5"
+test = "rs:host/tests/host.rs > calls::a_call_finished_on_another_thread_wakes_the_host_through_its_fd"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:1"
+behavior = "別的執行緒做完的呼叫靠喚醒 fd 叫醒宿主"
+why = "兩個呼叫一直掛著"
+asserts = 3
+proved = "兩個結果都收到"
+mutation = "wake-fds-not-polled"
+at = "host/tests/host.rs:1415"
+rows = 2
+
+[[mutation]]
+id = "cancel-not-told-to-service"
+how = "取消只回結果，沒叫服務放掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+            self.cancel_in_service(&call, key);
+            self.reply'''
+new = '''
+            let _ = &call;
+            self.reply'''
+
+[[proof]]
+id = "c-6"
+test = "rs:host/tests/host.rs > calls::a_cancel_ends_the_call_once_and_a_late_cancel_gets_nothing"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:2"
+behavior = "`cancel` 放掉服務上那一次呼叫"
+why = "服務那邊沒記到取消"
+asserts = 2
+proved = "服務記到一次取消"
+mutation = "cancel-not-told-to-service"
+at = "host/tests/host.rs:1431"
+
+[[mutation]]
+id = "drop-does-not-cancel"
+how = "連線拿掉時沒叫服務取消"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+        for (id, call) in calls {
+            self.cancel_in_service(&call, CallKey { conn: conn_id, id });
+        }'''
+new = '''
+        let _ = (calls, conn_id);'''
+
+[[proof]]
+id = "c-7"
+test = "rs:host/tests/host.rs > calls::closing_the_connection_cancels_its_calls_in_the_service"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:10"
+behavior = "連線一斷，它還在跑的呼叫全部取消"
+why = "取消數一直是 0"
+asserts = 2
+proved = "期限內取消兩次"
+mutation = "drop-does-not-cancel"
+at = "host/tests/host.rs:1446"
+
+[[mutation]]
+id = "busy-wrong-code"
+how = "超過上限回一般服務錯誤"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+self.reply(i, id, failure(ErrorCode::Busy, &message));'''
+new = '''
+self.reply(i, id, failure(ErrorCode::ServiceError, &message));'''
+
+[[proof]]
+id = "c-8"
+test = "rs:host/tests/host.rs > calls::calls_over_the_limit_are_busy_and_the_rest_keep_running"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:4"
+behavior = "超過同時呼叫上限回 `busy`"
+why = "錯誤碼是 service_error"
+asserts = 3
+proved = "busy"
+mutation = "busy-wrong-code"
+at = "host/tests/host.rs:1460"
+
+[[mutation]]
+id = "oversized-result-wrong-code"
+how = "結果超過一框時回一般服務錯誤"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+                outcome: failure(
+                    ErrorCode::TooLarge,'''
+new = '''
+                outcome: failure(
+                    ErrorCode::ServiceError,'''
+
+[[proof]]
+id = "c-9"
+test = "rs:host/tests/host.rs > calls::oversized_results_and_chunks_become_too_large"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:5"
+behavior = "結果超過一框換成 `too_large`"
+why = "錯誤碼是 service_error"
+asserts = 4
+proved = "結果太大那一個"
+mutation = "oversized-result-wrong-code"
+at = "host/tests/host.rs:1472"
+
+[[mutation]]
+id = "event-broadcast"
+how = "事件送給每一條驗過身分的連線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+            let Some(conn) = self.conns.iter_mut().find(|c| c.id == id) else {
+                continue;
+            };
+            if !conn.hello || conn.dead {
+                continue;
+            }
+            if conn.chan.queued() >= OUTBOX_LIMIT {
+                say!("連線 {id} 排著的到了 {OUTBOX_LIMIT} 位元組，{service} 還有事件：斷掉");
+                conn.dead = true;
+                continue;
+            }
+            conn.chan.send(&bytes);'''
+new = '''
+            let _ = (id, service);
+            for conn in self.conns.iter_mut().filter(|c| c.hello && !c.dead) {
+                conn.chan.send(&bytes);
+            }'''
+
+[[proof]]
+id = "c-10"
+test = "rs:host/tests/host.rs > calls::an_event_goes_only_to_the_connection_the_service_names"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:2"
+behavior = "服務推的事件只送給它指名的那條連線"
+why = "第二條也收到事件"
+asserts = 3
+proved = "第二條的下一框是自己的結果"
+mutation = "event-broadcast"
+at = "host/tests/host.rs:1499"
+
+[[mutation]]
+id = "no-outbox-pause"
+how = "排再多沒寫出去也照讀"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = '''
+        self.chan.queued() >= calls::OUTBOX_PAUSE
+'''
+new = '''
+        false
+'''
+
+[[proof]]
+id = "c-11"
+test = "rs:host/tests/host.rs > calls::a_connection_that_does_not_read_is_not_read_either"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:8"
+behavior = "排著沒寫出去的到上限，宿主先不讀這條"
+why = "十萬個呼叫全送得出去"
+asserts = 4
+proved = "送的一方被卡住"
+mutation = "no-outbox-pause"
+at = "host/tests/host.rs:1535"
+
+[[mutation]]
+id = "event-outbox-unbounded"
+how = "事件排再多也不斷線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+            if conn.chan.queued() >= OUTBOX_LIMIT {'''
+new = '''
+            if conn.chan.queued() >= OUTBOX_LIMIT && false {'''
+
+[[proof]]
+id = "c-12"
+test = "rs:host/tests/host.rs > calls::a_connection_whose_events_pile_up_is_dropped"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:8"
+behavior = "事件排到上限就斷掉那條連線"
+why = "20 個事件全送到"
+asserts = 6
+proved = "events 少於 20"
+mutation = "event-outbox-unbounded"
+at = "host/tests/host.rs:1577"
+
+[[mutation]]
+id = "early-end-not-cancelled"
+how = "提早收尾時沒叫服務取消"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+        let cancel = end.is_some() && pending;'''
+new = '''
+        let cancel = false;
+        let _ = pending;'''
+
+[[proof]]
+id = "c-13"
+test = "rs:host/tests/host.rs > calls::chunks_of_one_step_past_the_bound_end_the_call"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:6"
+behavior = "超過上限收尾時，服務還當它在跑就叫它取消"
+why = "服務沒記到取消"
+asserts = 3
+proved = "服務記到取消"
+mutation = "early-end-not-cancelled"
+at = "host/tests/host.rs:1596"
+
+[[mutation]]
+id = "missing-service-wrong-code"
+how = "找不到服務時回一般服務錯誤"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+self.reply(i, id, failure(ErrorCode::UnknownService, &service));'''
+new = '''
+self.reply(i, id, failure(ErrorCode::ServiceError, &service));'''
+
+[[proof]]
+id = "c-14"
+test = "rs:host/tests/host.rs > calls::an_empty_tree_answers_unknown_service"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:1"
+behavior = "沒有提供那個服務回 `unknown_service`"
+why = "錯誤碼是 service_error"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "missing-service-wrong-code"
+at = "host/tests/host.rs:1609"
+
+[[mutation]]
+id = "call-before-hello-ignored"
+how = "還沒 hello 的呼叫只斷線，不當違規"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+            self.violate(i, "還沒 hello");
+'''
+new = '''
+'''
+
+[[proof]]
+id = "c-15"
+test = "rs:host/tests/host.rs > calls::a_call_before_hello_is_a_violation"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:2"
+behavior = "還沒 `hello` 就送呼叫是違規"
+why = "沒回任何框"
+asserts = 0
+proved = "violates 裡的斷言"
+mutation = "call-before-hello-ignored"
+at = "host/tests/host.rs:1623"
+at_note = "這一行叫輔助函式 violates，斷言都在裡面"
+
+[[mutation]]
+id = "host-side-call-ignored"
+how = "方向不對的框只斷線，不當違規"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+            self.violate(i, "宿主還不收反方向的呼叫");
+'''
+new = '''
+'''
+
+[[proof]]
+id = "c-16"
+test = "rs:host/tests/host.rs > calls::a_call_from_the_host_side_is_a_violation"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:2"
+behavior = "`side` 是 `\"h\"` 是違規"
+why = "沒回任何框"
+asserts = 0
+proved = "violates 裡的斷言"
+mutation = "host-side-call-ignored"
+at = "host/tests/host.rs:1639"
+at_note = "這一行叫輔助函式 violates，斷言都在裡面"
+
+[[mutation]]
+id = "duplicate-call-id-ignored"
+how = "同一個 id 還在跑又送一次時只斷線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = '''
+            self.violate(i, "重複的呼叫編號");
+'''
+new = '''
+'''
+
+[[proof]]
+id = "c-17"
+test = "rs:host/tests/host.rs > calls::reusing_a_running_id_is_a_violation"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:2"
+behavior = "同一個 `id` 還在跑又送一次是違規"
+why = "沒回任何框"
+asserts = 0
+proved = "violates 裡的斷言"
+mutation = "duplicate-call-id-ignored"
+at = "host/tests/host.rs:1658"
+at_note = "這一行叫輔助函式 violates，斷言都在裡面"
