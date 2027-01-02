@@ -529,7 +529,7 @@ origin = 'docs/internals/mcp-host.md:638'
 behavior = 'https 代理的 TLS 驗不過時，錯誤訊息不帶代理帳密'
 verdict = 'uncertain'
 why = '同上：錯誤文字由 reqwest／hyper／rustls 產生，產品沒有一行在組它；自己那幾行的斷言只看是代理的 TLS 失敗'
-asserts = 2
+asserts = 1
 proved = '無：沒有可改壞的產品程式'
 
 [[proof]]
