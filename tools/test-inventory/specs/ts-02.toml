@@ -164,7 +164,11 @@ test = "ts:src/front-feed.test.ts > FrontFeed > 接上前台的線之前的 up �
 origin = "harness/apps/harness/src/front-feed.ts:184"
 behavior = "接上前台的線之前就走掉的行程，接上時不再去接"
 mutation = "feed-down-forgets-only-attached"
-why = "t2 在接上前 down 掉卻還留在名單上，connect 時照接，它的 opened 變 1"
-at = "src/front-feed.test.ts:241"
+why = "t2 在接上前 down 掉卻還留在名單上，connect 時照接：接上會向前台廣播 t2 的 added，整串框只該有 t1 的兩顆，比對不符"
+at = "src/front-feed.test.ts:240"
 asserts = 4
-proved = "第 4 個：走掉的沒被開"
+proved = "第 3 個：整串框裡沒有走掉那條的 added"
+
+[[note]]
+run = "ts-02-0007"
+why = "原本預期紅在 241（t2 沒被開過），實際先紅在 240 的整串框：接上 t2 時 ThreadFeed.attach 廣播了 t2 的 added。240 斷言的就是前台的線只收到 t1 的框，走掉的被接上正是它要抓的，所以改寫預期的行，改壞不變，重跑"
