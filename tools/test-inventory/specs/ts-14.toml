@@ -301,3 +301,792 @@ why = "改壞沒生效：SESSION_EVENT_MAX_DEPTH 加進的是 @nexus/core/sessio
 [[note]]
 run = "ts-14-0016"
 why = "紅在預期的 :286，但錯是產品在 session-log.ts:2258 拋的，規格漏寫 top。補上後重跑"
+
+# ── session-log-vectors.test.ts ──
+
+[[mutation]]
+id = "body-without-newline-rejected"
+how = "讀本文之前多一道檢查：一個換行都沒有就當壞檔"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  const events: SessionEvent[] = [];\n  let validBytes = 0;\n"
+new = "  if (body.indexOf(0x0a) === -1) throw new SessionCorruptionError(id, '本文沒有任何完整的行');\n  const events: SessionEvent[] = [];\n  let validBytes = 0;\n"
+
+[[proof]]
+id = "ts14-014"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '空本文'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1211"
+behavior = "最後一個換行之後的東西不算壞檔；整份沒有任何完整行時讀得起來，零顆、零位元組"
+feature = "空本文"
+mutation = "body-without-newline-rejected"
+why = "空本文沒有換行，被多出的檢查拋成壞檔；別的向量都至少有一個換行"
+at = "src/session-log-vectors.test.ts:56"
+at_note = "這一行是讀盤本身：向量要的是讀得起來，讀的時候拋錯就是紅在這裡"
+asserts = 2
+proved = "讀盤讀得起來"
+
+[[mutation]]
+id = "valid-bytes-is-last-line-length"
+how = "有效位元組數記成最後一行的長度，沒有累加前面的行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "    events.push(value as unknown as SessionEvent);\n    validBytes = lineEnd;"
+new = "    events.push(value as unknown as SessionEvent);\n    validBytes = line.length + 1;"
+
+[[proof]]
+id = "ts14-015"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '兩顆'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1209"
+behavior = "validBytes 是最後一個被接受的行的結束位元組"
+feature = "兩顆"
+mutation = "valid-bytes-is-last-line-length"
+why = "兩行時只剩第二行的長度；其他向量最多接受一行，長度與結束位置相同"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "valid-bytes-counts-partial-tail"
+how = "沒有壞行時直接把整個本文長度當有效位元組數"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  return { events, validBytes };\n}\n\nfunction seqMismatchMessage"
+new = "  return { events, validBytes: issue === undefined ? body.length : validBytes };\n}\n\nfunction seqMismatchMessage"
+
+[[proof]]
+id = "ts14-016"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '沒有換行的尾巴'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1211"
+behavior = "最後一個換行之後寫到一半的那一行不算進有效位元組"
+feature = "沒有換行的尾巴"
+mutation = "valid-bytes-counts-partial-tail"
+why = "半行被算進位元組數；沒有半行的向量兩個數本來就相同"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "lines-after-bad-line-still-read"
+how = "壞行之後的行漏了略過，照樣往下收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      if (isTurnCloser(value)) throw issue;\n      continue;\n"
+new = "      if (isTurnCloser(value)) throw issue;\n"
+
+[[proof]]
+id = "ts14-017"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '壞行之後沒有收尾'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1217"
+behavior = "壞行之後沒有收尾時，壞行與它之後的行都丟掉"
+feature = "壞行之後沒有收尾"
+mutation = "lines-after-bad-line-still-read"
+why = "第三行 seq 剛好對上，被收進去，變兩顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "later-closer-only-when-bad"
+how = "壞行之後的收尾只有自己也壞的才算數"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      if (isTurnCloser(value)) throw issue;\n      continue;\n"
+new = "      if (isTurnCloser(value) && problem !== undefined) throw issue;\n      continue;\n"
+
+[[proof]]
+id = "ts14-018"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '壞行之後有收尾'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1217"
+behavior = "壞行之後遇到收尾事件就整份當壞檔"
+feature = "壞行之後有收尾"
+mutation = "later-closer-only-when-bad"
+why = "後面那顆 turn/end 信封是好的，不再觸發，讀成零顆而不拋"
+at = "src/session-log-vectors.test.ts:52"
+asserts = 2
+proved = "拒絕那一支的 toThrow"
+
+[[mutation]]
+id = "bad-closer-line-not-checked"
+how = "壞行自己是收尾事件時漏了當場拋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      issue = new SessionCorruptionError(id, problem);\n      if (isTurnCloser(value)) throw issue;\n"
+new = "      issue = new SessionCorruptionError(id, problem);\n"
+
+[[proof]]
+id = "ts14-019"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '壞行本身是收尾'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1218"
+behavior = "壞行本身 parse 得了而且是收尾事件，立即當壞檔"
+feature = "壞行本身是收尾"
+mutation = "bad-closer-line-not-checked"
+why = "turn/failed 的 seq 不對，只記成 issue，讀成零顆而不拋"
+at = "src/session-log-vectors.test.ts:52"
+asserts = 2
+proved = "拒絕那一支的 toThrow"
+
+[[mutation]]
+id = "later-closer-needs-seq"
+how = "壞行之後的收尾要有數字 seq 才算數"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      if (isTurnCloser(value)) throw issue;\n      continue;\n"
+new = "      if (isTurnCloser(value) && typeof (value as Record<string, unknown>)['seq'] === 'number') throw issue;\n      continue;\n"
+
+[[proof]]
+id = "ts14-020"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '壞行之後的收尾信封也壞'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1216"
+behavior = "壞行之後只要種類是收尾就拋，收尾那一行自己信封壞掉也一樣"
+feature = "壞行之後的收尾信封也壞"
+mutation = "later-closer-needs-seq"
+why = "第二行只有 type，沒有 seq，不再算收尾，讀成零顆而不拋"
+at = "src/session-log-vectors.test.ts:52"
+asserts = 2
+proved = "拒絕那一支的 toThrow"
+
+[[mutation]]
+id = "empty-line-skipped"
+how = "空行當成可略過，照樣算進有效位元組"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "    let value: unknown;\n    let problem: string | undefined;\n    try {"
+new = "    if (line === '') {\n      validBytes = lineEnd;\n      continue;\n    }\n    let value: unknown;\n    let problem: string | undefined;\n    try {"
+
+[[proof]]
+id = "ts14-021"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '空行'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1220"
+behavior = "空行不是 JSON，是壞行，不算進有效位元組"
+feature = "空行"
+mutation = "empty-line-skipped"
+why = "空行被算成有效的一個位元組"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "crlf-line-rejected"
+how = "只收 LF 行尾，CR 結尾的行當壞行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);"
+new = "      if (line.endsWith('\\r')) throw new Error('CR');\n      value = JSON.parse(line);"
+
+[[proof]]
+id = "ts14-022"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '行尾帶 CR'"
+origin = "none"
+origin_note = "文件與程式註解沒有寫這一種輸入；只有共用向量 session-log-vectors.json 記著兩邊要一樣"
+behavior = "行尾帶 CR 的事件照收，CR 算進有效位元組"
+feature = "行尾帶 CR"
+mutation = "crlf-line-rejected"
+why = "那一行被當壞行，零顆零位元組"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "leading-bom-stripped"
+how = "解析前先剝掉行首的 BOM"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);"
+new = "      value = JSON.parse(line.replace(/^\\uFEFF/, ''));"
+
+[[proof]]
+id = "ts14-023"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > 'BOM'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1220"
+behavior = "BOM 開頭的行不是 JSON，是壞行"
+feature = "BOM"
+mutation = "leading-bom-stripped"
+why = "剝掉之後那一行收得進去，變一顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "leading-unicode-space-stripped"
+how = "解析前先剝掉行首的 Unicode 空格分隔字元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);"
+new = "      value = JSON.parse(line.replace(/^[\\p{Zs}\\t]+/u, ''));"
+
+[[proof]]
+id = "ts14-024"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '不是空白的空白'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1220"
+behavior = "行首是 JSON 不認的空白（U+00A0）時那一行是壞行"
+feature = "不是空白的空白"
+mutation = "leading-unicode-space-stripped"
+why = "U+00A0 屬於 Zs，被剝掉後收成一顆；BOM 不屬於 Zs"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "integer-spelling-required"
+how = "像整數型別的反序列化一樣，seq 與 time 只收整數寫法"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);"
+new = "      if (/\"(?:seq|time)\":-?\\d+[.eE]/.test(line)) throw new Error('not integer');\n      value = JSON.parse(line);"
+
+[[proof]]
+id = "ts14-025"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > 'seq 寫成 0.0、time 寫成指數'"
+origin = "none"
+origin_note = "文件與程式註解沒有寫這一種輸入；只有共用向量 session-log-vectors.json 記著兩邊要一樣"
+behavior = "seq 寫成 0.0、time 寫成 1e3 是同一個數，照收"
+feature = "seq 寫成 0.0、time 寫成指數"
+mutation = "integer-spelling-required"
+why = "那一行被當壞行，零顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "read-checks-seq-shape"
+how = "讀盤漏傳 checkSeq: false，信封檢查連 seq 的形狀一起驗"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "        assertSessionEventEnvelope(value, `第 ${lineNumber} 行`, { checkSeq: false });"
+new = "        assertSessionEventEnvelope(value, `第 ${lineNumber} 行`);"
+
+[[proof]]
+id = "ts14-026"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > 'seq 是 -0'"
+origin = "harness/packages/nexus-core/src/session-log.ts:1875"
+behavior = "讀盤不驗 seq 的形狀，-0 等於 0 而放行"
+feature = "seq 是 -0"
+mutation = "read-checks-seq-shape"
+why = "-0 被信封檢查拒掉，零顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "seq-compared-after-coercion"
+how = "比對 seq 前先轉成數字"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "    if (problem === undefined && (value as Record<string, unknown>)['seq'] !== events.length) {"
+new = "    if (problem === undefined && Number((value as Record<string, unknown>)['seq']) !== events.length) {"
+
+[[proof]]
+id = "ts14-027"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > 'seq 是字串'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1212"
+behavior = "每一行的 seq 要等於已接受的事件數，字串不算"
+feature = "seq 是字串"
+mutation = "seq-compared-after-coercion"
+why = "\"0\" 轉成 0 通過，收成一顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "negative-zero-time-accepted"
+how = "信封檢查漏了拒 time 的 -0"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-log.ts"
+old = "!Number.isSafeInteger(time) || Object.is(time, -0)) {"
+new = "!Number.isSafeInteger(time)) {"
+
+[[proof]]
+id = "ts14-028"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > 'time 是 -0'"
+origin = "harness/packages/nexus-core/src/session-log.ts:1877"
+behavior = "time 是 -0 的行是壞行"
+feature = "time 是 -0"
+mutation = "negative-zero-time-accepted"
+why = "-0 過了安全整數那一關，收成一顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "time-fraction-truncated-before-check"
+how = "time 先截掉小數再驗安全整數"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-log.ts"
+old = "!Number.isSafeInteger(time) ||"
+new = "!Number.isSafeInteger(Math.trunc(time)) ||"
+
+[[proof]]
+id = "ts14-029"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > 'time 有小數'"
+origin = "harness/packages/nexus-core/src/session-log.ts:1905"
+behavior = "time 要是安全整數，有小數的是壞行"
+feature = "time 有小數"
+mutation = "time-fraction-truncated-before-check"
+why = "1.5 截成 1 通過，收成一顆；超過安全整數的仍被拒"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "time-integer-not-safe-integer"
+how = "time 只驗是整數，漏了安全整數的範圍"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-log.ts"
+old = "!Number.isSafeInteger(time) ||"
+new = "!Number.isInteger(time) ||"
+
+[[proof]]
+id = "ts14-030"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > 'time 超過安全整數'"
+origin = "harness/packages/nexus-core/src/session-log.ts:1905"
+behavior = "time 超出安全整數範圍的是壞行"
+feature = "time 超過安全整數"
+mutation = "time-integer-not-safe-integer"
+why = "2^53 是整數，收成一顆；1.5 仍被拒"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "non-finite-data-rejected"
+how = "解析時把讀成 Infinity 的數字當壞行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);"
+new = "      value = JSON.parse(line, (_key, v: unknown) => {\n        if (typeof v === 'number' && !Number.isFinite(v)) throw new Error('non-finite');\n        return v;\n      });"
+
+[[proof]]
+id = "ts14-031"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > 'data 裡的超大數'"
+origin = "none"
+origin_note = "文件與程式註解沒有寫這一種輸入；只有共用向量 session-log-vectors.json 記著兩邊要一樣"
+behavior = "data 裡寫了超出範圍的數字，讀盤照收那一行"
+feature = "data 裡的超大數"
+mutation = "non-finite-data-rejected"
+why = "1e400 讀成 Infinity 被拒，零顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "null-data-treated-as-missing"
+how = "data 的缺席檢查寫成 == null"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-log.ts"
+old = "  if (value['data'] === undefined) throw"
+new = "  if (value['data'] == null) throw"
+
+[[proof]]
+id = "ts14-032"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > 'data 是 null'"
+origin = "harness/packages/nexus-core/src/session-log.ts:1907"
+behavior = "data 是 null 是有 data，只有缺席才拒"
+feature = "data 是 null"
+mutation = "null-data-treated-as-missing"
+why = "null 被當成沒有 data，零顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "missing-data-not-checked"
+how = "信封漏了檢查 data 在不在"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-log.ts"
+old = "  if (value['data'] === undefined) throw new TypeError(`${subject}沒有 data`);\n"
+new = ""
+
+[[proof]]
+id = "ts14-033"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '沒有 data'"
+origin = "harness/packages/nexus-core/src/session-log.ts:1907"
+behavior = "沒有 data 的行是壞行"
+feature = "沒有 data"
+mutation = "missing-data-not-checked"
+why = "少了檢查，收成一顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "only-dunder-extra-keys-rejected"
+how = "多出的鍵只擋雙底線開頭的（只想著原型污染）"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-log.ts"
+old = "  const extra = Object.keys(value).find((key) => !SESSION_EVENT_ENVELOPE_KEYS.has(key));"
+new = "  const extra = Object.keys(value).find((key) => key.startsWith('__') && !SESSION_EVENT_ENVELOPE_KEYS.has(key));"
+
+[[proof]]
+id = "ts14-034"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '多出的鍵'"
+origin = "harness/packages/nexus-core/src/session-log.ts:1894"
+behavior = "信封有不該有的鍵就是壞行"
+feature = "多出的鍵"
+mutation = "only-dunder-extra-keys-rejected"
+why = "x 不是雙底線開頭，放行，收成一顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "extra-keys-checked-on-a-copy"
+how = "檢查多出的鍵之前先用 Object.assign 拷一份"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-log.ts"
+old = "  const extra = Object.keys(value).find((key) => !SESSION_EVENT_ENVELOPE_KEYS.has(key));"
+new = "  const extra = Object.keys(Object.assign({}, value)).find((key) => !SESSION_EVENT_ENVELOPE_KEYS.has(key));"
+
+[[proof]]
+id = "ts14-035"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '__proto__ 也是多出的鍵'"
+origin = "harness/packages/nexus-core/src/session-log.ts:1894"
+behavior = "自有的 __proto__ 鍵也算多出的鍵"
+feature = "__proto__ 也是多出的鍵"
+mutation = "extra-keys-checked-on-a-copy"
+why = "拷貝時 __proto__ 走 setter 不見了，放行，收成一顆；一般多出的鍵照擋"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "ignorable-any-boolean"
+how = "ignorable 只驗是布林"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-log.ts"
+old = "value['ignorable'] !== true) {"
+new = "typeof value['ignorable'] !== 'boolean') {"
+
+[[proof]]
+id = "ts14-036"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > 'ignorable 是 false'"
+origin = "harness/packages/nexus-core/src/session-log.ts:1909"
+behavior = "ignorable 只能是 true，false 是壞行"
+feature = "ignorable 是 false"
+mutation = "ignorable-any-boolean"
+why = "false 是布林，放行，收成一顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "duplicate-seq-key-rejected"
+how = "同一行 seq 鍵出現兩次就當壞行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);"
+new = "      if ((line.match(/\"seq\":/g)?.length ?? 0) > 1) throw new Error('duplicate key');\n      value = JSON.parse(line);"
+
+[[proof]]
+id = "ts14-037"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '重複鍵取後面的'"
+origin = "none"
+origin_note = "文件與程式註解沒有寫這一種輸入；只有共用向量 session-log-vectors.json 記著兩邊要一樣"
+behavior = "一行裡重複的鍵取後面的值，照收"
+feature = "重複鍵取後面的"
+mutation = "duplicate-seq-key-rejected"
+why = "那一行被當壞行，零顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "literal-type-prefilter"
+how = "解析前先用字面比對擋掉沒有 type 鍵的行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);"
+new = "      if (!line.includes('\"type\":')) throw new Error('no type');\n      value = JSON.parse(line);"
+
+[[proof]]
+id = "ts14-038"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '跳脫寫成的鍵與種類'"
+origin = "none"
+origin_note = "文件與程式註解沒有寫這一種輸入；只有共用向量 session-log-vectors.json 記著兩邊要一樣"
+behavior = "鍵與種類用 JSON 跳脫寫成的行照解析後的值認"
+feature = "跳脫寫成的鍵與種類"
+mutation = "literal-type-prefilter"
+why = "字面上沒有 \"type\": ，沒解析就被當壞行，零顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "lone-surrogate-rejected"
+how = "字串裡有單獨的代理對就當壞行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);"
+new = "      value = JSON.parse(line, (_key, v: unknown) => {\n        if (typeof v === 'string' && !v.isWellFormed()) throw new Error('lone surrogate');\n        return v;\n      });"
+
+[[proof]]
+id = "ts14-039"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '單獨的代理對'"
+origin = "none"
+origin_note = "文件與程式註解沒有寫這一種輸入；只有共用向量 session-log-vectors.json 記著兩邊要一樣"
+behavior = "data 裡有單獨代理對的行照收"
+feature = "單獨的代理對"
+mutation = "lone-surrogate-rejected"
+why = "那一行被當壞行，零顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "control-chars-replaced-before-parse"
+how = "解析前把控制字元換成空白"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);"
+new = "      value = JSON.parse(line.replace(/[\\u0000-\\u001f]/g, ' '));"
+
+[[proof]]
+id = "ts14-040"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '字串裡的控制字元'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1220"
+behavior = "字串裡有沒跳脫的控制字元不是 JSON，是壞行"
+feature = "字串裡的控制字元"
+mutation = "control-chars-replaced-before-parse"
+why = "換成空白後解析得過，收成一顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "leading-zeros-normalized"
+how = "解析前把冒號後的前導零拿掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);"
+new = "      value = JSON.parse(line.replace(/:0+(?=\\d)/g, ':'));"
+
+[[proof]]
+id = "ts14-041"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '前導零'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1220"
+behavior = "數字有前導零不是 JSON，是壞行"
+feature = "前導零"
+mutation = "leading-zeros-normalized"
+why = "01 變成 1，收成一顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "trailing-commas-normalized"
+how = "解析前把結尾多的逗號拿掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);"
+new = "      value = JSON.parse(line.replace(/,(?=\\s*[\\]}])/g, ''));"
+
+[[proof]]
+id = "ts14-042"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '結尾多逗號'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1220"
+behavior = "結尾多逗號不是 JSON，是壞行"
+feature = "結尾多逗號"
+mutation = "trailing-commas-normalized"
+why = "拿掉逗號後解析得過，收成一顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "only-first-object-on-line"
+how = "一行裡黏了第二個物件時只取第一個"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);"
+new = "      value = JSON.parse(line.replace(/\\}\\{.*$/, '}'));"
+
+[[proof]]
+id = "ts14-043"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '一行兩個值'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1220"
+behavior = "一行有兩個值不是 JSON，是壞行"
+feature = "一行兩個值"
+mutation = "only-first-object-on-line"
+why = "後面的 {} 被切掉，收成一顆"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "array-line-skipped-as-empty-batch"
+how = "陣列行當成空的一批略過，算進有效位元組"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "    if (options.recovery === 'strict') {"
+new = "    if (Array.isArray(value)) {\n      validBytes = lineEnd;\n      continue;\n    }\n    if (options.recovery === 'strict') {"
+
+[[proof]]
+id = "ts14-044"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '頂層是陣列'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1220"
+behavior = "頂層是陣列的行是壞行，不算進有效位元組"
+feature = "頂層是陣列"
+mutation = "array-line-skipped-as-empty-batch"
+why = "[] 那行被算成有效的三個位元組"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "valid-bytes-from-decoded-string"
+how = "有效位元組數拿解碼後的字串重算"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "    events.push(value as unknown as SessionEvent);\n    validBytes = lineEnd;"
+new = "    events.push(value as unknown as SessionEvent);\n    validBytes += Buffer.byteLength(line, 'utf8') + 1;"
+
+[[proof]]
+id = "ts14-045"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '字串裡的非法 UTF-8'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1207"
+behavior = "位元組數算在原始 Buffer 上，非法 UTF-8 不會讓它變多"
+feature = "字串裡的非法 UTF-8"
+mutation = "valid-bytes-from-decoded-string"
+why = "壞位元組解成 U+FFFD 佔三個位元組，多算兩個"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "undecodable-bad-line-skipped"
+how = "解不開編碼的壞行當雜訊略過"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "    if (options.recovery === 'strict') {"
+new = "    if (problem !== undefined && line.includes('\\uFFFD')) {\n      validBytes = lineEnd;\n      continue;\n    }\n    if (options.recovery === 'strict') {"
+
+[[proof]]
+id = "ts14-046"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '字串外的非法 UTF-8'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1220"
+behavior = "解析不了的非法位元組行是壞行，不算進有效位元組"
+feature = "字串外的非法 UTF-8"
+mutation = "undecodable-bad-line-skipped"
+why = "那行被略過並算進位元組數"
+at = "src/session-log-vectors.test.ts:58"
+asserts = 2
+proved = "顆數與有效位元組的 toEqual"
+
+[[mutation]]
+id = "unknown-kind-checked-only-after-bad-line"
+how = "不認得的種類只在已經有壞行時才拒"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      if (isUnreadableSessionEvent({ type, ignorable })) {"
+new = "      if (issue !== undefined && isUnreadableSessionEvent({ type, ignorable })) {"
+
+[[proof]]
+id = "ts14-047"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '認不得的種類'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1224"
+behavior = "種類不認得又沒標 ignorable，整份拒絕"
+feature = "認不得的種類"
+mutation = "unknown-kind-checked-only-after-bad-line"
+why = "前面沒有壞行，那一顆被收下而不拋"
+at = "src/session-log-vectors.test.ts:52"
+asserts = 2
+proved = "拒絕那一支的 toThrow"
+
+[[mutation]]
+id = "ignorable-flag-not-passed"
+how = "判不認得的種類時漏傳 ignorable"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      if (isUnreadableSessionEvent({ type, ignorable })) {"
+new = "      if (isUnreadableSessionEvent({ type, ignorable: undefined })) {"
+
+[[proof]]
+id = "ts14-048"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '認不得但可忽略'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1224"
+behavior = "標了 ignorable 的不認得種類照收"
+feature = "認不得但可忽略"
+mutation = "ignorable-flag-not-passed"
+why = "可忽略的那一顆也被拒，拋 unsupported"
+at = "src/session-log-vectors.test.ts:56"
+at_note = "這一行是讀盤本身：向量要的是讀得起來，讀的時候拋錯就是紅在這裡"
+asserts = 2
+proved = "讀盤讀得起來"
+
+[[mutation]]
+id = "unknown-kind-not-checked-after-bad-line"
+how = "壞行之後要丟掉的行不再看種類認不認得"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      if (isUnreadableSessionEvent({ type, ignorable })) {"
+new = "      if (issue === undefined && isUnreadableSessionEvent({ type, ignorable })) {"
+
+[[proof]]
+id = "ts14-049"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '壞行之後認不得的種類'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1227"
+behavior = "壞行之後的行也要先過不認得種類這一關"
+feature = "壞行之後認不得的種類"
+mutation = "unknown-kind-not-checked-after-bad-line"
+why = "後面那顆被當壞尾丟掉，讀成零顆而不拋"
+at = "src/session-log-vectors.test.ts:52"
+asserts = 2
+proved = "拒絕那一支的 toThrow"
+
+[[mutation]]
+id = "unknown-kind-checked-without-seq"
+how = "不認得種類的檢查不再要求有數字的 seq"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      typeof (value as Record<string, unknown>)['seq'] === 'number' &&\n      options.acceptUnknownEvents !== true"
+new = "      options.acceptUnknownEvents !== true"
+
+[[proof]]
+id = "ts14-050"
+test = "ts:src/session-log-vectors.test.ts > 讀盤判定向量 > '認不得但沒有 seq'"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1227"
+behavior = "沒有數字 seq 的行不像一筆事件，是壞行而不是更新版寫的"
+feature = "認不得但沒有 seq"
+mutation = "unknown-kind-checked-without-seq"
+why = "沒有 seq 的那行被當成更新版的事件，拋 unsupported"
+at = "src/session-log-vectors.test.ts:56"
+at_note = "這一行是讀盤本身：向量要的是讀得起來，讀的時候拋錯就是紅在這裡"
+asserts = 2
+proved = "讀盤讀得起來"
+
+[[mutation]]
+id = "header-type-written-last"
+how = "header 行的 type 排到最後一格"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  const line: JsonlHeaderLine = { type: 'session', ...header };"
+new = "  const line: JsonlHeaderLine = { ...header, type: 'session' };"
+
+[[proof]]
+id = "ts14-051"
+test = "ts:src/session-log-vectors.test.ts > 寫入向量 > 這一側的寫入器寫出的整個檔逐位元組相同"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:558"
+behavior = "header 行 type 排第一格，整個檔與共用向量逐位元組相同"
+mutation = "header-type-written-last"
+why = "第一行的鍵序變了，內容相同但位元組不同"
+at = "src/session-log-vectors.test.ts:85"
+asserts = 2
+proved = "第 2 個：整個檔的內容"
+
+[[mutation]]
+id = "resume-adds-defensive-newline"
+how = "續接第一次寫之前先補一個換行，怕前一行沒收尾"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "    if (resume.torn !== undefined) await this.#truncateTornTail(resume.logPath, resume.torn);"
+new = "    if (resume.torn !== undefined) await this.#truncateTornTail(resume.logPath, resume.torn);\n    const handle = await this.#context.openLog(resume.logPath, 'a', FILE_MODE);\n    await handle.writeFile('\\n');\n    await handle.close();"
+
+[[proof]]
+id = "ts14-052"
+test = "ts:src/session-log-vectors.test.ts > 寫入向量 > 另一側寫的前半，這一側接著寫完，整個檔相同"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:529"
+behavior = "接著寫的行直接接在原本的行後面，一行一顆，整個檔與一次寫完相同"
+mutation = "resume-adds-defensive-newline"
+why = "前後兩半之間多一個空行；讀回前半照舊相同，整個檔多一個位元組"
+at = "src/session-log-vectors.test.ts:103"
+asserts = 2
+proved = "第 2 個：接完的整個檔"
