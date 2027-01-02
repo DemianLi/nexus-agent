@@ -2268,6 +2268,7 @@ why = "c 綁舊的壞值掛失敗，改回的提交被退回"
 at = "host/tests/kernel_commit_replacement.rs:287"
 asserts = 7
 proved = "第 2 個：改回好設定的提交成功"
+at_note = "expect 就是驗改回好設定時候選等到替代：綁上舊的壞提供者提交就被退回"
 
 [[proof]]
 id = "r-2"
@@ -2279,6 +2280,7 @@ why = "c 綁舊的壞值掛失敗"
 at = "host/tests/kernel_commit_replacement.rs:306"
 asserts = 2
 proved = "第 1 個：改回時換列名的提交成功"
+at_note = "expect 就是驗換了列名的替代也有等"
 
 [[proof]]
 id = "r-3"
@@ -2290,6 +2292,7 @@ why = "選配的 c 拿舊的壞值掛失敗"
 at = "host/tests/kernel_commit_replacement.rs:314"
 asserts = 3
 proved = "第 1 個：提交成功"
+at_note = "expect 就是驗選配依賴等到替代：綁上舊的壞值就退回"
 
 [[proof]]
 id = "r-4"
@@ -2301,6 +2304,7 @@ why = "中間列轉出舊壞值，末端掛失敗"
 at = "host/tests/kernel_commit_replacement.rs:339"
 asserts = 3
 proved = "第 1 個：提交成功"
+at_note = "expect 就是驗整串改過的列逐層等替代：任一層綁了舊的就退回"
 
 [[proof]]
 id = "r-5"
@@ -2360,6 +2364,7 @@ at = "host/tests/kernel_commit_replacement.rs:503"
 asserts = 6
 proved = "第 2 個（迴圈第 1 筆）：提交要失敗"
 rows = 3
+at_note = "expect_err 就是驗起不來的消費者讓整棵樹退回"
 
 [[proof]]
 id = "r-10"
@@ -2553,6 +2558,7 @@ at = "host/tests/kernel_commit_replacement.rs:1202"
 asserts = 4
 proved = "第 2 個（迴圈第 1 筆）：提交要失敗"
 rows = 11
+at_note = "expect_err 就是驗綁不上的整份退回"
 
 [[proof]]
 id = "r-27"
@@ -2564,6 +2570,7 @@ why = "互缺的兩列被放行"
 at = "host/tests/kernel_commit_replacement.rs:1216"
 asserts = 2
 proved = "第 1 個：提交要失敗"
+at_note = "expect_err 就是驗互缺的兩列退回"
 
 [[proof]]
 id = "r-28"
@@ -2575,6 +2582,7 @@ why = "兩個提供者也算綁得上，缺的清單空了就放行"
 at = "host/tests/kernel_commit_replacement.rs:1235"
 asserts = 2
 proved = "第 1 個：提交要失敗"
+at_note = "expect_err 就是驗分不出要綁哪一個時退回"
 
 [[proof]]
 id = "r-29"
@@ -2597,6 +2605,7 @@ why = "宣告不算時下游只缺服務；但掛失敗的 p 候選本來就讓�
 at = "host/tests/kernel_commit_replacement.rs:1260"
 asserts = 4
 proved = "無：預期可能是綠的"
+at_note = "expect_err 就是驗掛失敗的提供者讓提交退回"
 
 [[proof]]
 id = "r-31"
@@ -2642,6 +2651,7 @@ why = "必掛列缺依賴也切換了"
 at = "host/tests/kernel_commit_replacement.rs:1336"
 asserts = 8
 proved = "第 2 個：提交要失敗"
+at_note = "expect_err 就是驗必掛列停在等待不放行"
 
 [[proof]]
 id = "r-35"
@@ -2734,6 +2744,7 @@ at = "host/tests/kernel_commit_replacement.rs:1614"
 asserts = 9
 proved = "第 1 個（迴圈第 1 筆）：提交要失敗"
 rows = 5
+at_note = "expect_err 就是驗壞提供者被依賴者試掛擋下"
 
 [[proof]]
 id = "r-43"
@@ -2793,6 +2804,7 @@ at = "host/tests/kernel_commit_replacement.rs:1844"
 asserts = 5
 proved = "第 1 個（迴圈第 2 筆）：提交要失敗"
 rows = 6
+at_note = "expect_err 就是驗替代有算到：沒算到的話依賴者不試掛、提交照切"
 
 [[proof]]
 id = "r-48"
@@ -2816,6 +2828,7 @@ why = "沒試掛就切換了"
 at = "host/tests/kernel_commit_replacement.rs:1886"
 asserts = 4
 proved = "第 1 個：提交要失敗"
+at_note = "expect_err 就是驗必掛列在壞提供者上試掛失敗"
 
 [[proof]]
 id = "r-50"
@@ -2942,6 +2955,7 @@ why = "接線仍指舊列，c 只停著、提交成功"
 at = "host/tests/kernel_commit_replacement.rs:2344"
 asserts = 2
 proved = "第 1 個：提交要失敗"
+at_note = "expect_err 就是驗接線指的列換掉時，接到替代去試掛而失敗"
 
 [[proof]]
 id = "r-61"
@@ -2998,6 +3012,7 @@ at = "host/tests/kernel_commit_replacement.rs:2454"
 asserts = 2
 proved = "第 2 個（迴圈第 2 筆）：呼叫順序"
 rows = 2
+at_note = "expect_err 就是驗同組的新列算頂替：沒算到提交照切"
 
 [[proof]]
 id = "r-66"
@@ -3067,6 +3082,7 @@ at = "host/tests/kernel_commit_replacement.rs:2627"
 asserts = 2
 proved = "第 1 個（迴圈第 1 筆）：提交要失敗"
 rows = 5
+at_note = "expect_err 就是驗「會起來的壞替代一定試掛」：提交照切就紅在這裡"
 
 [[proof]]
 id = "r-72"
@@ -3089,6 +3105,7 @@ why = "d 的提供者被別人的接線遮掉，放行了"
 at = "host/tests/kernel_commit_replacement.rs:2682"
 asserts = 2
 proved = "第 1 個：提交要失敗"
+at_note = "expect_err 就是驗別的消費者的接線遮不掉版本不合的提供者"
 
 [[proof]]
 id = "r-74"
@@ -3100,6 +3117,7 @@ why = "d 的 counter 被它 passed 的接線遮掉，放行了"
 at = "host/tests/kernel_commit_replacement.rs:2688"
 asserts = 2
 proved = "第 1 個：提交要失敗"
+at_note = "expect_err 就是驗不相干服務的接線遮不掉版本不合的提供者"
 
 [[note]]
 run = "rs-04-0109"
@@ -3288,3 +3306,71 @@ why = "綠：同上。停在這裡"
 [[note]]
 run = "rs-04-0196"
 why = "綠：切掉一條圈之後沒有候選要放行，走不到。三種改法：兩種綠、一種紅在輔助函式。停在這裡"
+
+[[note]]
+run = "rs-04-0176"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0128"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0159"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0107"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0108"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0141"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0173"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0157"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0130"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0161"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0112"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0129"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0156"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0119"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0100"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0153"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0152"
+why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
