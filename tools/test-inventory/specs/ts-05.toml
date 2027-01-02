@@ -693,3 +693,144 @@ proved = "第 1 個：dropped 有 probe"
 [[note]]
 run = "ts-05-0022"
 why = "紅在預期的行，但 why 寫的實得訊息不對：實得是接著查 cuts 拋的「cuts 看不懂：undefined」，不是「名單上沒有 probe」。改正 why 後重跑"
+
+# ── kernel-conformance.test.ts ──
+
+[[mutation]]
+id = "own-row-name-unanchored"
+how = "認內核狀態行時名字前面沒有對齊，host:memory 也算 memory"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "`內核：${escape(id)} \\\\S+ → (?:"
+new = "`內核：\\\\S*${escape(id)} \\\\S+ → (?:"
+
+[[proof]]
+id = "cu-1"
+test = "ts:src/kernel-conformance.test.ts > 一致性套件只認本列的內核狀態行 > 只有宿主列 host:memory 的行時，memory 這一列不算 Active、Failed、ApplyFailed"
+origin = "none"
+origin_note = "設計 14.2 與套件的檔頭都沒寫怎麼從內核日誌認本列的行，只有測試的 describe 與名稱寫"
+behavior = "只有宿主列 host:memory 的狀態行時，memory 這一列不算到過任何狀態"
+mutation = "own-row-name-unanchored"
+why = "host:memory 的行被當成 memory 的行，第一個斷言拿到 true"
+at = "src/kernel-conformance.test.ts:24"
+asserts = 4
+proved = "第 1 個：Active 是 false"
+
+[[mutation]]
+id = "own-row-only-first-state"
+how = "給多個狀態時只比第一個"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "(?:${states.join('|')})"
+new = "(?:${states[0] ?? ''})"
+
+[[proof]]
+id = "cu-2"
+test = "ts:src/kernel-conformance.test.ts > 一致性套件只認本列的內核狀態行 > 有本列的行時算"
+origin = "none"
+origin_note = "設計 14.2 與套件的檔頭都沒寫怎麼從內核日誌認本列的行，只有測試的 describe 與名稱寫"
+behavior = "本列到過給定狀態中的任一個就算"
+mutation = "own-row-only-first-state"
+why = "只比 Active，只有 Failed 行的日誌拿到 false；單一狀態的呼叫不受影響"
+at = "src/kernel-conformance.test.ts:33"
+asserts = 5
+proved = "第 3 個：Active、Failed 任一個"
+
+[[mutation]]
+id = "apply-failed-name-anywhere"
+how = "認 ApplyFailed 時同一行任何地方提到名字就算本列的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "`內核：ApplyFailed \\\\{ fiber: FiberId \\\\{[^}\\\\n]*\\\\}, name: \"${escape(id)}\",`"
+new = "`內核：ApplyFailed \\\\{.*${escape(id)}`"
+
+[[proof]]
+id = "cu-3"
+test = "ts:src/kernel-conformance.test.ts > 一致性套件只認本列的內核狀態行 > 別列的 ApplyFailed 錯誤訊息裡提到本列名字，不算本列的"
+origin = "none"
+origin_note = "設計 14.2 與套件的檔頭都沒寫怎麼從內核日誌認本列的行，只有測試的 describe 與名稱寫"
+behavior = "ApplyFailed 只看 name 欄，別列錯誤訊息裡提到本列名字不算"
+mutation = "apply-failed-name-anywhere"
+why = "error 字串裡的 memory 也比中，拿到 true"
+at = "src/kernel-conformance.test.ts:41"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "opaque-reference-check-everywhere"
+how = "「交回的要是 next() 給的那一個」套到所有接法上"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "if (fromNext && !outcomes.has(given)) {"
+new = "if (!outcomes.has(given)) {"
+
+[[proof]]
+id = "cu-4"
+test = "ts:src/kernel-conformance.test.ts > hooks-schema 量得到函式閘門 > 合 schema 的決定沒有問題"
+origin = "docs/design/plugin-contract-and-kernel.md:449"
+behavior = "交出的值合輸出 schema 就沒有問題"
+mutation = "opaque-reference-check-everywhere"
+why = "合格的 ask 決定被當成不是 next() 的那一個，problems 不是空的"
+at = "src/kernel-conformance.test.ts:64"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "thread-gate-recorded-as-process"
+how = "逐 thread 登記的閘門記成行程層的接法名"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "callback('thread:gate', listener);"
+new = "callback('tools:gate', listener);"
+
+[[proof]]
+id = "cu-5"
+test = "ts:src/kernel-conformance.test.ts > hooks-schema 量得到函式閘門 > 不合的決定兩個接法都指名"
+origin = "docs/design/plugin-contract-and-kernel.md:449"
+behavior = "行程層與逐 thread 兩個閘門接法交出不合 schema 的值，各自指名"
+mutation = "thread-gate-recorded-as-process"
+literal_note = "`tools:gate` 是產品自己的另一個接法名，改壞是把兩個名字寫混，不是認這個案例"
+why = "兩條問題都寫 tools:gate，第二條不含 thread:gate"
+at = "src/kernel-conformance.test.ts:71"
+asserts = 3
+proved = "第 3 個：指名 thread:gate"
+
+[[mutation]]
+id = "host-version-keeps-prerelease"
+how = "給內核的版本直接拿範圍原文去掉運算子，預發版本的尾巴留著"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "hosted.push({ name: token, version: lowest.join('.') });"
+new = "hosted.push({ name: token, version: range.replace(/^[^0-9]*/, '') });"
+
+[[proof]]
+id = "cu-6"
+test = "ts:src/kernel-conformance.test.ts > 宿主版本取自範圍的下限 > 下限帶預發版本：給內核三段數字的版本，照樣跑得完"
+origin = "none"
+origin_note = "設計 14.2 與套件檔頭沒寫宿主版本怎麼從範圍取，只有測試的 describe 與名稱寫"
+behavior = "給內核的宿主版本是範圍下限的三段數字"
+mutation = "host-version-keeps-prerelease"
+why = "內核拿到帶 -beta 的版本，那幾格失敗，failures 不是空的"
+at = "src/kernel-conformance.test.ts:98"
+asserts = 2
+proved = "第 2 個：failures 是空的"
+
+[[mutation]]
+id = "empty-range-guessed-version"
+how = "什麼版本都不收的範圍猜一個 0.0.0 去跑"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "const lowest = versionIntervals(range)?.[0]?.[0];"
+new = "const lowest = versionIntervals(range)?.[0]?.[0] ?? [0, 0, 0];"
+
+[[proof]]
+id = "cu-7"
+test = "ts:src/kernel-conformance.test.ts > 宿主版本取自範圍的下限 > 什麼版本都不收的範圍：直接說，不拿猜的版本去跑"
+origin = "none"
+origin_note = "設計 14.2 與套件檔頭沒寫，只有測試名稱與產品裡的訊息字串"
+behavior = "範圍什麼版本都不收時不跑，回 manifest 那一格"
+mutation = "empty-range-guessed-version"
+why = "拿猜的版本跑下去，ran 是 true"
+at = "src/kernel-conformance.test.ts:103"
+asserts = 3
+proved = "第 1 個：ran 是 false"
