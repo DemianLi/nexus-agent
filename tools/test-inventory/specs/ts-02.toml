@@ -1370,6 +1370,7 @@ proved = "第 1 個（stillPending）：down 之前還沒結束"
 feature = "stopActivity: false（先問在跑沒）"
 at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
 top = "src/front-wire-writer-exit.test.ts:109"
+literal_note = "activity 是問在跑沒那個動作的名字，改壞靠它只影響這一種詢問，不是案例裡的資料"
 
 [[mutation]]
 id = "we-stop-not-awaited"
@@ -1437,6 +1438,7 @@ at = "src/front-wire-writer-exit.test.ts:217"
 asserts = 0
 proved = "無斷言：release 兌現（不拋）"
 at_note = "這條沒有 expect；要驗的就是這一行的 release 順利兌現、不用再等，拒絕就是沒做到"
+top = "src/front-wire.ts:949"
 
 [[mutation]]
 id = "we-no-reask-after-down"
@@ -1481,8 +1483,8 @@ id = "we-7"
 test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，沒有等到行程收完 > 別條的 down 不算；到時限刪除失敗，對話還在、意圖撤掉"
 origin = "harness/apps/harness/src/front-wire.ts:893"
 behavior = "到 limit 沒等到 down 要拋，不當成行程沒了"
-mutation = "we-expiry-is-success"
-why = "到時限後 release 算成功，刪除照搬"
+mutation = "we-down-timeout-is-success"
+why = "別條的 down 不算，這條等到時限；改壞把逾時當收完，release 算成功，刪除照搬"
 at = "src/front-wire-writer-exit.test.ts:247"
 asserts = 4
 proved = "第 2 個：刪除失敗（到時限那一半）"
@@ -1497,6 +1499,7 @@ why = "問失敗當閒著，封存寫下去"
 at = "src/front-wire-writer-exit.test.ts:261"
 asserts = 2
 proved = "第 1 個：封存失敗"
+literal_note = "activity 是問在跑沒那個動作的名字，改壞靠它只影響這一種詢問，不是案例裡的資料"
 
 [[mutation]]
 id = "we-channel-loss-is-down"
@@ -1555,12 +1558,13 @@ id = "we-11"
 test = "ts:src/front-wire-writer-exit.test.ts > 要了行程、還沒 up > 沒起來：照沒有行程，刪得掉"
 origin = "harness/apps/harness/src/front-wire.ts:895"
 behavior = "行程沒起來照沒有行程，刪得掉"
-mutation = "we-failed-start-throws"
-why = "刪除被拒絕"
+mutation = "we-release-without-process-fails"
+why = "行程沒起來之後就是沒有行程；改壞把它當失敗，刪除被拒絕。down 在刪除叫到 release 之前就到了，走的是這一支"
 at = "src/front-wire-writer-exit.test.ts:306"
 asserts = 2
 proved = "刪除兌現（不拋）"
 at_note = "這一行等刪除兌現，要驗的就是「刪得掉」，拒絕就是刪不掉"
+top = "src/front-wire.ts:909"
 
 [[mutation]]
 id = "we-start-timeout-is-none"
@@ -1599,6 +1603,7 @@ why = "activity 拋錯，拿不到空陣列"
 at = "src/front-wire-writer-exit.test.ts:320"
 asserts = 1
 proved = "唯一的斷言"
+top = "src/front-wire.ts:909"
 
 [[proof]]
 id = "we-14"
@@ -1667,6 +1672,7 @@ why = "時限 100 毫秒、回答要 400 毫秒，被中止"
 at = "src/front-wire-writer-exit.test.ts:355"
 asserts = 1
 proved = "唯一的斷言"
+top = "src/front-wire.ts:952"
 
 [[mutation]]
 id = "we-down-wait-not-cancelled"
@@ -1811,9 +1817,9 @@ origin = "harness/apps/harness/src/thread-deletion.ts:771"
 behavior = "子代理那份還被握著時整條都不搬"
 mutation = "we-child-lease-not-awaited"
 why = "子代理握著就搬了"
-at = "src/front-wire-writer-exit.test.ts:444"
+at = "src/front-wire-writer-exit.test.ts:443"
 asserts = 6
-proved = "第 2 個：握著時三份都沒動"
+proved = "第 1 個（waitFor）：子代理握著時要一直重試租約"
 
 [[mutation]]
 id = "we-tree-listed-before-lease"
@@ -1896,12 +1902,12 @@ id = "we-28"
 test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 這個平台沒有鎖：只靠 down，照樣搬"
 origin = "harness/apps/harness/src/thread-deletion.ts:791"
 behavior = "沒有鎖的平台只靠 releaseWriter"
-mutation = "we-no-lock-platform-fails"
-why = "刪除被拒絕"
-at = "src/front-wire-writer-exit.test.ts:509"
+mutation = "we-flock-unavailable-misread"
+why = "認不得「沒有鎖」的錯碼就原樣往外拋，刪除失敗；錯是測試的假鎖在 505 造的那一顆"
+at = "src/front-wire-writer-exit.test.ts:505"
 asserts = 2
 proved = "刪除兌現（不拋）"
-at_note = "這一行等刪除兌現，要驗的就是「照樣搬」，拒絕就是沒搬"
+at_note = "505 是假鎖造出 ERR_FLOCK_UNAVAILABLE 的那一行；它一路拋到刪除結果上就是「沒有鎖時沒有照樣搬」，堆疊裡只有這一行測試行"
 
 [[mutation]]
 id = "we-lock-without-directory"
@@ -1922,3 +1928,68 @@ at = "src/front-wire-writer-exit.test.ts:519"
 asserts = 1
 proved = "刪除兌現（不拋）"
 at_note = "這一行等刪除兌現，要驗的就是「照樣搬」"
+top = "src/kernel-file-lock.ts:162"
+
+[[note]]
+run = "ts-02-0076"
+why = "紅在 519 的等待行，如預期；拋錯的最上層在產品的 lockFileExclusive（開鎖檔 ENOENT），原規格沒寫 top。補上 top 重跑"
+
+[[note]]
+run = "ts-02-0077"
+why = "原本預期紅在 444。實際先紅在 443：沒等子代理的租約就搬走目錄，背景的重試打不開已搬走的鎖檔就停了，試拿次數停在 2。443 斷言的是子代理握著時刪除還在等它（次數一直長），正是要守的行為，改預期的行重跑"
+
+[[mutation]]
+id = "we-flock-unavailable-misread"
+how = "認「這裡沒有鎖」時比錯了錯誤碼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-file-lock.ts"
+old = "        if (code === 'ERR_FLOCK_UNAVAILABLE') {"
+new = "        if (code === 'ERR_FLOCK_SPAWN') {"
+
+[[note]]
+run = "ts-02-0083"
+why = "改壞是把 unavailable 當成自己拋一個新錯：刪除在測試 await 它之前就拒絕，堆疊裡沒有任何測試行，對不到。換成認錯錯誤碼"
+
+[[note]]
+run = "ts-02-0089"
+why = "紅在 355，如預期；拋錯最上層在產品 askOrAwaitDown，原規格沒寫 top。補上重跑"
+
+[[note]]
+run = "ts-02-0093"
+why = "紅在 320，如預期；拋錯最上層在產品 callConversation，原規格沒寫 top。補上重跑"
+
+[[note]]
+run = "ts-02-0098"
+why = "紅在 217，如預期；拋錯最上層在產品，原規格沒寫 top。補上重跑"
+
+[[mutation]]
+id = "we-release-without-process-fails"
+how = "沒有行程、也沒有在載入時，放手當成失敗"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (action !== 'release' || !supervisor.starting(threadId)) return undefined;"
+new = "      if (action === 'release' && !supervisor.starting(threadId)) throw new Error(`thread \"${threadId}\" 沒有行程可放手`);\n      if (action !== 'release' || !supervisor.starting(threadId)) return undefined;"
+
+[[note]]
+run = "ts-02-0094"
+why = "改壞是「ensure 回的不是 up 就拋」，仍綠：測試送 down 的時候刪除還沒走到 releaseWriter，之後 starting 已是 false，ensure 那一行沒有跑到。換成改 release 沒有行程時那一支"
+
+[[mutation]]
+id = "we-down-timeout-is-success"
+how = "等 down 逾時當成行程收完了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    } catch (why) {\n"
+new = "    } catch (why) {\n      if (limit.signal.aborted) return new Response(null, { status: 204 });\n"
+
+[[note]]
+run = "ts-02-0095"
+why = "改壞只在連線一出錯時看時限有沒有到，這時時限剛開始、還沒到，走不到，仍綠。逾時實際落在等 down 的那個 catch，改那裡"
+
+[[note]]
+run = "ts-02-0101"
+why = "結果照預期；後來只補了 literal_note，改壞不變，重跑"
+
+[[note]]
+run = "ts-02-0096"
+why = "結果照預期；後來只補了 literal_note，改壞不變，重跑"
