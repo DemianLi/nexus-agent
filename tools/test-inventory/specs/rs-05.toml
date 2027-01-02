@@ -537,38 +537,23 @@ asserts = 1
 proved = "模擬裡的 I7 檢查"
 
 [[mutation]]
-id = "cascade-in-hash-order"
-how = "往下失效只照 HashSet 的順序走一遍，漏了傳遞：結果隨雜湊的隨機種子而不同"
+id = "commit-id-process-global"
+how = "提交編號改用行程共用的計數器，不是每個內核自己數"
 [[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
-old = """        let mut below = vec![to];
-        while let Some(at) = below.pop() {
-            for d in &mut delegations {
-                if d.from == at && d.service == service && !d.revoked {
-                    d.revoked = true;
-                    below.push(d.to);
-                }
-            }
-        }
-"""
-new = """        let mut below = std::collections::HashSet::from([to]);
-        let order: std::collections::HashSet<usize> = (0..delegations.len()).collect();
-        for i in order {
-            let d = &mut delegations[i];
-            if below.contains(&d.from) && d.service == service && !d.revoked {
-                d.revoked = true;
-                below.insert(d.to);
-            }
-        }
-"""
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = """        self.next_commit += 1;
+        let id = self.next_commit;"""
+new = """        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.next_commit += 1;
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);"""
 
 [[proof]]
 id = "sim-3"
 test = "rs:host/tests/kernel_permission_sim.rs > the_same_seed_runs_the_same_way_twice"
 origin = "host/tests/kernel_permission_sim.rs:1"
 behavior = "同一個種子跑兩次，每一步的結果一樣"
-mutation = "cascade-in-hash-order"
-why = "往下失效的結果隨走訪順序而變，漏失效的舊委派之後在一次跑裡復活、另一次沒有，兩次結果不同"
+mutation = "commit-id-process-global"
+why = "同一個種子第二次跑拿到的提交編號接著第一次往下數，步驟紀錄裡的 CommitId 不同"
 at = "host/tests/kernel_permission_sim.rs:1186"
 asserts = 1
 rows = 100
@@ -613,3 +598,31 @@ at = "host/tests/kernel_permission_sim.rs:1234"
 asserts = 4
 proved = "第 4 個：沒委派的服務要拒"
 
+
+[[note]]
+run = "rs-05-0024"
+why = "違反不變量在輔助函式 simulate_all 裡恐慌；host 套件的回溯路徑是 tests/…，工具拿 host/tests/… 比，認不出測試本體的行。三種改壞都紅在同一處，預期的行對不上（模擬確實抓到 I6 違反）"
+
+[[note]]
+run = "rs-05-0025"
+why = "違反不變量在輔助函式 simulate_all 裡恐慌；host 套件的回溯路徑是 tests/…，工具拿 host/tests/… 比，認不出測試本體的行。三種改壞都紅在同一處，預期的行對不上（模擬確實抓到 I6 違反）"
+
+[[note]]
+run = "rs-05-0026"
+why = "違反不變量在輔助函式 simulate_all 裡恐慌；host 套件的回溯路徑是 tests/…，工具拿 host/tests/… 比，認不出測試本體的行。三種改壞都紅在同一處，預期的行對不上（模擬確實抓到 I6 違反）"
+
+[[note]]
+run = "rs-05-0027"
+why = "違反不變量在輔助函式 simulate_all 裡恐慌；host 套件的回溯路徑是 tests/…，工具拿 host/tests/… 比，認不出測試本體的行。三種改壞都紅在同一處，預期的行對不上（模擬確實抓到 I7 違反）"
+
+[[note]]
+run = "rs-05-0028"
+why = "違反不變量在輔助函式 simulate_all 裡恐慌；host 套件的回溯路徑是 tests/…，工具拿 host/tests/… 比，認不出測試本體的行。三種改壞都紅在同一處，預期的行對不上（模擬確實抓到 I7 違反）"
+
+[[note]]
+run = "rs-05-0029"
+why = "違反不變量在輔助函式 simulate_all 裡恐慌；host 套件的回溯路徑是 tests/…，工具拿 host/tests/… 比，認不出測試本體的行。三種改壞都紅在同一處，預期的行對不上（模擬確實抓到 I7 違反）"
+
+[[note]]
+run = "rs-05-0030"
+why = "往下失效照 HashSet 順序只走一遍仍綠：漏掉的孫輩委派，上一層的委派已撤銷、本來就用不了，重新委派時又會被撤銷，是等價改壞。改用提交編號用行程共用計數器"
