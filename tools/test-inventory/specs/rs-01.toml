@@ -955,3 +955,385 @@ at = "host/src/composition/forward.rs:530"
 asserts = 1
 proved = "迴圈第 2 筆：剛好填滿的路徑"
 rows = 3
+
+# ── composition/approval_gate.rs ──
+
+[[mutation]]
+id = "ag-1-m"
+how = "只要收過任何一張核准就放行，沒有比對是不是這個 id"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "if self.approved.contains(&id) && !used.contains(&id) {"
+new = "if !self.approved.is_empty() && !used.contains(&id) {"
+
+[[proof]]
+id = "ag-1"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::only_an_approved_id_may_be_decided_allowed_once"
+origin = "docs/internals/process-model.md:202"
+behavior = "`allowed-once` 要先收過那一個 id 的核准"
+mutation = "ag-1-m"
+why = "沒核准過的 `b` 被收下"
+at = "host/src/composition/approval_gate.rs:255"
+asserts = 4
+proved = "第 1 個：沒收過核准的 id 被拒"
+
+[[mutation]]
+id = "ag-2-m"
+how = "只有 `allowed-once` 用掉核准，別的結果不算用掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "                used.extend(id.map(str::to_owned));\n"
+new = ""
+
+[[proof]]
+id = "ag-2"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::any_outcome_uses_the_approval_up"
+origin = "docs/internals/process-model.md:202"
+behavior = "不管哪一種結果，決定過就用掉那張核准"
+mutation = "ag-2-m"
+why = "取消過的 `a` 之後還能 `allowed-once`"
+at = "host/src/composition/approval_gate.rs:265"
+asserts = 6
+proved = "第 2 個：取消之後不能再放行"
+
+[[mutation]]
+id = "ag-3-m"
+how = "核到一顆就當場用掉，沒等整批收下"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "                used.insert(id);\n"
+new = "                self.approved.retain(|approved| *approved != id);\n                used.insert(id);\n"
+
+[[proof]]
+id = "ag-3"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_batch_that_is_refused_uses_nothing_up"
+origin = "none"
+behavior = "被拒的批不用掉任何核准"
+mutation = "ag-3-m"
+why = "第一批被拒時 `a` 已經用掉"
+at = "host/src/composition/approval_gate.rs:276"
+asserts = 2
+proved = "第 2 個"
+origin_note = "docs/internals/process-model.md:201-204 與 approval_gate.rs 的註解都沒寫這一點"
+
+[[mutation]]
+id = "ag-4-m"
+how = "漏了檢查這一批以換行結尾"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "        if !batch.is_empty() && !batch.ends_with(b\"\\n\") {"
+new = "        if batch.is_empty() && !batch.ends_with(b\"\\n\") {"
+
+[[proof]]
+id = "ag-4"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_batch_has_to_end_on_a_line"
+origin = "docs/internals/process-model.md:202"
+behavior = "沒有以換行結尾的批整批拒收"
+mutation = "ag-4-m"
+why = "沒換行的那一行照樣被收"
+at = "host/src/composition/approval_gate.rs:284"
+asserts = 4
+proved = "第 2 個"
+
+[[mutation]]
+id = "ag-5-m"
+how = "不是受管事件的行沒有略過，當成決定往下核"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "                None => continue,\n"
+new = "                None => {}\n"
+
+[[proof]]
+id = "ag-5"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::only_decisions_are_looked_at"
+origin = "none"
+behavior = "不是核准或政策事件的行不核"
+mutation = "ag-5-m"
+why = "`turn/start` 帶著 `allowed-once` 被當成決定而拒收"
+at = "host/src/composition/approval_gate.rs:292"
+asserts = 1
+proved = "唯一的斷言"
+origin_note = "docs/internals/process-model.md:201-204 與 approval_gate.rs 的註解都沒寫這一點"
+
+[[mutation]]
+id = "ag-6-m"
+how = "解析前先用字串比對篩掉看不出是決定的行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "            match gated_event(line) {\n"
+new = "            match gated_event(line).filter(|kind| *kind != GatedEvent::Decided || String::from_utf8_lossy(line).contains(\"approval/decided\")) {\n"
+
+[[proof]]
+id = "ag-6"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::another_spelling_of_a_decision_is_still_a_decision"
+origin = "none"
+behavior = "換一種 JSON 寫法的決定仍是決定"
+mutation = "ag-6-m"
+why = "`approval\\/decided` 的寫法被略過，沒核就收"
+at = "host/src/composition/approval_gate.rs:306"
+asserts = 2
+proved = "迴圈第 2 筆：跳脫斜線的寫法"
+rows = 5
+origin_note = "docs/internals/process-model.md:201-204 與 approval_gate.rs 的註解都沒寫這一點"
+literal_note = "字面值是事件型別名，改壞的是用字串比對先篩一遍的寫法，不是認這個案例"
+
+[[mutation]]
+id = "ag-7-m"
+how = "解不開的決定行直接略過"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "let event = parse_line(line).map_err(|_| \"approval/decided 那一行解不開\")?;"
+new = "let Ok(event) = parse_line(line) else { continue };"
+
+[[proof]]
+id = "ag-7"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_decision_that_cannot_be_read_is_refused"
+origin = "docs/internals/process-model.md:202"
+behavior = "解不開的批整批拒收"
+mutation = "ag-7-m"
+why = "解不開的那一行被略過，整批收下"
+at = "host/src/composition/approval_gate.rs:323"
+asserts = 2
+proved = "第 2 個"
+
+[[mutation]]
+id = "ag-8-m"
+how = "id 不是字串時拿它的 JSON 文字當 id"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "let id = id.ok_or(\"allowed-once 沒有字串的 id\")?.to_owned();"
+new = "let id = id.map(str::to_owned).unwrap_or_else(|| event[\"data\"][\"id\"].to_string());"
+
+[[proof]]
+id = "ag-8"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::an_allowed_once_needs_a_string_id"
+origin = "none"
+behavior = "`allowed-once` 的 id 要是字串"
+mutation = "ag-8-m"
+why = "數字 1 對上核准過的 \"1\"，被收下"
+at = "host/src/composition/approval_gate.rs:330"
+asserts = 1
+proved = "唯一的斷言"
+origin_note = "docs/internals/process-model.md:201-204 與 approval_gate.rs 的註解都沒寫這一點"
+
+[[mutation]]
+id = "ag-9-m"
+how = "葉子斷線時漏了清收過的核准"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "        self.approved.clear();\n"
+new = ""
+
+[[proof]]
+id = "ag-9"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::the_oldest_approval_is_forgotten_and_a_disconnect_forgets_all"
+origin = "none"
+behavior = "葉子斷線，收過的核准全部忘掉"
+mutation = "ag-9-m"
+why = "斷線後舊核准還能用"
+at = "host/src/composition/approval_gate.rs:342"
+asserts = 4
+proved = "第 4 個：斷線後全忘"
+origin_note = "docs/internals/process-model.md:201-204 與 approval_gate.rs 的註解都沒寫這一點"
+
+[[mutation]]
+id = "ag-10-m"
+how = "跟來源比對時只比 id、沒比 seq"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = ".is_some_and(|found| found.allowed.contains(&key))"
+new = ".is_some_and(|found| found.allowed.iter().any(|(_, known)| *known == key.1))"
+
+[[proof]]
+id = "ag-10"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_fork_may_repeat_what_its_source_allowed"
+origin = "docs/internals/process-model.md:204"
+behavior = "抄來的核准要跟來源同一個 `seq` 和 `id`"
+mutation = "ag-10-m"
+why = "`seq` 1 的 `a` 來源沒有，照樣放行"
+at = "host/src/composition/approval_gate.rs:411"
+asserts = 4
+proved = "迴圈第 1 筆"
+rows = 9
+
+[[mutation]]
+id = "ag-11-m"
+how = "查來源的檔案型別時跟著符號連結走"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "std::fs::symlink_metadata(path)"
+new = "std::fs::metadata(path)"
+
+[[proof]]
+id = "ag-11"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_source_that_cannot_be_trusted_allows_nothing"
+origin = "docs/internals/process-model.md:204"
+behavior = "來源讀不到（含不是真的目錄與一般檔）就什麼都不准"
+mutation = "ag-11-m"
+why = "連結過去的目錄被當成來源，抄的核准被收"
+at = "host/src/composition/approval_gate.rs:429"
+asserts = 3
+proved = "`linked` 目錄那一筆"
+rows = 7
+at_note = "`unwrap_err()` 就是驗「這個來源要被拒」"
+
+[[mutation]]
+id = "ag-12-m"
+how = "舊版的檔挑到最舊的，不是最新的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "        latest = latest.max(version);"
+new = "        latest = match (latest, version) {\n            (Some(seen), Some(found)) => Some(seen.min(found)),\n            (seen, found) => seen.or(found),\n        };"
+
+[[proof]]
+id = "ag-12"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_source_that_was_never_resumed_is_read_from_its_latest_older_log"
+origin = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs:41"
+behavior = "這一版的檔不在時讀目錄裡最新的舊版"
+mutation = "ag-12-m"
+why = "讀到 v52，v57 裡核准的 `new` 被拒"
+at = "host/src/composition/approval_gate.rs:485"
+asserts = 9
+proved = "v57 的 `new` 收得下"
+rows = 5
+
+[[mutation]]
+id = "ag-13-m"
+how = "一進來就先讀來源"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "let mut inherited = None;\n        let mut copied"
+new = "let mut inherited = source.map(Source::read).transpose()?;\n        let mut copied"
+
+[[proof]]
+id = "ag-13"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_source_is_read_only_when_it_is_needed"
+origin = "docs/internals/process-model.md:204"
+behavior = "要查抄來的核准時才讀來源"
+mutation = "ag-13-m"
+why = "來源不在，整批直接失敗"
+at = "host/src/composition/approval_gate.rs:517"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "ag-14-m"
+how = "漏了「委派的 policy 只能是 never」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "if delegation && policy != \"never\" {"
+new = "if delegation && policy.is_empty() {"
+
+[[proof]]
+id = "ag-14"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_policy_event_has_to_stay_inside_its_values"
+origin = "docs/internals/process-model.md:203"
+behavior = "帶 `delegation` 的 `approval/policy` 只能是 `never`"
+mutation = "ag-14-m"
+why = "委派而 `ask` 的事件被收下"
+at = "host/src/composition/approval_gate.rs:553"
+asserts = 6
+proved = "委派 ask 那一筆"
+rows = 39
+at_note = "`unwrap_err()` 在測試自己的 `refused` 閉包裡，就是驗「這個值要被拒」"
+
+[[mutation]]
+id = "ag-15-m"
+how = "解析前先用字串比對篩掉看不出是 policy 的行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "            match gated_event(line) {\n"
+new = "            match gated_event(line).filter(|kind| *kind != GatedEvent::ApprovalPolicy || String::from_utf8_lossy(line).contains(\"approval/policy\")) {\n"
+
+[[proof]]
+id = "ag-15"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::another_spelling_of_a_policy_event_is_still_checked"
+origin = "none"
+behavior = "換一種 JSON 寫法的政策事件照樣核值"
+mutation = "ag-15-m"
+why = "`approval\\/policy` 的寫法被略過"
+at = "host/src/composition/approval_gate.rs:608"
+asserts = 3
+proved = "迴圈第 1 筆"
+rows = 6
+origin_note = "docs/internals/process-model.md:201-204 與 approval_gate.rs 的註解都沒寫這一點"
+literal_note = "字面值是事件型別名，改壞的是用字串比對先篩一遍的寫法，不是認這個案例"
+
+[[mutation]]
+id = "ag-16-m"
+how = "核到一顆就當場用掉，沒等整批收下"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "                used.insert(id);\n"
+new = "                self.approved.retain(|approved| *approved != id);\n                used.insert(id);\n"
+
+[[proof]]
+id = "ag-16"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_batch_with_a_bad_policy_event_uses_nothing_up"
+origin = "none"
+behavior = "政策事件不合法而被拒的批不用掉核准"
+mutation = "ag-16-m"
+why = "第一批被拒時 `a` 已經用掉"
+at = "host/src/composition/approval_gate.rs:627"
+asserts = 2
+proved = "第 2 個"
+origin_note = "docs/internals/process-model.md:201-204 與 approval_gate.rs 的註解都沒寫這一點"
+
+[[mutation]]
+id = "ag-17-m"
+how = "沒限定只比抄來的核准，這一批每一顆 asked 都拿去比來源"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = ".filter(|id| copied.contains(*id))"
+new = ".filter(|id| !id.is_empty())"
+
+[[proof]]
+id = "ag-17"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_fork_may_repeat_the_questions_its_source_asked"
+origin = "docs/internals/process-model.md:204"
+behavior = "只有抄來的核准那個 id 的 asked 要跟來源相同"
+mutation = "ag-17-m"
+why = "無關的 `z` 在來源找不到，整批被拒"
+at = "host/src/composition/approval_gate.rs:677"
+asserts = 7
+proved = "第 4 個：無關的 asked 不比"
+
+[[mutation]]
+id = "ag-18-m"
+how = "比 asked 時只比工具名、沒比 callId"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "if recorded != Some(&question(&event)) {"
+new = "if recorded.map(|asked| &asked.0) != Some(&question(&event).0) {"
+
+[[proof]]
+id = "ag-18"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_copied_approval_cannot_move_to_another_question"
+origin = "docs/internals/process-model.md:204"
+behavior = "同一個 id 的 asked，`toolName`、`callId` 要和來源相同"
+mutation = "ag-18-m"
+why = "`callId` 換成 `d` 照樣放行"
+at = "host/src/composition/approval_gate.rs:696"
+asserts = 3
+proved = "第 2 筆：callId 不同"
+rows = 14
+
+[[mutation]]
+id = "ag-19-m"
+how = "asked 還沒比完就先用掉核准"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "        if let Some(found) = &inherited {\n"
+new = "        self.approved.retain(|approved| !used.contains(approved));\n        if let Some(found) = &inherited {\n"
+
+[[proof]]
+id = "ag-19"
+test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_batch_with_a_moved_approval_uses_nothing_up"
+origin = "none"
+behavior = "asked 對不上而被拒的批不用掉核准"
+mutation = "ag-19-m"
+why = "被拒時 `z` 已經用掉"
+at = "host/src/composition/approval_gate.rs:735"
+asserts = 2
+proved = "第 2 個"
+origin_note = "docs/internals/process-model.md:201-204 與 approval_gate.rs 的註解都沒寫這一點"
