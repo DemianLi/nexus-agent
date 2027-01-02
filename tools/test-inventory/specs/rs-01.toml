@@ -525,7 +525,7 @@ behavior = "callId 有落單代理對時，葉子照收到的寫或照原樣寫�
 mutation = "oc-fold-unknown-only"
 why = "`current.callId` 換成幾個 U+FFFD 不同就配不到"
 at = "host/src/composition/outcome_choice.rs:691"
-asserts = 5
+asserts = 4
 proved = "回條與行的寫法不同的那幾筆收得下"
 rows = 6
 at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
@@ -2259,3 +2259,79 @@ why = "出處改成寫「送出去了卻不知道做完沒有的都算出來」�
 [[note]]
 run = "rs-01-0105"
 why = "`why` 跟實得的值對不上：多列的是子代理 A 停在核准那一筆（`[\"A 0\"]`），不是主對話的"
+
+[[note]]
+run = "rs-01-0004"
+why = "覆核（issuecomment-8311814772）指出出處不對：寫的是 none，其實 process-model.md:201 寫了。紅的結果沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0041"
+why = "覆核指出改壞動的是「同一份是重複」（qs-2 也驗），不是這條獨有的「不比中斷編號」。換成比對中斷編號的改壞重跑"
+
+[[note]]
+run = "rs-01-0045"
+why = "覆核建議在 `at_note` 補寫不加 `--narrow` 會整個模組逾時；紅的結果沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0048"
+why = "覆核指出 `how` 說沒檢查、`edits` 是超過 200 個位元組才擋。改成整段拿掉檢查重跑"
+
+[[note]]
+run = "rs-01-0063"
+why = "覆核建議在 `origin_note` 補出處沒寫符號連結；紅的結果沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0068"
+why = "覆核建議在 `origin_note` 補出處沒明寫哪一種結果都算用掉；紅的結果沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0070"
+why = "覆核指出改壞太寬：換行結尾切出的空段也被拒，同模組 19 條紅了 17 條。改成只略過空行重跑"
+
+[[note]]
+run = "rs-01-0076"
+why = "覆核指出 `how` 說漏了檢查、`edits` 是上限放大兩倍。改成整段拿掉檢查重跑"
+
+[[note]]
+run = "rs-01-0079"
+why = "覆核指出 `how` 說沒檢查、`edits` 是超過 200 個位元組才擋。改成整段拿掉檢查重跑"
+
+[[note]]
+run = "rs-01-0091"
+why = "覆核（issuecomment-8311814772）指出出處不對：寫只有測試註解，其實 mod.rs:111 寫了。紅的結果沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0097"
+why = "覆核（issuecomment-8311814772）指出出處不對：寫的是 none，其實 unknown_calls.rs:294 寫接著寫的從磁碟讀。紅的結果沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0106"
+why = "覆核指出改壞把條件反過來，原本讀不到的也變成不讀，超出 `how`。改成條件不動、略過的那一支改成重讀"
+
+[[note]]
+run = "rs-01-0107"
+why = "覆核（issuecomment-8311814772）指出出處不對：寫的是 none，其實 unknown_calls.rs:294 寫接著寫的從磁碟讀。紅的結果沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0108"
+why = "覆核（issuecomment-8311814772）指出出處不對：寫的是 none，其實 verdict.rs:156 寫了「沒有換行的尾巴不算」。紅的結果沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0110"
+why = "覆核建議補 `at_note` 說明紅的是索引超界；紅的結果沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0119"
+why = "覆核（issuecomment-8311814772）指出出處不對：mcp-host.md:293 沒寫跳脫。改成 none 並在 `origin_note` 照實說。紅的結果沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0120"
+why = "覆核（issuecomment-8311814772）指出出處不對：mcp-host.md:289 寫的是判過就定案。改成 unknown_calls.rs:370。紅的結果沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0121"
+why = "覆核建議補 `at_note` 說明紅的是索引超界；紅的結果沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0125"
+why = "覆核（issuecomment-8311814772）指出出處不對：寫的是 none，其實 host_protocol.rs:8 寫每個 id 剛好一框。紅的結果沒有問題，照新規格重跑"
