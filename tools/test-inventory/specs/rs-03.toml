@@ -838,3 +838,566 @@ why = "紅在要驗的斷言，但改壞多了測試裡也有的欄位名 `rows`
 [[note]]
 run = "rs-03-0031"
 why = "仍綠（不確定那一半的紀錄）；改壞多了欄位名 `rows`，規格沒寫 literal_note，補寫後重跑"
+
+# ── composition_kernel.rs（後段：整棵樹時限、圈、換葉子、回覆）──
+
+[[mutation]]
+id = "tree-timeout-no-kill"
+how = "整棵樹逾時只寫卡住的樹，漏了要求殺葉子"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        self.link.ask_kill("整棵樹逾時");
+'''
+new = '''
+'''
+
+[[proof]]
+id = "kt-1"
+test = "rs:host/tests/composition_kernel.rs > a_tree_that_does_not_settle_in_time_prints_the_stuck_rows_and_then_cuts_the_leaf"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+behavior = "整棵樹逾時：寫卡住的列，然後斷橋"
+why = "時限到了橋沒斷，要等 10 秒的 apply 時限才斷"
+asserts = 8
+proved = "斷橋要早於 apply 時限"
+mutation = "tree-timeout-no-kill"
+at = "host/tests/composition_kernel.rs:960"
+
+[[mutation]]
+id = "settled-tree-keeps-clock"
+how = "樹收斂了沒把整棵樹的計時停掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        if self.settled() {
+            self.tree_since = None;
+            return;
+        }
+'''
+new = '''
+'''
+
+[[proof]]
+id = "kt-2"
+test = "rs:host/tests/composition_kernel.rs > a_tree_that_settles_in_time_is_left_alone"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+behavior = "收斂的樹不受整棵樹時限影響"
+why = "收斂之後 600 ms 照樣到期斷橋"
+asserts = 3
+proved = "時限之後橋沒斷"
+mutation = "settled-tree-keeps-clock"
+at = "host/tests/composition_kernel.rs:985"
+
+[[mutation]]
+id = "clock-not-restarted-on-new-tree"
+how = "已經在計時就沿用舊的起點，新的提交不重新起算"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+                self.replaced = self.core.view().replaced_by_commit();
+                self.watch_from(now);'''
+new = '''
+                self.replaced = self.core.view().replaced_by_commit();
+                self.tree_reached.clear();
+                self.tree_since.get_or_insert(now);'''
+
+[[proof]]
+id = "kt-3"
+test = "rs:host/tests/composition_kernel.rs > a_new_tree_before_the_limit_restarts_the_clock"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+behavior = "新的一則 `tree` 重新起算整棵樹時限"
+why = "照被退回那一則起算，時限到了就斷"
+asserts = 8
+proved = "照上一則起算的時限到了沒斷"
+mutation = "clock-not-restarted-on-new-tree"
+at = "host/tests/composition_kernel.rs:1008"
+literal_note = "`get_or_insert` 是標準函式庫的寫法，沒有加任何只認這個案例的值"
+
+[[mutation]]
+id = "stuck-list-includes-settled"
+how = "卡住的樹把已經收斂（含掛不上）的列也列進去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+            .filter(|fiber| !row_settled(&fiber.health))
+'''
+new = '''
+'''
+
+[[proof]]
+id = "kt-4"
+test = "rs:host/tests/composition_kernel.rs > the_stuck_tree_lists_only_rows_that_have_not_settled_and_no_failure_message"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+behavior = "逾時診斷只列還沒收斂的列"
+why = "列數是 2，掛失敗的 boom 也在裡面"
+asserts = 5
+proved = "只卡住 1 列 echo"
+mutation = "stuck-list-includes-settled"
+at = "host/tests/composition_kernel.rs:1082"
+
+[[mutation]]
+id = "stuck-line-drops-effects"
+how = "診斷行的 effect 欄留空"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        fiber.effects.join("、"),'''
+new = '''
+        "",'''
+
+[[proof]]
+id = "kt-5"
+test = "rs:host/tests/composition_kernel.rs > a_row_stuck_in_dispose_lists_the_effect_it_is_still_disposing"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:11"
+behavior = "卡在收尾的列列出還在收的 effect"
+why = "effect 欄是空的"
+asserts = 7
+proved = "effect [leaf-row]"
+mutation = "stuck-line-drops-effects"
+at = "host/tests/composition_kernel.rs:1098"
+
+[[mutation]]
+id = "first-fill-no-clock"
+how = "第一次填樹沒起算整棵樹時限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+            other => self.core = other,
+        }
+        self.watch_from(now);'''
+new = '''
+            other => self.core = other,
+        }'''
+
+[[proof]]
+id = "kt-6"
+test = "rs:host/tests/composition_kernel.rs > the_first_fill_of_a_new_composition_starts_the_clock"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+behavior = "第一次填樹也受整棵樹時限約束"
+why = "只剩 10 秒的 apply 時限斷橋"
+asserts = 4
+proved = "5 秒內斷"
+mutation = "first-fill-no-clock"
+at = "host/tests/composition_kernel.rs:1111"
+
+[[mutation]]
+id = "clock-survives-leaf-loss"
+how = "葉子斷線沒停掉整棵樹的計時"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+                self.early_tree = None;
+                self.tree_since = None;'''
+new = '''
+                self.early_tree = None;'''
+
+[[proof]]
+id = "kt-7"
+test = "rs:host/tests/composition_kernel.rs > a_leaf_that_goes_away_stops_the_clock"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:37"
+behavior = "葉子走了，那一則的計時一起丟掉，不算樹逾時"
+why = "葉子斷線後仍照舊的起點到期"
+asserts = 3
+proved = "沒有逾時的兩行"
+mutation = "clock-survives-leaf-loss"
+at = "host/tests/composition_kernel.rs:1132"
+
+[[mutation]]
+id = "site-never-cleared"
+how = "這次沒帶 site 的列沿用上次記的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+            None => sites.remove(name),'''
+new = '''
+            None => None,'''
+
+[[proof]]
+id = "kt-8"
+test = "rs:host/tests/composition_kernel.rs > a_row_sent_without_a_site_drops_the_one_its_name_had"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:10"
+behavior = "`site` 是這一次 `tree` 給的登記位置；沒帶就沒有"
+why = "舊的 site 還印在卡住的樹"
+asserts = 4
+proved = "舊 site 不在"
+mutation = "site-never-cleared"
+at = "host/tests/composition_kernel.rs:1150"
+
+[[mutation]]
+id = "empty-report-sites-kept-old"
+how = "回報沒帶位置時保留上一則回報的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs"
+old = '''
+                            self.sites.insert(info.plugin.clone(), sites);'''
+new = '''
+                            if !sites.is_empty() {
+                                self.sites.insert(info.plugin.clone(), sites);
+                            }'''
+
+[[proof]]
+id = "kt-9"
+test = "rs:host/tests/composition_kernel.rs > the_sites_a_name_shows_are_those_of_its_latest_report"
+origin = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs:9"
+behavior = "一列顯示的登記位置是最新一則回報的（見 LeafPort::sites）"
+why = "甲那一則的位置還留著"
+asserts = 3
+proved = "登記位置是空的"
+mutation = "empty-report-sites-kept-old"
+at = "host/tests/composition_kernel.rs:1189"
+
+[[mutation]]
+id = "progress-does-not-restart-clock"
+how = "有列往前走也不重新起算，時限從提交那一刻算到底"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+            *since = now;'''
+new = '''
+            let _ = *since;'''
+
+[[proof]]
+id = "kt-10"
+test = "rs:host/tests/composition_kernel.rs > a_chain_whose_rows_keep_moving_outlives_the_tree_limit"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+behavior = "整棵樹時限是「這麼久沒有進展」才到期"
+why = "還在一步步走的鏈被斷橋"
+asserts = 6
+proved = "第二次換樹沒被斷且成功"
+mutation = "progress-does-not-restart-clock"
+at = "host/tests/composition_kernel.rs:1271"
+
+[[mutation]]
+id = "any-status-counts-as-progress"
+how = "任何狀態變化都算進展，重複起落也一直重新起算"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+                    self.tree_moved |= self.tree_reached.insert((fiber, to));'''
+new = '''
+                    let _ = self.tree_reached.insert((fiber, to));
+                    self.tree_moved = true;'''
+
+[[proof]]
+id = "kt-11"
+test = "rs:host/tests/composition_kernel.rs > rows_that_keep_flapping_still_hit_the_tree_limit"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+behavior = "反覆起落不算進展，照樣到期"
+why = "一直起落的兩列永遠不到期"
+asserts = 3
+proved = "橋斷了"
+mutation = "any-status-counts-as-progress"
+at = "host/tests/composition_kernel.rs:1292"
+
+[[mutation]]
+id = "reply-drops-cuts"
+how = "回覆沒帶切掉的邊"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        if !cuts.is_empty() {'''
+new = '''
+        if !cuts.is_empty() && false {'''
+
+[[proof]]
+id = "kt-12"
+test = "rs:host/tests/composition_kernel.rs > rows_whose_optional_dependencies_form_a_cycle_settle_and_the_reply_names_the_cut"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:25"
+behavior = "切掉選配依賴時回覆帶 `cuts`"
+why = "回覆沒有 cuts"
+asserts = 6
+proved = "cuts 相等；第一種圈"
+mutation = "reply-drops-cuts"
+at = "host/tests/composition_kernel.rs:1329"
+rows = 3
+
+[[mutation]]
+id = "reply-always-has-cuts"
+how = "沒有切掉的邊也帶一個空的 cuts"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        if !cuts.is_empty() {'''
+new = '''
+        if true {'''
+
+[[proof]]
+id = "kt-13"
+test = "rs:host/tests/composition_kernel.rs > a_reply_without_a_cycle_has_no_cuts"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:25"
+behavior = "沒有圈的回覆沒有 `cuts` 這一欄"
+why = "多了一個空陣列"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "reply-always-has-cuts"
+at = "host/tests/composition_kernel.rs:1343"
+
+[[mutation]]
+id = "apply-ack-counts-as-applied"
+how = "把 apply 指令的 `null`（收到了）當成掛好了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs"
+old = '''
+                    if let Err(Failure::Error(err)) = outcome {'''
+new = '''
+                    if outcome.is_ok() && cmd.verb == Verb::Apply {
+                        self.link.accept(Report {
+                            row: cmd.row,
+                            era: cmd.era,
+                            seq: cmd.seq,
+                            outcome: Outcome::Applied,
+                        });
+                    }
+                    if let Err(Failure::Error(err)) = outcome {'''
+
+[[proof]]
+id = "kt-14"
+test = "rs:host/tests/composition_kernel.rs > a_leaf_consumer_is_not_applied_until_the_replacement_reports"
+origin = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs:12"
+behavior = "`apply` 的 `null` 只代表收到，掛好與否由 `report` 說"
+why = "提供者沒回報，消費者就被掛了"
+asserts = 3
+proved = "只掛了 top"
+mutation = "apply-ack-counts-as-applied"
+at = "host/tests/composition_kernel.rs:1379"
+
+[[mutation]]
+id = "leaf-loss-keeps-commit"
+how = "葉子斷線沒把進行中的提交判失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+                    self.core.kernel().fail_commit("葉子斷線".to_string());
+'''
+new = '''
+'''
+
+[[proof]]
+id = "kt-15"
+test = "rs:host/tests/composition_kernel.rs > a_new_leaf_can_send_a_tree_right_after_the_old_one_left_mid_commit"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:37"
+behavior = "葉子斷線時進行中的 `tree` 丟掉，新葉子可以馬上送"
+why = "內核還掛著舊提交，新的一則被拒"
+asserts = 3
+proved = "第二次成功"
+mutation = "leaf-loss-keeps-commit"
+at = "host/tests/composition_kernel.rs:1410"
+
+[[mutation]]
+id = "clock-only-when-replacing"
+how = "只有換掉舊 fiber 的提交才起算整棵樹時限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+                self.replaced = self.core.view().replaced_by_commit();
+                self.watch_from(now);'''
+new = '''
+                self.replaced = self.core.view().replaced_by_commit();
+                if !self.replaced.is_empty() {
+                    self.watch_from(now);
+                }'''
+
+[[proof]]
+id = "kt-16"
+test = "rs:host/tests/composition_kernel.rs > a_tree_that_never_settles_still_expires_when_a_new_leaf_sends_it_again"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+behavior = "每一則接受的 `tree` 都受整棵樹時限約束"
+why = "只新增列的那一則不起算，一直起落也不斷橋"
+asserts = 3
+proved = "新葉子的那一次被斷橋"
+mutation = "clock-only-when-replacing"
+at = "host/tests/composition_kernel.rs:1422"
+
+[[mutation]]
+id = "progress-per-state-not-per-row"
+how = "進展只看這個狀態有沒有出現過，不分列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+                    self.tree_moved |= self.tree_reached.insert((fiber, to));'''
+new = '''
+                    let first = !self.tree_reached.iter().any(|(_, state)| *state == to);
+                    self.tree_moved |= self.tree_reached.insert((fiber, to)) && first;'''
+
+[[proof]]
+id = "kt-17"
+test = "rs:host/tests/composition_kernel.rs > a_long_chain_outlives_the_tree_limit_while_each_row_is_new"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+behavior = "每一列第一次走到新狀態都算進展"
+why = "第二列起的進展不算，長鏈中途到期"
+asserts = 3
+proved = "八列全掛好沒被斷"
+mutation = "progress-per-state-not-per-row"
+at = "host/tests/composition_kernel.rs:1440"
+
+[[mutation]]
+id = "only-load-progress-counts"
+how = "只有掛起方向（Loading、Active）算進展"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+                    self.tree_moved |= self.tree_reached.insert((fiber, to));'''
+new = '''
+                    self.tree_moved |= matches!(to, State::Loading | State::Active)
+                        && self.tree_reached.insert((fiber, to));'''
+
+[[proof]]
+id = "kt-18"
+test = "rs:host/tests/composition_kernel.rs > a_chain_being_removed_outlives_the_tree_limit_while_rows_keep_going"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+behavior = "收尾方向的進展也重新起算"
+why = "一列列收掉的鏈中途到期"
+asserts = 4
+proved = "整條收完沒被斷"
+mutation = "only-load-progress-counts"
+at = "host/tests/composition_kernel.rs:1557"
+
+[[proof]]
+id = "kt-19"
+test = "rs:host/tests/composition_kernel.rs > a_chain_kept_below_a_changed_top_outlives_the_tree_limit_while_it_unloads"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+behavior = "保留的列卸載中也算進展"
+why = "換 top 之後底下六列卸載期間沒有「掛起」進展，到期斷橋"
+asserts = 4
+proved = "換 top 成功沒被斷"
+mutation = "only-load-progress-counts"
+at = "host/tests/composition_kernel.rs:1581"
+
+[[mutation]]
+id = "reply-drops-row-key"
+how = "回覆的列沒帶 key"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        row["key"] = json!(key);'''
+new = '''
+        let _ = key;'''
+
+[[proof]]
+id = "kt-20"
+test = "rs:host/tests/composition_kernel.rs > the_reply_names_the_formal_rows_with_their_state"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:23"
+behavior = "回覆列出正式列的 `key` 與 `state`"
+why = "少了 key"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "reply-drops-row-key"
+at = "host/tests/composition_kernel.rs:1590"
+
+[[mutation]]
+id = "waiting-listed-as-failed"
+how = "停在等待的列在回覆裡標成 failed"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        Health::Waiting { missing } => ("waiting", Some(format!("缺服務 {}", missing.join("、")))),'''
+new = '''
+        Health::Waiting { missing } => ("failed", Some(format!("缺服務 {}", missing.join("、")))),'''
+
+[[proof]]
+id = "kt-21"
+test = "rs:host/tests/composition_kernel.rs > a_dropped_provider_leaves_its_consumer_listed_as_waiting"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:23"
+behavior = "缺服務的列在回覆裡是 `waiting`"
+why = "state 是 failed"
+asserts = 3
+proved = "state 是 waiting"
+mutation = "waiting-listed-as-failed"
+at = "host/tests/composition_kernel.rs:1606"
+literal_note = "`failed` 是回覆本來就有的另一個狀態值；改壞對任何缺服務的列都生效"
+
+[[mutation]]
+id = "shutdown-forgets-pending-tree"
+how = "收尾時沒替等收斂的那一則回錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        if self.switched {
+            self.settle_tree(Err(service_error("組合行程正在收尾".to_string())));
+        }
+'''
+new = '''
+'''
+
+[[proof]]
+id = "kt-22"
+test = "rs:host/tests/composition_kernel.rs > a_shutdown_while_old_rows_drain_answers_the_tree_with_an_error"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:1"
+behavior = "收尾時等收斂的那一則 `tree` 回錯，不回名單"
+why = "那一則回成功的空名單，或沒回就斷"
+asserts = 4
+proved = "回的是錯"
+mutation = "shutdown-forgets-pending-tree"
+at = "host/tests/composition_kernel.rs:1631"
+
+[[mutation]]
+id = "switched-flag-not-reset"
+how = "接受新提交時沒把「已切換」清掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+                self.tree_call = Some(id);
+                self.switched = false;'''
+new = '''
+                self.tree_call = Some(id);'''
+
+[[proof]]
+id = "kt-23"
+test = "rs:host/tests/composition_kernel.rs > a_flag_left_by_a_cut_does_not_answer_the_next_tree_early"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:22"
+behavior = "切換並收斂了才回；上一次提交的狀態不能帶到下一次"
+why = "新列還在 apply 就回了"
+asserts = 5
+proved = "還在 apply 時不回"
+mutation = "switched-flag-not-reset"
+at = "host/tests/composition_kernel.rs:1669"
+
+[[proof]]
+id = "kt-24"
+test = "rs:host/tests/composition_kernel.rs > a_new_leaf_gets_an_answer_after_a_cut_while_candidates_load"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:37"
+behavior = "候選還在掛時斷線，新葉子送的 `tree` 拿得到回覆"
+why = "新葉子的那一則拿不到成功的回覆"
+asserts = 0
+proved = "resend_after_a_cut 裡的斷言"
+mutation = "leaf-loss-keeps-commit"
+at = "host/tests/composition_kernel.rs:1518"
+rows = 3
+at_note = "這一行叫輔助函式 resend_after_a_cut，斷言都在裡面"
+
+[[mutation]]
+id = "leaf-loss-keeps-tree-call"
+how = "葉子斷線沒丟掉等回覆的 tree 呼叫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+                self.tree_call = None;
+                self.reply = None;'''
+new = '''
+                self.reply = None;'''
+
+[[proof]]
+id = "kt-25"
+test = "rs:host/tests/composition_kernel.rs > a_new_leaf_gets_an_answer_after_a_cut_while_old_rows_drain"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:37"
+behavior = "舊列還在收時斷線，新葉子送的 `tree` 拿得到回覆"
+why = "新葉子的那一則拿不到成功的回覆"
+asserts = 0
+proved = "resend_after_a_cut 裡的斷言"
+mutation = "leaf-loss-keeps-tree-call"
+at = "host/tests/composition_kernel.rs:1525"
+rows = 3
+at_note = "這一行叫輔助函式 resend_after_a_cut，斷言都在裡面"
+
+[[proof]]
+id = "kt-26"
+test = "rs:host/tests/composition_kernel.rs > a_new_leaf_gets_an_answer_after_a_cut_while_failed_candidates_drain"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:37"
+behavior = "失敗的候選還在收時斷線，新葉子送的 `tree` 拿得到回覆"
+why = "新葉子的那一則拿不到成功的回覆"
+asserts = 0
+proved = "resend_after_a_cut 裡的斷言"
+mutation = "leaf-loss-keeps-tree-call"
+at = "host/tests/composition_kernel.rs:1532"
+rows = 3
+at_note = "這一行叫輔助函式 resend_after_a_cut，斷言都在裡面"
