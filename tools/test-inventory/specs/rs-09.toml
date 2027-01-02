@@ -551,3 +551,167 @@ verdict = "uncertain"
 why = "守的是測試模組裡 Forked::drop 的收尾，不是產品行為；要讓它紅只能改測試自己。改產品的 read_member 或 dead() 讓它紅，證明到的是讀 /proc 而不是收尾"
 asserts = 4
 proved = "無：守的是測試輔助"
+
+# ── src/supervisor_protocol.rs（8 條）──
+
+[[mutation]]
+id = "bind-kind-byte-changed"
+how = "改了一個種類 byte，沒同步更新共用向量"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor_protocol.rs"
+old = "const CMD_BIND: u8 = b'b';"
+new = "const CMD_BIND: u8 = b'h';"
+
+[[mutation]]
+id = "config-broken-byte-collides"
+how = "新種類的 byte 撞到別的方向已經用掉的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor_protocol.rs"
+old = "const HREP_CONFIG_BROKEN: u8 = b'G';"
+new = "const HREP_CONFIG_BROKEN: u8 = b'g';"
+
+[[mutation]]
+id = "decoder-ignores-trailing"
+how = "解碼器讀完沒檢查框尾有沒有多出來的 bytes"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor_protocol.rs"
+old = "    r.end()?;\n    Ok(value)"
+new = "    Ok(value)"
+
+[[mutation]]
+id = "protocol-version-bumped-alone"
+how = "協定版本加一，向量檔沒跟著改"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor_protocol.rs"
+old = "pub const PROTOCOL_VERSION: u32 = 15;"
+new = "pub const PROTOCOL_VERSION: u32 = 16;"
+
+[[mutation]]
+id = "front-exit-code-changed-alone"
+how = "前台起不來的結束碼改了，向量檔與 TS 沒跟著改"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor_protocol.rs"
+old = "pub const FRONT_EXIT_START: i32 = 78;"
+new = "pub const FRONT_EXIT_START: i32 = 79;"
+
+[[mutation]]
+id = "timed-out-fields-swapped"
+how = "TimedOut 編碼時把排隊數和在跑數寫反順序"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor_protocol.rs"
+old = "            w.u32(*active);\n            w.u32(*waiting);"
+new = "            w.u32(*waiting);\n            w.u32(*active);"
+
+[[mutation]]
+id = "loop-flag-any-nonzero"
+how = "loop 宣告把任何非零都當成有宣告"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor_protocol.rs"
+old = "                    1 => true,\n                    _ => return Err(DecodeError(\"不認得的 loop 宣告\")),"
+new = "                    _ => true,"
+
+[[mutation]]
+id = "bytes-without-length-check"
+how = "讀字串時沒先核長度夠不夠就切"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/protocol.rs"
+old = "        if self.buf.len() < len {\n            return Err(DecodeError(\"截斷\"));\n        }\n        let (head, rest) = self.buf.split_at(len);"
+new = "        let (head, rest) = self.buf.split_at(len);"
+
+[[proof]]
+id = "pr-vectors-kinds"
+test = "rs:src/lib.rs > supervisor_protocol::tests::every_kind_and_cause_has_a_vector"
+behavior = "每個種類 byte 與每一類死因都有共用向量"
+mutation = "bind-kind-byte-changed"
+why = "程式裡的種類 byte 在向量裡找不到"
+at = "src/supervisor_protocol.rs:1381"
+asserts = 3
+proved = "conversationCommands 這一組的種類集合"
+rows = 6
+origin_note = "產品文件只寫兩邊的測試各自核對向量檔；「每個種類都要有向量」寫在測試註解"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:22"
+
+[[proof]]
+id = "pr-kind-unique"
+test = "rs:src/lib.rs > supervisor_protocol::tests::kind_bytes_do_not_repeat_across_directions"
+behavior = "種類 byte 在六個方向之間不重複"
+mutation = "config-broken-byte-collides"
+why = "HREP_CONFIG_BROKEN 跟 CMD_GRANTED 同一個 byte"
+at = "src/supervisor_protocol.rs:1526"
+asserts = 2
+proved = "第 1 個：清單裡沒有重複"
+rows = 37
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:12"
+
+[[proof]]
+id = "pr-synced"
+test = "rs:src/lib.rs > supervisor_protocol::tests::synced_is_a_bare_kind_byte"
+behavior = "Synced 只有種類位元組，後面多一個就解不開"
+mutation = "decoder-ignores-trailing"
+why = "多出來的 byte 被默默吃掉"
+at = "src/supervisor_protocol.rs:1346"
+asserts = 3
+proved = "第 3 個：多一個 byte 要回錯"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:16"
+
+[[proof]]
+id = "pr-version"
+test = "rs:src/lib.rs > supervisor_protocol::tests::the_protocol_version_matches_the_vector_file"
+behavior = "協定版本常數跟向量檔相等"
+mutation = "protocol-version-bumped-alone"
+why = "常數 16、向量 15"
+at = "src/supervisor_protocol.rs:1357"
+asserts = 1
+proved = "唯一的斷言"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:22"
+
+[[proof]]
+id = "pr-exit"
+test = "rs:src/lib.rs > supervisor_protocol::tests::the_front_start_exit_code_matches_the_vector_file"
+behavior = "前台起不來的結束碼跟向量檔相等"
+mutation = "front-exit-code-changed-alone"
+why = "常數 79、向量 78"
+at = "src/supervisor_protocol.rs:1368"
+asserts = 1
+proved = "唯一的斷言"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:28"
+
+[[proof]]
+id = "pr-shared"
+test = "rs:src/lib.rs > supervisor_protocol::tests::the_shared_vectors_match_both_directions"
+behavior = "編碼出來的 bytes 跟解回來的值都跟共用向量一致"
+mutation = "timed-out-fields-swapped"
+why = "TimedOut 的兩個欄位位置對調，編出來的 bytes 跟向量不同"
+at = "src/supervisor_protocol.rs:1300"
+asserts = 0
+proved = "conversationCommands 那一組的 TimedOut"
+rows = 6
+top = "src/supervisor_protocol.rs:1293"
+at_note = "斷言在輔助函式 check 裡（top）；at 是測試呼叫 check 檢查 conversationCommands 的那一行"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:22"
+
+[[proof]]
+id = "pr-reject"
+test = "rs:src/lib.rs > supervisor_protocol::tests::truncated_trailing_or_unknown_input_is_rejected"
+behavior = "截斷、框尾多餘、不認得的種類或列舉碼都回錯"
+mutation = "loop-flag-any-nonzero"
+why = "loop 宣告填 2 也解得開"
+at = "src/supervisor_protocol.rs:1568"
+asserts = 17
+proved = "「不認得的 loop 宣告」那一個"
+rows = 6
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:16"
+
+[[proof]]
+id = "pr-nopanic"
+test = "rs:src/lib.rs > supervisor_protocol::tests::every_truncation_and_bit_flip_decodes_without_panicking"
+behavior = "任意截斷或翻一個位元的輸入只回 Ok 或 Err，不 panic"
+mutation = "bytes-without-length-check"
+why = "長度欄位比剩下的內容大時 split_at 直接 panic"
+at = "src/supervisor_protocol.rs:1700"
+asserts = 2
+proved = "截斷那一輪的解碼不 panic"
+rows = 6
+at_note = "測試的斷言就是「不 panic」：panic 從產品的 split_at 拋出（top），走進去的是跑截斷輸入的這一行"
+top = "src/protocol.rs:139"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:16"
