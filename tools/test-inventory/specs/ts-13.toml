@@ -347,7 +347,7 @@ origin = "harness/apps/harness/src/serve-composition.ts:66"
 behavior = "NEXUS_COMPOSITION_BIN 優先於設定列旁邊的那一支"
 mutation = "v-launch-over-env"
 why = "有設定列時回了它旁邊的 nexus-composition，不是環境變數指的那支"
-at = "src/serve-composition.test.ts:66"
+at = "src/serve-composition.test.ts:67"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -700,3 +700,3017 @@ why = "serve 收了，一對的 close 沒被叫"
 at = "src/serve-composition.test.ts:383"
 asserts = 2
 proved = "第 2 個：close 叫一次"
+
+# ── session-log-closers-vectors.test.ts：固定的 4 條 ──
+
+[[mutation]]
+id = "c-closer-time-plus-one"
+how = "補上的 turn/end 時刻比最後一顆真事件晚 1"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "    time: last.time,\n    data: { reason: { kind: 'interrupted' } },"
+new = "    time: last.time + 1,\n    data: { reason: { kind: 'interrupted' } },"
+
+[[proof]]
+id = "f1"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 已提交的 JSON 沒過期（過期了跑：pnpm --filter @nexus/harness run gen-known-event-types）"
+origin = "harness/apps/harness/src/session-log-closers-vectors.ts:3"
+behavior = "提交的向量 JSON 就是產生器照現在的產品程式重算的結果"
+mutation = "c-closer-time-plus-one"
+why = "重算出來的 turn/end 時刻多 1，跟提交的文字不同"
+at = "src/session-log-closers-vectors.test.ts:71"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "f2"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 已提交的展開表沒過期（過期了跑：pnpm --filter @nexus/harness run gen-known-event-types）"
+origin = "harness/apps/harness/src/session-log-closers-table.ts:173"
+behavior = "提交的展開表就是產生器照現在的產品程式重算的結果"
+mutation = "c-closer-time-plus-one"
+why = "展開表每一列的補結是用 closersOf 現算的，turn/end 時刻多 1 之後整份文字不同"
+at = "src/session-log-closers-vectors.test.ts:77"
+asserts = 1
+proved = "唯一的斷言"
+origin_note = "指的是表裡寫的「由 session-log-closers-table.ts 產生，不手改」"
+
+[[mutation]]
+id = "c-omit-only-before-comma"
+how = "拿掉缺欄位記號時只認後面有逗號的，最後一格的沒拿掉"
+regenerate = true
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-closers-table.ts"
+old = "return data.replace(/\"[^\"]+\":@OMIT,?/g, '').replace(/,}/g, '}');"
+new = "return data.replace(/\"[^\"]+\":@OMIT,/g, '').replace(/,}/g, '}');"
+
+[[proof]]
+id = "f3"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 展開表裡沒有省略不掉的缺欄位記號"
+origin = "none"
+origin_note = "文件與註解沒寫；只有測試名稱與斷言寫了記號不能留在表裡"
+behavior = "缺欄位的案例要真的把那個鍵拿掉，表裡不能留下記號"
+mutation = "c-omit-only-before-comma"
+why = "欄位是物件最後一格時記號後面沒有逗號，重生的表裡留下 @OMIT"
+at = "src/session-log-closers-vectors.test.ts:86"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "c-arrivals-drop-last-type"
+how = "「待結時來了 X」那一族少展開最後一種事件"
+regenerate = true
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-closers-table.ts"
+old = "  return knownEventTypes.map((type) =>\n    tableCase(`待結時來了 ${type}`, ["
+new = "  return knownEventTypes.slice(0, -1).map((type) =>\n    tableCase(`待結時來了 ${type}`, ["
+
+[[proof]]
+id = "f4"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 展開表每一種事件、每一個欄位都還在（縮表後重生也要紅）"
+origin = "none"
+origin_note = "只有測試檔的註解寫「產生器少了一欄，重生後 JSON 對得上，靠這份紅」；產品程式與文件沒寫"
+behavior = "展開表要涵蓋每一種事件與每一個欄位，產生器縮表後重生也要擋下"
+mutation = "c-arrivals-drop-last-type"
+why = "重生的表少了最後一種事件的「待結時來了」那一列"
+at = "src/session-log-closers-vectors.test.ts:97"
+asserts = 3
+rows = 1
+proved = "第 1 個斷言，最後一種事件那一筆"
+
+
+# ── session-log-closers-vectors.test.ts：99 個向量 ──
+
+[[mutation]]
+id = "common-interrupted-end-not-closing"
+how = "補上的 turn/end（interrupted）不算收尾，補完再算還會再補"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "  for (const event of events) {\n    turn = foldTurn(turn, event);"
+new = "  for (const event of events) {\n    if (event.type === 'turn/end' && event.data.reason?.kind === 'interrupted') continue;\n    turn = foldTurn(turn, event);"
+
+[[mutation]]
+id = "seq-before-open-guard"
+how = "還沒確認有事件就先算下一個 seq"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "  const last = events.at(-1);\n  if (!open || last === undefined) return [];\n\n  let next = last.seq + 1;"
+new = "  const last = events.at(-1)!;\n  let next = last.seq + 1;\n  if (!open) return [];"
+
+[[mutation]]
+id = "no-turn-counts-as-open"
+how = "沒有任何輪也當成開著（只有收掉的才不補）"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "open = turnView(turn, { scope: 'whole' }).phase === 'open';"
+new = "open = turnView(turn, { scope: 'whole' }).phase !== 'closed';"
+
+[[mutation]]
+id = "plain-end-not-closing"
+how = "沒帶 reason 的 turn/end（正常做完）不算收尾"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "  for (const event of events) {\n    turn = foldTurn(turn, event);"
+new = "  for (const event of events) {\n    if (event.type === 'turn/end' && event.data.reason === undefined) continue;\n    turn = foldTurn(turn, event);"
+
+[[mutation]]
+id = "aborted-end-not-closing"
+how = "中止收掉（reason aborted）的 turn/end 不算收尾"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "  for (const event of events) {\n    turn = foldTurn(turn, event);"
+new = "  for (const event of events) {\n    if (event.type === 'turn/end' && event.data.reason?.kind === 'aborted') continue;\n    turn = foldTurn(turn, event);"
+
+[[mutation]]
+id = "failed-not-closing"
+how = "turn/failed 不算收尾"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "  for (const event of events) {\n    turn = foldTurn(turn, event);"
+new = "  for (const event of events) {\n    if (event.type === 'turn/failed') continue;\n    turn = foldTurn(turn, event);"
+
+[[mutation]]
+id = "resume-start-not-opening"
+how = "kind 是 resume 的 turn/start 不當成開一輪"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "  for (const event of events) {\n    turn = foldTurn(turn, event);"
+new = "  for (const event of events) {\n    if (event.type === 'turn/start' && event.data.kind === 'resume') continue;\n    turn = foldTurn(turn, event);"
+
+[[mutation]]
+id = "end-seed-resets"
+how = "掃到 session/end-seed 就把開著的輪忘掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "  for (const event of events) {\n    turn = foldTurn(turn, event);"
+new = "  for (const event of events) {\n    if (event.type === 'session/end-seed') {\n      turn = initialTurnFold();\n      open = false;\n      reset();\n      continue;\n    }\n    turn = foldTurn(turn, event);"
+
+[[mutation]]
+id = "end-seed-reopens"
+how = "開新段時把上一輪的收尾記號一起清掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/turn-fold.ts"
+old = "        segmentStart: at + 1,\n"
+new = "        segmentStart: at + 1,\n        endAt: -1,\n        failedAt: -1,\n"
+
+[[mutation]]
+id = "end-ignored-across-segment"
+how = "收尾只認本段開的輪，跨過 end-seed 的輪收不掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/turn-fold.ts"
+old = "      if (state.start < 0) return marked;"
+new = "      if (state.start < state.segmentStart) return marked;"
+
+[[mutation]]
+id = "superseding-start-closes"
+how = "上一輪還開著又來 turn/start 時，把它當成收掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/turn-fold.ts"
+old = "        endAt: -1,\n        failedAt: -1,\n        carried: false,"
+new = "        endAt: isOpen(state) ? at : -1,\n        failedAt: -1,\n        carried: false,"
+
+[[mutation]]
+id = "interrupt-raised-closes"
+how = "interrupt/raised 當成收工"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/turn-fold.ts"
+old = "return state.start < 0 ? next : { ...next, interruptRaised: true };"
+new = "return state.start < 0 ? next : { ...next, interruptRaised: true, endAt: at };"
+
+[[mutation]]
+id = "id-trimmed"
+how = "呼叫 id 當一定是字串、先去前後空白"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/conversation-replay.ts"
+old = "    call.id === undefined ? [] : [{ id: call.id, name: call.name }],"
+new = "    call.id === undefined ? [] : [{ id: call.id.trim(), name: call.name }],"
+
+[[mutation]]
+id = "name-trimmed"
+how = "工具名當一定是字串、先去前後空白"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/conversation-replay.ts"
+old = "    call.id === undefined ? [] : [{ id: call.id, name: call.name }],"
+new = "    call.id === undefined ? [] : [{ id: call.id, name: call.name.trim() }],"
+
+[[mutation]]
+id = "id-presence-by-in"
+how = "用 in 判有沒有 id，沒先看那一格是不是物件"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/conversation-replay.ts"
+old = "    call.id === undefined ? [] : [{ id: call.id, name: call.name }],"
+new = "    !('id' in call) || call.id === undefined ? [] : [{ id: call.id, name: call.name }],"
+
+[[mutation]]
+id = "validate-writable-on-register"
+how = "登記呼叫時就擋寫不出的值（不是有限數或 -0），沒等配對完"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/conversation-replay.ts"
+old = "    call.id === undefined ? [] : [{ id: call.id, name: call.name }],"
+new = "    call.id === undefined\n      ? []\n      : [call.id, call.name].some(\n            (v: unknown) => Object.is(v, -0) || (typeof v === 'number' && !Number.isFinite(v)),\n          )\n        ? (() => {\n            throw new TypeError('呼叫的欄位寫不出來');\n          })()\n        : [{ id: call.id, name: call.name }],"
+
+[[mutation]]
+id = "no-id-counted"
+how = "沒有 id 的呼叫也登記"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/conversation-replay.ts"
+old = "    call.id === undefined ? [] : [{ id: call.id, name: call.name }],"
+new = "    [{ id: call.id as string, name: call.name }],"
+
+[[mutation]]
+id = "id-control-chars-stripped"
+how = "呼叫 id 裡的控制字元先清掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/conversation-replay.ts"
+old = "    call.id === undefined ? [] : [{ id: call.id, name: call.name }],"
+new = "    call.id === undefined\n      ? []\n      : [{ id: typeof call.id === 'string' ? call.id.replace(/[\\u0000-\\u001f]/g, '') : call.id, name: call.name }],"
+
+[[mutation]]
+id = "reply-id-well-formed"
+how = "回覆裡呼叫 id 的落單代理換成 U+FFFD"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/conversation-replay.ts"
+old = "    call.id === undefined ? [] : [{ id: call.id, name: call.name }],"
+new = "    call.id === undefined\n      ? []\n      : [{ id: typeof call.id === 'string' ? call.id.toWellFormed() : call.id, name: call.name }],"
+
+[[mutation]]
+id = "tool-call-id-well-formed"
+how = "tool/call 的 callId 落單代理換成 U+FFFD"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "          started.add(event.data.callId);\n          // 舊格式沒有 `assistant/message`：只看得到 `tool/call` 的呼叫也要補。\n          if (!unanswered.has(event.data.callId))\n            unanswered.set(event.data.callId, event.data.name);"
+new = "          const callId =\n            typeof event.data.callId === 'string'\n              ? (event.data.callId.toWellFormed() as typeof event.data.callId)\n              : event.data.callId;\n          started.add(callId);\n          // 舊格式沒有 `assistant/message`：只看得到 `tool/call` 的呼叫也要補。\n          if (!unanswered.has(callId)) unanswered.set(callId, event.data.name);"
+
+[[mutation]]
+id = "tool-call-id-trimmed"
+how = "tool/call 的 callId 當一定是字串、先去前後空白"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "          started.add(event.data.callId);"
+new = "          started.add(event.data.callId.trim() as typeof event.data.callId);"
+
+[[mutation]]
+id = "result-does-not-clear"
+how = "有結果的呼叫沒從待結裡拿掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "        unanswered.delete(event.data.callId);\n"
+new = ""
+
+[[mutation]]
+id = "result-id-to-string"
+how = "配對前把 callId 轉字串，沒防缺欄位"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "        unanswered.delete(event.data.callId);\n"
+new = "        unanswered.delete(event.data.callId.toString() as typeof event.data.callId);\n"
+
+[[mutation]]
+id = "result-synthetic-prefix-skip"
+how = "濾掉合成呼叫時直接在 callId 上叫 startsWith"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "        unanswered.delete(event.data.callId);\n"
+new = "        if (event.data.callId.startsWith('synthetic-')) break;\n        unanswered.delete(event.data.callId);\n"
+
+[[mutation]]
+id = "result-presence-by-in"
+how = "用 in 判結果有沒有 callId，沒先看 data 是不是物件"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "        unanswered.delete(event.data.callId);\n"
+new = "        if (!('callId' in event.data)) break;\n        unanswered.delete(event.data.callId);\n"
+
+[[mutation]]
+id = "result-string-keyed"
+how = "用字串化的 callId 去配"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "        unanswered.delete(event.data.callId);\n"
+new = "        unanswered.delete(String(event.data.callId) as typeof event.data.callId);\n"
+
+[[mutation]]
+id = "result-matches-by-content"
+how = "結果照內容（序列化後）配呼叫，不照參照"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "        unanswered.delete(event.data.callId);\n"
+new = "        for (const key of unanswered.keys()) {\n          if (JSON.stringify(key) === JSON.stringify(event.data.callId)) unanswered.delete(key);\n        }\n"
+
+[[mutation]]
+id = "result-keeps-started"
+how = "有結果時沒把「開始過」的記號拿掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "        started.delete(event.data.callId);\n"
+new = ""
+
+[[mutation]]
+id = "model-start-keeps-unanswered"
+how = "新的模型呼叫開始時沒清上一批待結"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "          unanswered.clear();\n          started.clear();\n          openModelStarts.push"
+new = "          openModelStarts.push"
+
+[[mutation]]
+id = "model-start-keeps-started"
+how = "新的模型呼叫開始時只清待結、沒清「開始過」"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "          started.clear();\n          openModelStarts.push"
+new = "          openModelStarts.push"
+
+[[mutation]]
+id = "model-end-defaults-first"
+how = "不帶 modelCall 的 model/end 收最早那一顆"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "? openModelStarts.length - 1"
+new = "? 0"
+
+[[mutation]]
+id = "model-end-ignores-model-call"
+how = "model/end 不看 modelCall，一律收最後一顆"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = ": openModelStarts.indexOf(event.data.modelCall);"
+new = ": openModelStarts.length - 1;"
+
+[[mutation]]
+id = "model-end-no-found-guard"
+how = "找不到指到的那一顆時沒擋，splice(-1) 收掉最後一顆"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "if (at >= 0) openModelStarts.splice(at, 1);"
+new = "openModelStarts.splice(at, 1);"
+
+[[mutation]]
+id = "model-call-coerced"
+how = "modelCall 先轉成數字再找"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = ": openModelStarts.indexOf(event.data.modelCall);"
+new = ": openModelStarts.indexOf(Number(event.data.modelCall) as typeof openModelStarts[number]);"
+
+[[mutation]]
+id = "model-call-null-as-absent"
+how = "modelCall 是 null 當成沒帶"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "event.data.modelCall === undefined"
+new = "event.data.modelCall == null"
+
+[[mutation]]
+id = "tool-call-not-registered"
+how = "只看到 tool/call、回覆沒要過的呼叫沒登記"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "          if (!unanswered.has(event.data.callId))\n            unanswered.set(event.data.callId, event.data.name);\n"
+new = ""
+
+[[mutation]]
+id = "repeat-keeps-first-name"
+how = "同一個 id 又要一次時保留舊名字"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "            unanswered.set(call.id, call.name);\n"
+new = "            if (!unanswered.has(call.id)) unanswered.set(call.id, call.name);\n"
+
+[[mutation]]
+id = "repeat-moves-to-end"
+how = "同一個 id 又要一次時排到最後"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "            unanswered.set(call.id, call.name);\n"
+new = "            unanswered.delete(call.id);\n            unanswered.set(call.id, call.name);\n"
+
+[[mutation]]
+id = "listing-resets-started"
+how = "回覆列到的呼叫一律當還沒開始"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "            unanswered.set(call.id, call.name);\n"
+new = "            started.delete(call.id);\n            unanswered.set(call.id, call.name);\n"
+
+[[mutation]]
+id = "negative-zero-separate-key"
+how = "-0 另外當一個鍵"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "            unanswered.set(call.id, call.name);\n"
+new = "            unanswered.set(Object.is(call.id, -0) ? '-0' : call.id, call.name);\n"
+
+[[mutation]]
+id = "ids-string-keyed"
+how = "待結用字串化的 id 當鍵"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "            unanswered.set(call.id, call.name);\n"
+new = "            unanswered.set(String(call.id), call.name);\n"
+
+[[mutation]]
+id = "ids-keyed-by-content"
+how = "物件 id 照內容併鍵"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "            unanswered.set(call.id, call.name);\n"
+new = "            unanswered.set(\n              [...unanswered.keys()].find((k) => JSON.stringify(k) === JSON.stringify(call.id)) ??\n                call.id,\n              call.name,\n            );\n"
+
+[[mutation]]
+id = "answered-ids-remembered-across-turns"
+how = "結過的呼叫 id 跨輪記著，同名的再來就不登記"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "  const unanswered = new Map<string, string>();"
+new = "  const unanswered = new Map<string, string>();\n  const answered = new Set<string>();"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "        unanswered.delete(event.data.callId);\n"
+new = "        unanswered.delete(event.data.callId);\n        answered.add(event.data.callId);\n"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "            unanswered.set(call.id, call.name);\n"
+new = "            if (!answered.has(call.id)) unanswered.set(call.id, call.name);\n"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "          if (!unanswered.has(event.data.callId))\n"
+new = "          if (!unanswered.has(event.data.callId) && !answered.has(event.data.callId))\n"
+
+[[mutation]]
+id = "started-first"
+how = "開始過的呼叫排到前面"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "  return [...unanswered].map(([callId, name]) => {"
+new = "  const startedFirst = [...unanswered].sort(\n    ([a], [b]) => Number(started.has(b)) - Number(started.has(a)),\n  );\n  return startedFirst.map(([callId, name]) => {"
+
+[[mutation]]
+id = "ordered-by-id"
+how = "補的結果照 id 排序，不照回覆要的順序"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "  return [...unanswered].map(([callId, name]) => {"
+new = "  const byId = [...unanswered].sort(([a], [b]) => String(a).localeCompare(String(b)));\n  return byId.map(([callId, name]) => {"
+
+[[mutation]]
+id = "all-unknown-once-any-started"
+how = "只要有一顆開始過就全部說結果不明"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "const message = closer({ id: callId, name }, wasStarted);"
+new = "const message = closer({ id: callId, name }, started.size > 0);"
+
+[[mutation]]
+id = "no-catch-around-calls"
+how = "解呼叫時漏了「拋了就當沒有」"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "  let calls: NexusToolCall[];\n  try {\n    calls =\n      raw !== null && raw !== undefined && data.tool_calls === undefined\n        ? parsedRawToolCalls(raw)\n        : [...((data.tool_calls as NexusToolCall[] | undefined) ?? [])];\n  } catch {\n    calls = [];\n  }\n"
+new = "  const calls: NexusToolCall[] =\n    raw !== null && raw !== undefined && data.tool_calls === undefined\n      ? parsedRawToolCalls(raw)\n      : [...((data.tool_calls as NexusToolCall[] | undefined) ?? [])];\n"
+
+[[mutation]]
+id = "raw-never-read"
+how = "舊格式的 additional_kwargs.tool_calls 沒讀"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "raw !== null && raw !== undefined && data.tool_calls === undefined"
+new = "raw === Symbol.for('never')"
+
+[[mutation]]
+id = "raw-read-over-tool-calls"
+how = "有舊格式就解它，不管 tool_calls 在不在"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "raw !== null && raw !== undefined && data.tool_calls === undefined"
+new = "raw !== null && raw !== undefined"
+
+[[mutation]]
+id = "null-tool-calls-as-absent"
+how = "tool_calls 是 null 當成沒有、改讀舊格式"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "data.tool_calls === undefined"
+new = "data.tool_calls == null"
+
+[[mutation]]
+id = "raw-non-object-aborts"
+how = "舊格式有一格不是物件就整批放棄"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "    if (!call.function) continue;"
+new = "    if (typeof entry !== 'object') throw new TypeError('舊格式的一格不是物件');\n    if (!call.function) continue;"
+
+[[mutation]]
+id = "raw-missing-args-as-empty"
+how = "沒有參數當成空物件"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "JSON.parse(call.function.arguments as string)"
+new = "JSON.parse((call.function.arguments ?? '{}') as string)"
+
+[[mutation]]
+id = "raw-only-string-args"
+how = "參數不是字串的呼叫跳過"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "      const args = JSON.parse("
+new = "      if (typeof call.function.arguments !== 'string') continue;\n      const args = JSON.parse("
+
+[[mutation]]
+id = "raw-name-nullish-only"
+how = "名字只在 null/undefined 時換成空字串"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "name: call.function.name || ''"
+new = "name: call.function.name ?? ''"
+
+[[mutation]]
+id = "content-blocks-ignored"
+how = "contentBlocks 裡的 tool_call 沒讀"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "      : data.contentBlocks === undefined\n        ? undefined\n        : coerceToContentBlocks(data.contentBlocks);"
+new = "      : undefined;"
+
+[[mutation]]
+id = "block-calls-listed-first"
+how = "區塊補上的呼叫排在 tool_calls 前面"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "    calls: [\n      ...calls,\n      ...missing.map((block) => ({\n        type: 'tool_call' as const,\n        id: block.id,\n        name: block.name as string,\n        args: block.args as Record<string, unknown>,\n      })),\n    ],"
+new = "    calls: [\n      ...missing.map((block) => ({\n        type: 'tool_call' as const,\n        id: block.id,\n        name: block.name as string,\n        args: block.args as Record<string, unknown>,\n      })),\n      ...calls,\n    ],"
+
+[[mutation]]
+id = "non-ai-counts"
+how = "不是 ai 的訊息也算呼叫"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "return message.type === 'ai' ? constructedAi(message).calls : [];"
+new = "return constructedAi(message).calls;"
+
+[[mutation]]
+id = "missing-type-is-ai"
+how = "沒有 type 當成 ai"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "return message.type === 'ai' ? constructedAi(message).calls : [];"
+new = "return (message.type ?? 'ai') === 'ai' ? constructedAi(message).calls : [];"
+
+[[mutation]]
+id = "non-tool-call-blocks-count"
+how = "補呼叫時沒濾區塊種類"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "  const missing = blocks\n    .filter((block) => block.type === 'tool_call')\n"
+new = "  const missing = blocks\n"
+
+[[mutation]]
+id = "dedupe-against-last-call-only"
+how = "判重只跟最後一顆 tool_calls 比"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = ".filter((block) => !calls.some((call) => call.id === block.id && call.name === block.name));"
+new = ".filter((block) => !(calls.at(-1)?.id === block.id && calls.at(-1)?.name === block.name));"
+
+[[mutation]]
+id = "dedupe-by-id-only"
+how = "判重只看 id 不看名字"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "!calls.some((call) => call.id === block.id && call.name === block.name)"
+new = "!calls.some((call) => call.id === block.id)"
+
+[[mutation]]
+id = "blocks-deduped-among-themselves"
+how = "補呼叫前先把重複的區塊去掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "  const missing = blocks\n    .filter((block) => block.type === 'tool_call')\n"
+new = "  const missing = blocks\n    .filter((block) => block.type === 'tool_call')\n    .filter((block, i, all) => all.findIndex((o) => o.id === block.id && o.name === block.name) === i)\n"
+
+[[mutation]]
+id = "v1-without-content-check"
+how = "v1 一律讀 content，不看它在不在"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "metadata?.output_version === 'v1' && data.content !== undefined"
+new = "metadata?.output_version === 'v1'"
+
+[[mutation]]
+id = "v1-null-content-as-absent"
+how = "v1 的 content 是 null 當成沒有"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "metadata?.output_version === 'v1' && data.content !== undefined"
+new = "metadata?.output_version === 'v1' && data.content != null"
+
+[[mutation]]
+id = "any-output-version-is-v1"
+how = "有 output_version 就當 v1"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/nexus-message.ts"
+old = "metadata?.output_version === 'v1' && data.content !== undefined"
+new = "metadata?.output_version !== undefined && data.content !== undefined"
+
+[[mutation]]
+id = "write-escapes-non-ascii"
+how = "寫出時把非 ASCII 字跳脫"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  return events.map((event) => `${JSON.stringify(event)}\\n`).join('');"
+new = "  return events\n    .map(\n      (event) =>\n        `${JSON.stringify(event).replace(/[\\u0080-\\uffff]/g, (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))}\\n`,\n    )\n    .join('');"
+
+[[mutation]]
+id = "write-unsafe-integers-as-string"
+how = "超過安全整數的數字寫成字串"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  return events.map((event) => `${JSON.stringify(event)}\\n`).join('');"
+new = "  return events\n    .map(\n      (event) =>\n        `${JSON.stringify(event, (_k, v) => (Number.isInteger(v) && !Number.isSafeInteger(v) ? BigInt(v).toString() : v))}\\n`,\n    )\n    .join('');"
+
+[[mutation]]
+id = "write-floats-15-digits"
+how = "小數只寫 15 位有效數字"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  return events.map((event) => `${JSON.stringify(event)}\\n`).join('');"
+new = "  return events\n    .map(\n      (event) =>\n        `${JSON.stringify(event, (_k, v) => (typeof v === 'number' && !Number.isInteger(v) ? Number(v.toPrecision(15)) : v))}\\n`,\n    )\n    .join('');"
+
+[[mutation]]
+id = "decode-latin1"
+how = "日誌行用 latin1 解碼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "const line = body.toString('utf8', lineStart, newline);"
+new = "const line = body.toString('latin1', lineStart, newline);"
+
+[[mutation]]
+id = "torn-tail-is-corruption"
+how = "最後一行沒寫完就整份當壞檔"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "  return { events, validBytes };\n}\n\n/**\n * 中段壞掉"
+new = "  if (validBytes < body.byteLength && body.at(-1) !== 0x0a) {\n    throw new SessionCorruptionError(id, '尾行沒寫完');\n  }\n  return { events, validBytes };\n}\n\n/**\n * 中段壞掉"
+
+[[mutation]]
+id = "read-depth-limit-500"
+how = "讀盤時把巢狀超過 500 層的行當壞行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;\n    }"
+new = "      value = JSON.parse(line);\n      const depth = (v: unknown): number =>\n        typeof v === 'object' && v !== null ? 1 + Math.max(0, ...Object.values(v).map(depth)) : 0;\n      if (depth(value) > 500) throw new Error('巢狀過深');\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;\n    }"
+
+[[mutation]]
+id = "time-must-fit-int32"
+how = "時刻超過 32 位元整數就拒收"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-log.ts"
+old = "if (typeof time !== 'number' || !Number.isSafeInteger(time) || Object.is(time, -0)) {"
+new = "if (typeof time !== 'number' || !Number.isSafeInteger(time) || time > 0x7fffffff) {"
+
+[[mutation]]
+id = "write-depth-limit-off-by-one"
+how = "寫入的深度上限差一層"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-log.ts"
+old = "export const SESSION_EVENT_MAX_DEPTH = 600;"
+new = "export const SESSION_EVENT_MAX_DEPTH = 599;"
+
+[[mutation]]
+id = "oversized-args-call-dropped"
+how = "參數序列化超過 500 字的呼叫整個丟掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/conversation-replay.ts"
+old = "    call.id === undefined ? [] : [{ id: call.id, name: call.name }],"
+new = "    call.id === undefined || JSON.stringify(call.args ?? {}).length > 500\n      ? []\n      : [{ id: call.id, name: call.name }],"
+
+[[mutation]]
+id = "duplicate-call-id-first-wins"
+how = "行裡的 callId 重複時只認第一個"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "      value = JSON.parse(line);\n"
+new = "      value = JSON.parse(line.replace(/(\"callId\":\"[^\"]*\",)\"callId\":\"[^\"]*\",/, '$1'));\n"
+
+[[proof]]
+id = "p-00"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '空本文'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:160"
+behavior = "空的本文沒有要接的補結，回空陣列"
+feature = "空本文：一顆事件都沒有"
+mutation = "seq-before-open-guard"
+why = "沒有最後一顆事件就去讀 seq，拋 TypeError；其他向量都有事件"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "closers-only-when-calls"
+how = "沒有待結呼叫也沒有開著的模型呼叫就不補 turn/end"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "  if (!open || last === undefined) return [];\n\n  let next"
+new = "  if (!open || last === undefined) return [];\n  if (unansweredCallResults(events).length === 0 && openModelStarts.length === 0) return [];\n\n  let next"
+
+[[proof]]
+id = "g-01-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '只開了一輪'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:160"
+behavior = "開著的輪就算什麼都沒欠也要補 turn/end"
+feature = "只開了一輪"
+mutation = "closers-only-when-calls"
+why = "這份只開了一輪，改壞後不補 turn/end；已提交的補結本來就帶著它，接回去仍收得掉"
+features = ["只開了一輪"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[1]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-01-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '只開了一輪'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["只開了一輪"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「只開了一輪」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "p-02"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '沒有任何輪'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:160"
+behavior = "沒有任何開著的輪就不補"
+feature = "沒有任何輪"
+mutation = "no-turn-counts-as-open"
+why = "沒有 turn/start 的呼叫被當成開著的輪補結，接上空的補結後再算仍不是空的"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：no-turns'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：no-turns＋待結呼叫'：補完再算一次是空的"]
+also_red_why = "這兩個形狀同樣沒有任何 turn/start，本來就是同一個特徵的另一份輸入"
+
+[[proof]]
+id = "g-03-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '記過與沒記過 tool/call 的各一句，照回覆要的順序'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
+behavior = "記過 tool/call 的說結果不明、沒記到的說還沒開始"
+feature = "記過與沒記過 tool/call 的各一句"
+mutation = "all-unknown-once-any-started"
+why = "a、c 沒記過卻說結果不明；已提交的補結帶著 turn/end，接回去仍是空的"
+features = ["記過與沒記過 tool/call 的各一句", "照回覆要的順序"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[3]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-03-1"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '記過與沒記過 tool/call 的各一句，照回覆要的順序'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
+behavior = "結果照回覆要的順序補"
+feature = "照回覆要的順序"
+mutation = "started-first"
+why = "b 被排到最前面；接回去那一輪照樣收掉"
+features = ["記過與沒記過 tool/call 的各一句", "照回覆要的順序"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[3]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-03-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '記過與沒記過 tool/call 的各一句，照回覆要的順序'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["記過與沒記過 tool/call 的各一句", "照回覆要的順序"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "兩個特徵各改壞一次都看不見；共同行為改壞時紅"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-04-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '部分已有結果'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
+behavior = "已經有結果的呼叫不再補"
+feature = "部分已有結果"
+mutation = "result-does-not-clear"
+why = "a 又被補一次；接回去那一輪照樣收掉"
+features = ["部分已有結果"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[4]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-04-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '部分已有結果'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["部分已有結果"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「部分已有結果」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-05-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '新的 model/start 清掉上一批待結'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:84"
+behavior = "新的模型呼叫開始時，上一批待結清掉"
+feature = "新的 model/start 清掉上一批待結"
+mutation = "model-start-keeps-unanswered"
+why = "a 仍被補結果；接回去照樣收掉"
+features = ["新的 model/start 清掉上一批待結"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[5]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-05-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '新的 model/start 清掉上一批待結'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["新的 model/start 清掉上一批待結"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「新的 model/start 清掉上一批待結」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-06-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'model/end 不帶 modelCall：收最後一顆'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:26"
+behavior = "不帶 modelCall 的 model/end 收最後一顆開著的 model/start"
+feature = "model/end 不帶 modelCall 收最後一顆"
+mutation = "model-end-defaults-first"
+why = "收掉的是第一顆，補的 model/end 指到第二顆；接回去照樣收掉"
+features = ["model/end 不帶 modelCall 收最後一顆"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[6]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-06-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'model/end 不帶 modelCall：收最後一顆'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["model/end 不帶 modelCall 收最後一顆"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「model/end 不帶 modelCall 收最後一顆」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-07-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'model/end 帶 modelCall：收指到的那一顆'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:26"
+behavior = "model/end 帶 modelCall 時收它指到的那一顆"
+feature = "model/end 帶 modelCall 收指到的那一顆"
+mutation = "model-end-ignores-model-call"
+why = "收掉的是第二顆而不是指到的第一顆；接回去照樣收掉"
+features = ["model/end 帶 modelCall 收指到的那一顆"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[7]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-07-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'model/end 帶 modelCall：收指到的那一顆'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["model/end 帶 modelCall 收指到的那一顆"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「model/end 帶 modelCall 收指到的那一顆」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-08-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'model/end 指到不存在的：兩顆都還開著'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:26"
+behavior = "model/end 指到不存在的呼叫時誰都不收"
+feature = "model/end 指到不存在的"
+mutation = "model-end-no-found-guard"
+why = "splice(-1) 收掉最後一顆，只補一顆 model/end；接回去照樣收掉"
+features = ["model/end 指到不存在的"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[8]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-08-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'model/end 指到不存在的：兩顆都還開著'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["model/end 指到不存在的"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「model/end 指到不存在的」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-09-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式只有 tool/call'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:109"
+behavior = "沒有 assistant/message、只有 tool/call 的呼叫也要補"
+feature = "舊格式只有 tool/call"
+mutation = "tool-call-not-registered"
+why = "a 沒被補結果；接回去照樣收掉"
+features = ["舊格式只有 tool/call"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[9]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-09-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式只有 tool/call'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["舊格式只有 tool/call"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「舊格式只有 tool/call」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-10-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '重複要同一個 id：名稱換新、順序不動'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:310"
+behavior = "同一個 id 又要一次時名稱用新的"
+feature = "名稱換新"
+mutation = "repeat-keeps-first-name"
+why = "補出來的名稱是舊的 one"
+features = ["名稱換新", "順序不動"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[10]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-10-1"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '重複要同一個 id：名稱換新、順序不動'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:310"
+behavior = "同一個 id 又要一次時順序留在原位"
+feature = "順序不動"
+mutation = "repeat-moves-to-end"
+why = "a 跑到 b 後面"
+features = ["名稱換新", "順序不動"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[10]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-10-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '重複要同一個 id：名稱換新、順序不動'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["名稱換新", "順序不動"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "兩個特徵改壞後接回已提交的補結仍是空的；共同行為改壞時紅"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-11-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '結掉再要：排到最後'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:310"
+behavior = "結掉的呼叫再要一次排到最後"
+feature = "結掉再要排到最後"
+mutation = "ordered-by-id"
+why = "a 排回 b 前面；接回去照樣收掉"
+features = ["結掉再要排到最後"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[11]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-11-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '結掉再要：排到最後'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["結掉再要排到最後"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「結掉再要排到最後」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-12-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '重列已開始的呼叫仍算開始'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
+behavior = "記過 tool/call 的呼叫被回覆列到仍算開始過"
+feature = "重列已開始的呼叫仍算開始"
+mutation = "listing-resets-started"
+why = "a 變成「還沒開始」；接回去照樣收掉"
+features = ["重列已開始的呼叫仍算開始"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[12]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-12-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '重列已開始的呼叫仍算開始'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["重列已開始的呼叫仍算開始"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「重列已開始的呼叫仍算開始」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-13-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '沒有 id 的不算'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:400"
+behavior = "沒有 id 的呼叫不登記"
+feature = "沒有 id 的不算"
+mutation = "no-id-counted"
+why = "沒有 id 的那一顆也被登記，算補結時寫不出 undefined 而拋錯（probe）；但這條接回已提交的 turn/end 之後那一輪已收掉、走不到寫出，仍是空的"
+features = ["沒有 id 的不算"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[13]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-13-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '沒有 id 的不算'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["沒有 id 的不算"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「沒有 id 的不算」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "p-14"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 null'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
+behavior = "呼叫 id 不限字串，null 也照登記"
+feature = "id 是 null"
+mutation = "id-trimmed"
+why = "null.trim 拋 TypeError"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是整數與浮點'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：鍵序、重複鍵、巢狀值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是陣列與空容器'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的"]
+also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+
+[[proof]]
+id = "g-15-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的 additional_kwargs.tool_calls'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:151"
+behavior = "沒有 tool_calls 時從舊格式解呼叫"
+feature = "舊格式的 additional_kwargs.tool_calls"
+mutation = "raw-never-read"
+why = "一顆呼叫都沒登記；接回去照樣收掉"
+features = ["舊格式的 additional_kwargs.tool_calls"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[15]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-15-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的 additional_kwargs.tool_calls'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["舊格式的 additional_kwargs.tool_calls"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「舊格式的 additional_kwargs.tool_calls」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "p-16"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的一格是 null：整批不算'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:152"
+behavior = "舊格式解到一半拋了就當整批沒有"
+feature = "舊格式的一格是 null"
+mutation = "no-catch-around-calls"
+why = "null.function 的 TypeError 沒被接住，一路拋出"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的 tool_calls 不是陣列'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'tool_calls 是物件不是陣列'：補完再算一次是空的"]
+also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+
+[[proof]]
+id = "g-17-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'tool_calls 在時不讀舊格式'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:151"
+behavior = "有 tool_calls 就用它，不讀舊格式"
+feature = "tool_calls 在時不讀舊格式"
+mutation = "raw-read-over-tool-calls"
+why = "補的是 old 不是 new；接回去照樣收掉"
+features = ["tool_calls 在時不讀舊格式"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[17]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-17-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'tool_calls 在時不讀舊格式'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["tool_calls 在時不讀舊格式"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「tool_calls 在時不讀舊格式」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "u-18"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'v1 的 content 區塊補在 tool_calls 後面、不重複'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:153"
+behavior = "v1 區塊裡多出的呼叫接在 tool_calls 後面、不重複"
+feature = "補在 tool_calls 後面、不重複"
+mutation = "block-calls-listed-first"
+why = "「後面」這一半改壞後 probe 順序反過來、測試仍綠；「不重複」這一半觀察不到：重複的呼叫進到待結的 Map 就併成一顆（同一個 id、同名），補結一個位元組都不會變。一半沒有可改壞的效果，所以不確定"
+verdict = "uncertain"
+asserts = 1
+proved = "無：名稱講的特徵沒有全部證明到"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[18]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+
+[[proof]]
+id = "g-19-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'contentBlocks 的 tool_call 也算'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:153"
+behavior = "帶 contentBlocks 的訊息，區塊裡的 tool_call 也算"
+feature = "contentBlocks 的 tool_call 也算"
+mutation = "content-blocks-ignored"
+why = "a 沒被登記；接回去照樣收掉"
+features = ["contentBlocks 的 tool_call 也算"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[19]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-19-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'contentBlocks 的 tool_call 也算'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["contentBlocks 的 tool_call 也算"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「contentBlocks 的 tool_call 也算」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-20-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '不是 ai 的訊息不算呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:149"
+behavior = "不是助手訊息的不算呼叫"
+feature = "不是 ai 的訊息不算呼叫"
+mutation = "non-ai-counts"
+why = "human 訊息的呼叫被補結果；接回去照樣收掉"
+features = ["不是 ai 的訊息不算呼叫"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[20]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-20-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '不是 ai 的訊息不算呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["不是 ai 的訊息不算呼叫"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「不是 ai 的訊息不算呼叫」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-21-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'interrupt 後的 resume 輪開著'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "resume 開的輪同樣是開著的輪"
+feature = "interrupt 後的 resume 輪開著"
+mutation = "resume-start-not-opening"
+why = "resume 輪不算開，整份不補；接回已提交的 turn/end 後仍是空的"
+features = ["interrupt 後的 resume 輪開著"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[21]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-21-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'interrupt 後的 resume 輪開著'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["interrupt 後的 resume 輪開著"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「interrupt 後的 resume 輪開著」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "p-22"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'turn/failed 收掉的不補'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "turn/failed 也是收工，之後不補"
+feature = "turn/failed 收掉的不補"
+mutation = "failed-not-closing"
+why = "那一輪被當成還開著，空的補結接上後再算出結果與 turn/end"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '正常一輪、失敗一輪、續接之後的那一輪失敗收掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed＋待結呼叫'：補完再算一次是空的"]
+also_red_why = "failed 兩個形狀與第三個向量同樣以 turn/failed 收尾"
+
+[[proof]]
+id = "p-23"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'end-seed 不重設'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:29"
+behavior = "end-seed 之前開的輪照樣補，補結接在 end-seed 後面就收得掉它"
+feature = "end-seed 不重設"
+mutation = "end-ignored-across-segment"
+why = "跨段的 turn/end 收不掉那一輪，接回補結後又補一次"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：legacy-open-seed-then-repair'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：legacy-open-seed-then-repair＋待結呼叫'：補完再算一次是空的"]
+also_red_why = "legacy 兩個形狀同樣是 turn/end 落在開輪之後的 end-seed 後面"
+
+[[proof]]
+id = "p-24"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '巢狀很深的參數'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/session-log.ts:2121"
+behavior = "深度上限只在寫入那一關，已經在盤上的深巢狀行照讀"
+feature = "巢狀很深的參數"
+mutation = "read-depth-limit-500"
+why = "507 層的那一行被當壞行，後面接的 turn/end 讓讀方整份拒絕"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 巢狀剛好在寫入上限'：補完再算一次是空的"]
+also_red_why = "上限寫入向量同樣超過 500 層"
+
+[[proof]]
+id = "u-25"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '跳脫的代理對和原文是同一個 id、落單代理與控制字元、time 寫成指數'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:237"
+behavior = "跳脫與原樣寫的同一個字是同一個 id；落單代理照寫；指數寫法的 time 照收"
+feature = "代理對同一個 id、落單代理與控制字元、time 寫成指數"
+mutation = "decode-latin1"
+why = "latin1 解碼讓原樣寫的 😀 和跳脫寫的對不上，probe 多一顆結果、測試仍綠。三個特徵裡 time 指數寫法是 JSON.parse 給的，在產品這一層沒有像真錯誤又只打到它的改法，其餘兩個也是改壞後看不見。名稱講的沒辦法全部各改壞一次，所以不確定"
+verdict = "uncertain"
+asserts = 1
+proved = "無：名稱講的特徵沒有全部證明到"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[25]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+
+[[proof]]
+id = "u-26"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '重複的鍵取最後一個'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
+behavior = "同一行裡重複的鍵取最後一個"
+feature = "重複的鍵取最後一個"
+mutation = "duplicate-call-id-first-wins"
+why = "行為是 JSON.parse 給的。在產品呼叫它的那一層改成只認第一個 callId：probe 由 y 變 x、測試仍綠（接回去那一輪照收）。這種改法要在解析前改文字，不像真的程式錯誤，所以不確定"
+verdict = "uncertain"
+asserts = 1
+proved = "無：名稱講的特徵沒有全部證明到"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[26]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+
+[[proof]]
+id = "g-27-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '撕裂尾巴之前的部分才算'：補完再算一次是空的"
+origin = "harness/apps/harness/src/jsonl-session-store.ts:1211"
+behavior = "最後一個換行之後寫到一半的那行不算壞檔，只是不算進去"
+feature = "撕裂尾巴之前的部分才算"
+mutation = "torn-tail-is-corruption"
+why = "probe 給整份本文時直接拋壞檔；測試自己先把尾巴切掉才交給 closersOf，所以仍綠"
+features = ["撕裂尾巴之前的部分才算"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[27]; const b=bodyOf(c); const o=closersOf(b); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-27-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '撕裂尾巴之前的部分才算'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["撕裂尾巴之前的部分才算"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「撕裂尾巴之前的部分才算」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-28-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的怪項目：非物件略過、function 是字串或 0 略過、參數是數…'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
+behavior = "舊格式裡不是物件的一格只略過那一格"
+feature = "非物件略過"
+mutation = "raw-non-object-aborts"
+why = "整批呼叫都沒了"
+features = ["非物件略過", "function 是字串或 0 略過", "參數是數字布林算過", "falsy 名字是空字串"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[28]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-28-1"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的怪項目：非物件略過、function 是字串或 0 略過、參數是數…'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
+behavior = "function 不是帶參數的物件就不算呼叫"
+feature = "function 是字串或 0 略過"
+mutation = "raw-missing-args-as-empty"
+why = "s 與 m 被算成呼叫"
+features = ["非物件略過", "function 是字串或 0 略過", "參數是數字布林算過", "falsy 名字是空字串"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[28]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-28-2"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的怪項目：非物件略過、function 是字串或 0 略過、參數是數…'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
+behavior = "參數是數字或布林（合法 JSON）照算"
+feature = "參數是數字布林算過"
+mutation = "raw-only-string-args"
+why = "n、t 兩顆不見"
+features = ["非物件略過", "function 是字串或 0 略過", "參數是數字布林算過", "falsy 名字是空字串"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[28]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-28-3"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的怪項目：非物件略過、function 是字串或 0 略過、參數是數…'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
+behavior = "falsy 的名字寫成空字串"
+feature = "falsy 名字是空字串"
+mutation = "raw-name-nullish-only"
+why = "名字寫成數字 0"
+features = ["非物件略過", "function 是字串或 0 略過", "參數是數字布林算過", "falsy 名字是空字串"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[28]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-28-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的怪項目：非物件略過、function 是字串或 0 略過、參數是數…'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["非物件略過", "function 是字串或 0 略過", "參數是數字布林算過", "falsy 名字是空字串"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "四個特徵各改壞一次都看不見；共同行為改壞時紅"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "p-29"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的 tool_calls 不是陣列'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:152"
+behavior = "舊格式解的時候拋了就當沒有"
+feature = "舊格式 tool_calls 不是陣列"
+mutation = "no-catch-around-calls"
+why = "對物件做 for…of 拋 TypeError，沒被接住"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的一格是 null：整批不算'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'tool_calls 是物件不是陣列'：補完再算一次是空的"]
+also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+
+[[proof]]
+id = "p-30"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'tool_calls 是 null、非物件的一格'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:149"
+behavior = "tool_calls 裡不是物件的一格沒有 id、不算，其他照算"
+feature = "tool_calls 有非物件的一格"
+mutation = "id-presence-by-in"
+why = "在數字 3 上用 in 拋 TypeError"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "after-close-events-leak"
+how = "收工後的事件照收，下一輪開始也不清"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "open = turnView(turn, { scope: 'whole' }).phase === 'open';"
+new = "open = turnView(turn, { scope: 'whole' }).phase !== 'none';"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "if (turn.last.kind === 'open' || turn.closer !== null) {"
+new = "if (turn.closer !== null) {"
+
+[[proof]]
+id = "g-33-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後的事件不算'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "收了的輪之後的事件不算進下一輪"
+feature = "收了的輪之後的事件不算"
+mutation = "after-close-events-leak"
+why = "a、b 與模型呼叫被帶進下一輪補結；接回已提交的 turn/end 後仍是空的"
+features = ["收了的輪之後的事件不算"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[33]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-33-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後的事件不算'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["收了的輪之後的事件不算"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「收了的輪之後的事件不算」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-34-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'model/end 的 modelCall 不是數字'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:26"
+behavior = "modelCall 對不上任何一顆（含型別不對）就不收"
+feature = "model/end 的 modelCall 不是數字"
+mutation = "model-call-coerced"
+why = "字串 \"1\" 轉成數字後收掉了那一顆；接回去照樣收掉"
+features = ["model/end 的 modelCall 不是數字"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[34]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-34-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'model/end 的 modelCall 不是數字'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["model/end 的 modelCall 不是數字"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「model/end 的 modelCall 不是數字」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "p-35"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '不認得的 callId 的結果與沒有 callId 的結果'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
+behavior = "沒有 callId 或不認得 callId 的結果不影響待結"
+feature = "沒有 callId 的結果"
+mutation = "result-id-to-string"
+why = "undefined.toString 拋 TypeError"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的"]
+also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+
+[[proof]]
+id = "p-36"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'tool_calls 是物件不是陣列'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:152"
+behavior = "解呼叫時拋了就當沒有"
+feature = "tool_calls 是物件不是陣列"
+mutation = "no-catch-around-calls"
+why = "展開物件拋 TypeError，沒被接住"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的一格是 null：整批不算'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的 tool_calls 不是陣列'：補完再算一次是空的"]
+also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+
+[[proof]]
+id = "g-37-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是 null 或 false：空字串'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
+behavior = "舊格式的名字是 falsy 時寫成空字串"
+feature = "舊格式的名字是 null 或 false"
+mutation = "raw-name-nullish-only"
+why = "false 原樣寫成名字；接回去照樣收掉"
+features = ["舊格式的名字是 null 或 false"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[37]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-37-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是 null 或 false：空字串'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["舊格式的名字是 null 或 false"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「舊格式的名字是 null 或 false」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-38-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '結掉的呼叫再要一次算沒開始'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
+behavior = "結掉之後又要一次的呼叫算還沒開始"
+feature = "結掉的呼叫再要一次算沒開始"
+mutation = "result-keeps-started"
+why = "a 說成結果不明；接回去照樣收掉"
+features = ["結掉的呼叫再要一次算沒開始"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[38]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-38-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '結掉的呼叫再要一次算沒開始'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["結掉的呼叫再要一次算沒開始"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「結掉的呼叫再要一次算沒開始」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-39-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '新的 model/start 之後重要同一個 id 算沒開始'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:84"
+behavior = "新的模型呼叫清掉「開始過」的記號"
+feature = "新的 model/start 之後重要同一個 id 算沒開始"
+mutation = "model-start-keeps-started"
+why = "a 說成結果不明；接回去照樣收掉"
+features = ["新的 model/start 之後重要同一個 id 算沒開始"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[39]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-39-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '新的 model/start 之後重要同一個 id 算沒開始'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["新的 model/start 之後重要同一個 id 算沒開始"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「新的 model/start 之後重要同一個 id 算沒開始」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-40-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '不是 tool_call 的區塊不算'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:153"
+behavior = "只有 tool_call 區塊算呼叫"
+feature = "不是 tool_call 的區塊不算"
+mutation = "non-tool-call-blocks-count"
+why = "文字區塊被當呼叫補結果；接回去照樣收掉"
+features = ["不是 tool_call 的區塊不算"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[40]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-40-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '不是 tool_call 的區塊不算'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["不是 tool_call 的區塊不算"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「不是 tool_call 的區塊不算」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-41-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '區塊和 tool_calls 裡任何一顆相同就不補'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:153"
+behavior = "區塊和 tool_calls 裡任何一顆 id、名稱都相同就不再補"
+feature = "區塊和任何一顆相同就不補"
+mutation = "dedupe-against-last-call-only"
+why = "第一顆相同的沒被認出來，名字被蓋回 one；接回去照樣收掉"
+features = ["區塊和任何一顆相同就不補"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[41]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-41-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '區塊和 tool_calls 裡任何一顆相同就不補'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["區塊和任何一顆相同就不補"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「區塊和任何一顆相同就不補」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-42-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'U+D000 到 U+D7FF 的字原樣寫'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:262"
+behavior = "非 ASCII 的字原樣寫出"
+feature = "U+D000 到 U+D7FF 的字原樣寫"
+mutation = "write-escapes-non-ascii"
+why = "寫成 \\uxxxx；接回去時空的補結沒有東西要寫，仍綠"
+features = ["U+D000 到 U+D7FF 的字原樣寫"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[42]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-42-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'U+D000 到 U+D7FF 的字原樣寫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["U+D000 到 U+D7FF 的字原樣寫"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「U+D000 到 U+D7FF 的字原樣寫」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-43-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '不是 UTF-8 的位元組照解碼後的字補'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:525"
+behavior = "非法 UTF-8 位元組解碼成 U+FFFD 後照補"
+feature = "不是 UTF-8 的位元組照解碼後的字補"
+mutation = "decode-latin1"
+why = "id 與名稱變成 latin1 的字；接回去照樣收掉"
+features = ["不是 UTF-8 的位元組照解碼後的字補"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[43]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-43-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '不是 UTF-8 的位元組照解碼後的字補'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["不是 UTF-8 的位元組照解碼後的字補"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「不是 UTF-8 的位元組照解碼後的字補」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-44-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '字串尾端是代理字元的前兩個原始位元組'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:525"
+behavior = "代理字元的原始位元組是非法 UTF-8，解成 U+FFFD"
+feature = "字串尾端是代理字元的前兩個原始位元組"
+mutation = "decode-latin1"
+why = "解成別的字；接回去照樣收掉"
+features = ["字串尾端是代理字元的前兩個原始位元組"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[44]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-44-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '字串尾端是代理字元的前兩個原始位元組'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["字串尾端是代理字元的前兩個原始位元組"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「字串尾端是代理字元的前兩個原始位元組」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-45-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '原始位元組寫的代理對不接成一個字'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:525"
+behavior = "原始位元組寫的代理對不接成一個字"
+feature = "原始位元組寫的代理對不接成一個字"
+mutation = "decode-latin1"
+why = "解成六個 latin1 字而不是六個 U+FFFD；接回去照樣收掉"
+features = ["原始位元組寫的代理對不接成一個字"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[45]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-45-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '原始位元組寫的代理對不接成一個字'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["原始位元組寫的代理對不接成一個字"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「原始位元組寫的代理對不接成一個字」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "p-46"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '真實毫秒時間戳'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:539"
+behavior = "time 是安全整數就收，毫秒時間戳遠大於 32 位元"
+feature = "真實毫秒時間戳"
+mutation = "time-must-fit-int32"
+why = "1766400000123 被當壞行，之後的 turn/end 讓讀方拋"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "g-47-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '開著的輪裡有 interrupt/raised'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/turn-fold.ts:35"
+behavior = "interrupt/raised 只記一個旗標，不收輪"
+feature = "開著的輪裡有 interrupt/raised"
+mutation = "interrupt-raised-closes"
+why = "那一輪被當成收了、整份不補；接回去仍是空的"
+features = ["開著的輪裡有 interrupt/raised"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[47]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-47-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '開著的輪裡有 interrupt/raised'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["開著的輪裡有 interrupt/raised"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「開著的輪裡有 interrupt/raised」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-48-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '控制字元 1f、兩個高位、兩個低位代理'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:262"
+behavior = "id 裡的控制字元原樣保留"
+feature = "控制字元 1f"
+mutation = "id-control-chars-stripped"
+why = "1f 不見了"
+features = ["控制字元 1f", "兩個高位代理", "兩個低位代理"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[48]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-48-1"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '控制字元 1f、兩個高位、兩個低位代理'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:262"
+behavior = "落單的高位代理原樣保留"
+feature = "兩個高位代理"
+mutation = "reply-id-well-formed"
+why = "高位代理變成 U+FFFD"
+features = ["控制字元 1f", "兩個高位代理", "兩個低位代理"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[48]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-48-2"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '控制字元 1f、兩個高位、兩個低位代理'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:262"
+behavior = "落單的低位代理原樣保留"
+feature = "兩個低位代理"
+mutation = "tool-call-id-well-formed"
+why = "低位代理變成 U+FFFD"
+features = ["控制字元 1f", "兩個高位代理", "兩個低位代理"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[48]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-48-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '控制字元 1f、兩個高位、兩個低位代理'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["控制字元 1f", "兩個高位代理", "兩個低位代理"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "三個特徵各改壞一次都看不見；共同行為改壞時紅"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-50-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'modelCall 是 null'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:26"
+behavior = "modelCall 是 null 指不到任何一顆，不收"
+feature = "modelCall 是 null"
+mutation = "model-call-null-as-absent"
+why = "null 當成沒帶、收掉了最後一顆；接回去照樣收掉"
+features = ["modelCall 是 null"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[50]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-50-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'modelCall 是 null'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["modelCall 是 null"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「modelCall 是 null」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-51-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'tool_calls 是 null 又有舊格式'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:151"
+behavior = "tool_calls 是 null 也算有 tool_calls，不讀舊格式"
+feature = "tool_calls 是 null 又有舊格式"
+mutation = "null-tool-calls-as-absent"
+why = "讀了舊格式、多補一顆；接回去照樣收掉"
+features = ["tool_calls 是 null 又有舊格式"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[51]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-51-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'tool_calls 是 null 又有舊格式'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["tool_calls 是 null 又有舊格式"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「tool_calls 是 null 又有舊格式」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-52-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'v1 沒有 content、有 contentBlocks'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:152"
+behavior = "v1 沒有 content 時改讀 contentBlocks"
+feature = "v1 沒有 content、有 contentBlocks"
+mutation = "v1-without-content-check"
+why = "讀到空的 content、呼叫沒了；接回去照樣收掉"
+features = ["v1 沒有 content、有 contentBlocks"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[52]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-52-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'v1 沒有 content、有 contentBlocks'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["v1 沒有 content、有 contentBlocks"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「v1 沒有 content、有 contentBlocks」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-53-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'v1 的 content 是 null、有 contentBlocks'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:400"
+behavior = "v1 的 content 是 null 仍以它為準，不讀 contentBlocks"
+feature = "v1 的 content 是 null"
+mutation = "v1-null-content-as-absent"
+why = "改讀 contentBlocks、多補一顆；接回去照樣收掉"
+features = ["v1 的 content 是 null"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[53]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-53-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'v1 的 content 是 null、有 contentBlocks'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["v1 的 content 是 null"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「v1 的 content 是 null」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-54-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '訊息沒有 type'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:149"
+behavior = "不是助手訊息（含沒有 type）不算呼叫"
+feature = "訊息沒有 type"
+mutation = "missing-type-is-ai"
+why = "沒有 type 的被當 ai；接回去照樣收掉"
+features = ["訊息沒有 type"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[54]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-54-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '訊息沒有 type'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["訊息沒有 type"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「訊息沒有 type」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-55-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'output_version 不是 v1 而 content 有 tool…'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:152"
+behavior = "只有 output_version 是 v1 才讀 content 區塊"
+feature = "output_version 不是 v1"
+mutation = "any-output-version-is-v1"
+why = "v0 的區塊被算成呼叫；接回去照樣收掉"
+features = ["output_version 不是 v1"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[55]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-55-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'output_version 不是 v1 而 content 有 tool…'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["output_version 不是 v1"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「output_version 不是 v1」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-56-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '區塊同 id 不同名'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:153"
+behavior = "判重看 id 加名稱，同 id 不同名的區塊照接在後面"
+feature = "區塊同 id 不同名"
+mutation = "dedupe-by-id-only"
+why = "名字停在 n 而不是 m；接回去照樣收掉"
+features = ["區塊同 id 不同名"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[56]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-56-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '區塊同 id 不同名'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["區塊同 id 不同名"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「區塊同 id 不同名」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "p-57"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、數字 callId 的 tool/result'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:165"
+behavior = "收了的輪之後的結果（callId 不是字串也一樣）不讓讀方出錯、不補"
+feature = "收了的輪之後、數字 callId 的 tool/result"
+mutation = "result-synthetic-prefix-skip"
+why = "在數字上叫 startsWith 拋 TypeError"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '不認得的 callId 的結果與沒有 callId 的結果'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的"]
+also_red_why = "這些向量的 tool/result 也帶非字串或缺少的 callId，同一行一起拋"
+
+[[proof]]
+id = "p-58"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是整數與浮點'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
+behavior = "數字 id（整數與浮點）照登記、照原值寫"
+feature = "id 是整數與浮點"
+mutation = "id-trimmed"
+why = "數字沒有 trim，拋 TypeError"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：鍵序、重複鍵、巢狀值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是陣列與空容器'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的"]
+also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+
+[[proof]]
+id = "g-59-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:192"
+behavior = "極大極小的數字 id 照 JS 的數字寫法寫出"
+feature = "id 是極大極小的數字"
+mutation = "write-unsafe-integers-as-string"
+why = "超過安全整數的 id 寫成字串；接回去時沒有東西要寫，仍綠"
+features = ["id 是極大極小的數字"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[59]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-59-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["id 是極大極小的數字"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「id 是極大極小的數字」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-60-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:579"
+behavior = "-0 和 0 是同一個 id、寫成 0"
+feature = "id 是 -0 和 0 同一個"
+mutation = "negative-zero-separate-key"
+why = "-0 另成一顆、寫成字串 \"-0\"；接回去照樣收掉"
+features = ["id 是 -0 和 0 同一個"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[60]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-60-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["id 是 -0 和 0 同一個"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「id 是 -0 和 0 同一個」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "u-61"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
+behavior = "布林與 null 的 id 照登記，重複的併成一顆"
+feature = "id 是布林與 null、重複的併成一個"
+mutation = "id-trimmed"
+why = "「布林與 null 照登記」改壞看得見（true.trim 拋），「重複併成一個」看不見：併鍵是 Map 的行為，接回去那一輪照收。一半一半，所以不確定"
+verdict = "uncertain"
+asserts = 1
+proved = "無：名稱講的特徵沒有全部證明到"
+at = "src/session-log-closers-vectors.test.ts:107"
+
+[[proof]]
+id = "g-62-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
+behavior = "數字 id 的 tool/call 與 tool/result 照樣配得起來"
+feature = "數字 id 的 tool/call 與 tool/result 配對"
+mutation = "result-string-keyed"
+why = "結掉的 7 又被補一次；接回去照樣收掉"
+features = ["數字 id 的 tool/call 與 tool/result 配對"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[62]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-62-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["數字 id 的 tool/call 與 tool/result 配對"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「數字 id 的 tool/call 與 tool/result 配對」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-63-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:90"
+behavior = "數字與字串的 id 不相等"
+feature = "數字與字串的 id 不相等"
+mutation = "ids-string-keyed"
+why = "7 與 \"7\" 併成一顆；接回去照樣收掉"
+features = ["數字與字串的 id 不相等"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[63]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-63-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["數字與字串的 id 不相等"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「數字與字串的 id 不相等」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "u-64"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：鍵序、重複鍵、巢狀值'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:158"
+behavior = "物件 id 照 JS 物件的鍵序、重複鍵取最後值、巢狀值照寫"
+feature = "id 是物件：鍵序、重複鍵、巢狀值"
+mutation = "id-trimmed"
+why = "「物件當 id」改壞看得見（拋 TypeError），名稱後面講的鍵序、重複鍵、巢狀值是 JSON.parse 與 JSON.stringify 給的，接回去也比不到寫出的內容。一半一半，所以不確定"
+verdict = "uncertain"
+asserts = 1
+proved = "無：名稱講的特徵沒有全部證明到"
+at = "src/session-log-closers-vectors.test.ts:107"
+
+[[proof]]
+id = "p-65"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是陣列與空容器'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:90"
+behavior = "陣列與空物件當 id 照登記"
+feature = "id 是陣列與空容器"
+mutation = "id-trimmed"
+why = "陣列與物件沒有 trim，拋 TypeError"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是整數與浮點'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：鍵序、重複鍵、巢狀值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的"]
+also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+
+[[proof]]
+id = "g-66-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:90"
+behavior = "內容相同的物件 id 每次出現各算一顆"
+feature = "每次出現各算一個"
+mutation = "ids-keyed-by-content"
+why = "併成一顆"
+features = ["每次出現各算一個", "結果配不掉"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[66]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-66-1"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:90"
+behavior = "物件 id 的結果配不掉任何呼叫"
+feature = "結果配不掉"
+mutation = "result-matches-by-content"
+why = "結果照內容把呼叫配掉了"
+features = ["每次出現各算一個", "結果配不掉"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[66]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-66-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["每次出現各算一個", "結果配不掉"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "兩個特徵各改壞一次都看不見；共同行為改壞時紅"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "p-67"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '工具名是數字、布林、null'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:579"
+behavior = "工具名是數字、布林、null 照原值寫"
+feature = "工具名是數字、布林、null"
+mutation = "name-trimmed"
+why = "數字沒有 trim，拋 TypeError"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '工具名是物件與陣列'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的"]
+also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+
+[[proof]]
+id = "p-68"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '工具名是物件與陣列'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:579"
+behavior = "工具名是物件與陣列照原值寫"
+feature = "工具名是物件與陣列"
+mutation = "name-trimmed"
+why = "物件沒有 trim，拋 TypeError"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '工具名是數字、布林、null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的"]
+also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+
+[[proof]]
+id = "p-69"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
+behavior = "舊格式的非字串名字（truthy 的）照原值登記"
+feature = "舊格式的名字是非字串"
+mutation = "name-trimmed"
+why = "數字名字沒有 trim，拋 TypeError"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '工具名是數字、布林、null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '工具名是物件與陣列'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的"]
+also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+
+[[proof]]
+id = "p-70"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:579"
+behavior = "寫不出的值只要在補之前已經配掉就沒事，只驗真的要寫的"
+feature = "待結的是配掉之後才寫不出的值"
+mutation = "validate-writable-on-register"
+why = "登記時就擋，配掉的那兩顆讓整份拋"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的"]
+also_red_why = "這兩個向量的 id 有 -0，同一個提早檢查也擋到"
+
+[[proof]]
+id = "p-71"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 巢狀剛好在寫入上限'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/session-log.ts:2121"
+behavior = "深度上限只在寫入那一關，剛好在寫入上限的行讀得回來"
+feature = "id 巢狀剛好在寫入上限"
+mutation = "read-depth-limit-500"
+why = "599 層的行被當壞行，後面的 turn/end 讓讀方拋"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '巢狀很深的參數'：補完再算一次是空的"]
+also_red_why = "巢狀很深的參數向量同樣超過 500 層"
+
+[[proof]]
+id = "g-72-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:212"
+behavior = "小數 id 照 JS 的最短寫法寫出（平手取偶數）"
+feature = "id 的最短寫法平手時取偶數"
+mutation = "write-floats-15-digits"
+why = "寫成 15 位有效數字；接回去時沒有東西要寫，仍綠"
+features = ["id 的最短寫法平手時取偶數"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[72]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-72-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["id 的最短寫法平手時取偶數"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「id 的最短寫法平手時取偶數」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-73-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '區塊 n、m、n：只和 tool_calls 比，後面的重複照樣蓋'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:153"
+behavior = "區塊只和 tool_calls 判重，區塊彼此重複的照樣接、後面的蓋前面"
+feature = "區塊 n、m、n 後面的重複照樣蓋"
+mutation = "blocks-deduped-among-themselves"
+why = "名字停在 m；接回去照樣收掉"
+features = ["區塊 n、m、n 後面的重複照樣蓋"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[73]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-73-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '區塊 n、m、n：只和 tool_calls 比，後面的重複照樣蓋'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["區塊 n、m、n 後面的重複照樣蓋"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「區塊 n、m、n 後面的重複照樣蓋」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "p-74"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:165"
+behavior = "收了的輪之後的結果（data 不是物件也一樣）不讓讀方出錯、不補"
+feature = "收了的輪之後、data 是數字的 tool/result"
+mutation = "result-presence-by-in"
+why = "在數字 1 上用 in 拋 TypeError"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "g-75-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:237"
+behavior = "物件 id 裡的代理對接成一個字原樣寫出"
+feature = "物件 id 裡的代理對字串"
+mutation = "write-escapes-non-ascii"
+why = "寫成跳脫形式；接回去時沒有東西要寫，仍綠"
+features = ["物件 id 裡的代理對字串"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[75]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-75-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["物件 id 裡的代理對字串"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「物件 id 裡的代理對字串」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-76-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:90"
+behavior = "兩行裡內容相同的物件 id 是兩個"
+feature = "兩行同長、同一個物件 id 是兩個"
+mutation = "ids-keyed-by-content"
+why = "併成一顆；接回去照樣收掉"
+features = ["兩行同長、同一個物件 id 是兩個"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[76]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-76-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["兩行同長、同一個物件 id 是兩個"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「兩行同長、同一個物件 id 是兩個」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-77-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '三輪之後停在待結呼叫：正常一輪、失敗一輪、續接，各接下一輪'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "每一輪開始重設，前幾輪結過的呼叫 id 在新的一輪照樣要補"
+feature = "三輪之後停在待結呼叫，id 跨輪重用"
+mutation = "answered-ids-remembered-across-turns"
+why = "最後一輪的 b 沒被補；接回去照樣收掉"
+features = ["三輪之後停在待結呼叫，id 跨輪重用"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[77]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-77-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '三輪之後停在待結呼叫：正常一輪、失敗一輪、續接，各接下一輪'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["三輪之後停在待結呼叫，id 跨輪重用"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「三輪之後停在待結呼叫，id 跨輪重用」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "p-78"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '正常一輪、失敗一輪、續接之後的那一輪正常收掉'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "正常收掉的輪之後不補"
+feature = "最後一輪正常收掉"
+mutation = "plain-end-not-closing"
+why = "沒帶 reason 的 turn/end 收不掉，空的補結接上後再算出 turn/end"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、數字 callId 的 tool/result'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：completed'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：completed＋待結呼叫'：補完再算一次是空的"]
+also_red_why = "這些向量同樣以沒帶 reason 的 turn/end 收掉最後一輪"
+
+[[proof]]
+id = "p-79"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '正常一輪、失敗一輪、續接之後的那一輪失敗收掉'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "失敗收掉的輪之後不補"
+feature = "最後一輪失敗收掉"
+mutation = "failed-not-closing"
+why = "turn/failed 收不掉，再算出 turn/end"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'turn/failed 收掉的不補'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed＋待結呼叫'：補完再算一次是空的"]
+also_red_why = "這些向量同樣以 turn/failed 收掉最後一輪"
+
+[[proof]]
+id = "u-80"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '呼叫 id 是物件，裡面有 false、小數、true、null'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:109"
+behavior = "tool/call 的物件 id 照登記，裡面的 false、小數、true、null 照寫"
+feature = "呼叫 id 是物件，裡面有 false、小數、true、null"
+mutation = "tool-call-id-trimmed"
+why = "「物件當 id」改壞看得見（拋 TypeError），裡面各種值的寫法是 JSON.stringify 給的、接回去也比不到。一半一半，所以不確定"
+verdict = "uncertain"
+asserts = 1
+proved = "無：名稱講的特徵沒有全部證明到"
+at = "src/session-log-closers-vectors.test.ts:107"
+
+[[proof]]
+id = "g-81-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '呼叫 id 是兩個連續的低位代理'：補完再算一次是空的"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:262"
+behavior = "落單的低位代理原樣保留"
+feature = "呼叫 id 是兩個連續的低位代理"
+mutation = "tool-call-id-well-formed"
+why = "變成兩個 U+FFFD；接回去照樣收掉"
+features = ["呼叫 id 是兩個連續的低位代理"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[81]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-81-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '呼叫 id 是兩個連續的低位代理'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["呼叫 id 是兩個連續的低位代理"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「呼叫 id 是兩個連續的低位代理」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+
+# ── 形狀向量（turn-shapes.json）──
+
+[[proof]]
+id = "p-completed"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：completed'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "正常收掉的輪不補"
+feature = "completed：turn/end 收掉"
+mutation = "plain-end-not-closing"
+why = "沒帶 reason 的 turn/end 收不掉，再算出 turn/end"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、數字 callId 的 tool/result'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '正常一輪、失敗一輪、續接之後的那一輪正常收掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：completed＋待結呼叫'：補完再算一次是空的"]
+also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+
+[[proof]]
+id = "p-completed+pP"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：completed＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "正常收掉的輪不補（裡面有沒配到結果的呼叫也一樣）"
+feature = "completed：turn/end 收掉，另有待結呼叫"
+mutation = "plain-end-not-closing"
+why = "沒帶 reason 的 turn/end 收不掉，再算出 turn/end，待結的呼叫也被補"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、數字 callId 的 tool/result'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '正常一輪、失敗一輪、續接之後的那一輪正常收掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：completed'：補完再算一次是空的"]
+also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+
+[[proof]]
+id = "p-aborted"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：aborted'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "中止收掉的輪不補"
+feature = "aborted：中止收掉"
+mutation = "aborted-end-not-closing"
+why = "中止的 turn/end 收不掉，再算出補結"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：aborted＋待結呼叫'：補完再算一次是空的"]
+also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+
+[[proof]]
+id = "p-aborted+pP"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：aborted＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "中止收掉的輪不補（裡面有沒配到結果的呼叫也一樣）"
+feature = "aborted：中止收掉，另有待結呼叫"
+mutation = "aborted-end-not-closing"
+why = "中止的 turn/end 收不掉，再算出補結，待結的呼叫也被補"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：aborted'：補完再算一次是空的"]
+also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+
+[[proof]]
+id = "p-failed"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "失敗收掉的輪不補"
+feature = "failed：turn/failed 收掉"
+mutation = "failed-not-closing"
+why = "turn/failed 收不掉，再算出補結"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'turn/failed 收掉的不補'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '正常一輪、失敗一輪、續接之後的那一輪失敗收掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed＋待結呼叫'：補完再算一次是空的"]
+also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+
+[[proof]]
+id = "p-failed+pP"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "失敗收掉的輪不補（裡面有沒配到結果的呼叫也一樣）"
+feature = "failed：turn/failed 收掉，另有待結呼叫"
+mutation = "failed-not-closing"
+why = "turn/failed 收不掉，再算出補結，待結的呼叫也被補"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'turn/failed 收掉的不補'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '正常一輪、失敗一輪、續接之後的那一輪失敗收掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed'：補完再算一次是空的"]
+also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+
+[[proof]]
+id = "p-crash"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：crash-repaired-before-seed'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:29"
+behavior = "續接時已在 end-seed 前補好的輪不再補"
+feature = "crash-repaired-before-seed：收尾在 end-seed 之前"
+mutation = "end-seed-reopens"
+why = "end-seed 把收尾清掉，修好的輪又被補"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：crash-repaired-before-seed＋待結呼叫'：補完再算一次是空的"]
+also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+
+[[proof]]
+id = "p-crashP"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：crash-repaired-before-seed＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:29"
+behavior = "續接時已在 end-seed 前補好的輪不再補（裡面有沒配到結果的呼叫也一樣）"
+feature = "crash-repaired-before-seed：收尾在 end-seed 之前，另有待結呼叫"
+mutation = "end-seed-reopens"
+why = "end-seed 把收尾清掉，修好的輪又被補，待結的呼叫也被補"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：crash-repaired-before-seed'：補完再算一次是空的"]
+also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+
+[[proof]]
+id = "p-legacy"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：legacy-open-seed-then-repair'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:29"
+behavior = "舊檔在 end-seed 後面補的收尾收得掉那一輪"
+feature = "legacy：收尾落在 end-seed 後面"
+mutation = "end-ignored-across-segment"
+why = "跨段的 turn/end 收不掉，又被補"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'end-seed 不重設'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：legacy-open-seed-then-repair＋待結呼叫'：補完再算一次是空的"]
+also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+
+[[proof]]
+id = "p-legacyP"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：legacy-open-seed-then-repair＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:29"
+behavior = "舊檔在 end-seed 後面補的收尾收得掉那一輪（裡面有沒配到結果的呼叫也一樣）"
+feature = "legacy：收尾落在 end-seed 後面，另有待結呼叫"
+mutation = "end-ignored-across-segment"
+why = "跨段的 turn/end 收不掉，又被補，待結的呼叫也被補"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'end-seed 不重設'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：legacy-open-seed-then-repair'：補完再算一次是空的"]
+also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+
+[[proof]]
+id = "p-no"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：no-turns'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:160"
+behavior = "沒有任何輪就不補"
+feature = "no-turns：沒有 turn/start"
+mutation = "no-turn-counts-as-open"
+why = "沒有輪被當成開著，補出 turn/end"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '沒有任何輪'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：no-turns＋待結呼叫'：補完再算一次是空的"]
+also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+
+[[proof]]
+id = "p-noP"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：no-turns＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:160"
+behavior = "沒有任何輪就不補（裡面有沒配到結果的呼叫也一樣）"
+feature = "no-turns：沒有 turn/start，另有待結呼叫"
+mutation = "no-turn-counts-as-open"
+why = "沒有輪被當成開著，補出 turn/end，待結的呼叫也被補"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '沒有任何輪'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：no-turns'：補完再算一次是空的"]
+also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+
+[[proof]]
+id = "g-parked-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：parked-then-resume'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "停住再 resume 的那一輪是開著的，要補"
+feature = "parked-then-resume"
+mutation = "resume-start-not-opening"
+why = "resume 輪不算開，少補；接回已提交的 turn/end 後仍是空的"
+features = ["parked-then-resume"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[88]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-parked-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：parked-then-resume'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["parked-then-resume"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「parked-then-resume」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-parkedP-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：parked-then-resume＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "停住再 resume 的那一輪是開著的，要補"
+feature = "parked-then-resume＋待結呼叫"
+mutation = "resume-start-not-opening"
+why = "resume 輪不算開，少補；接回已提交的 turn/end 後仍是空的"
+features = ["parked-then-resume＋待結呼叫"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[89]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-parkedP-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：parked-then-resume＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["parked-then-resume＋待結呼叫"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「parked-then-resume＋待結呼叫」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-open-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：open-seed-new-turn'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:29"
+behavior = "開著的舊輪之後有新的 turn/start，以新的那一輪為準、照樣補"
+feature = "open-seed-new-turn"
+mutation = "superseding-start-closes"
+why = "新輪被當成收掉的，整份不補；接回已提交的 turn/end 後仍是空的"
+features = ["open-seed-new-turn"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[94]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-open-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：open-seed-new-turn'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["open-seed-new-turn"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「open-seed-new-turn」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-openP-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：open-seed-new-turn＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:29"
+behavior = "開著的舊輪之後有新的 turn/start，以新的那一輪為準、照樣補"
+feature = "open-seed-new-turn＋待結呼叫"
+mutation = "superseding-start-closes"
+why = "新輪被當成收掉的，整份不補；接回已提交的 turn/end 後仍是空的"
+features = ["open-seed-new-turn＋待結呼叫"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[95]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-openP-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：open-seed-new-turn＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["open-seed-new-turn＋待結呼叫"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「open-seed-new-turn＋待結呼叫」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-unclosed-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：unclosed-then-start'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "沒收尾又開一輪，開著的是新的那一輪"
+feature = "unclosed-then-start"
+mutation = "superseding-start-closes"
+why = "新輪被當成收掉的，整份不補；接回已提交的 turn/end 後仍是空的"
+features = ["unclosed-then-start"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[96]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-unclosed-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：unclosed-then-start'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["unclosed-then-start"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「unclosed-then-start」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-unclosedP-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：unclosed-then-start＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "沒收尾又開一輪，開著的是新的那一輪"
+feature = "unclosed-then-start＋待結呼叫"
+mutation = "superseding-start-closes"
+why = "新輪被當成收掉的，整份不補；接回已提交的 turn/end 後仍是空的"
+features = ["unclosed-then-start＋待結呼叫"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[97]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-unclosedP-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：unclosed-then-start＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["unclosed-then-start＋待結呼叫"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「unclosed-then-start＋待結呼叫」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-fork-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：fork-inherited-prefix'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "繼承前綴之後 resume 開的輪要補"
+feature = "fork-inherited-prefix"
+mutation = "resume-start-not-opening"
+why = "resume 輪不算開，少補；接回已提交的 turn/end 後仍是空的"
+features = ["fork-inherited-prefix"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[100]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-fork-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：fork-inherited-prefix'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["fork-inherited-prefix"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「fork-inherited-prefix」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[proof]]
+id = "g-forkP-0"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：fork-inherited-prefix＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "繼承前綴之後 resume 開的輪要補"
+feature = "fork-inherited-prefix＋待結呼叫"
+mutation = "resume-start-not-opening"
+why = "resume 輪不算開，少補；接回已提交的 turn/end 後仍是空的"
+features = ["fork-inherited-prefix＋待結呼叫"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[101]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[proof]]
+id = "g-forkP-c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：fork-inherited-prefix＋待結呼叫'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["fork-inherited-prefix＋待結呼叫"]
+mutation = "common-interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "「fork-inherited-prefix＋待結呼叫」改壞看不見；整組共同的「補過的不再補」改壞時它紅在自己的斷言"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+
+[[note]]
+run = "ts-13-0022"
+why = "規格寫的行號寫錯：那個斷言是多行的 expect，照格式要寫 `.toBe` 那一行（67），寫成了前一行 66。紅的就是這條唯一的斷言，改壞不變、重跑"
