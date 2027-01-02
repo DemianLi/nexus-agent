@@ -414,3 +414,63 @@ proved = "第 3 筆：openat"
 [[note]]
 run = "rs-07-0011"
 why = "紅的就是要驗的那個斷言（flag 0x20000000 是 CLONE_NEWPID）；規格把多行 assert_eq! 寫成裡面 run( 那一行，應是敘述開頭的 251 行"
+
+# ── src/spawner.rs ──
+
+[[mutation]]
+id = "tty-field-off-by-one"
+how = "數欄位差一格，把 session 當成 tty_nr"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "        .nth(4)?\n"
+new = "        .nth(3)?\n"
+
+[[proof]]
+id = "spawner-tty"
+test = "rs:src/main.rs > spawner::tests::tty_nr_comes_from_the_fifth_field_after_the_name"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:757"
+behavior = "控制終端讀的是行程名之後第 5 個欄位"
+mutation = "tty-field-off-by-one"
+why = "第一筆讀到 session 的 3，不是 tty_nr 的 0"
+at = "src/spawner.rs:1083"
+asserts = 6
+proved = "第 1 個"
+
+[[mutation]]
+id = "only-absolute-argv0-skips-search"
+how = "只有絕對路徑的 argv0 才不找 PATH，帶斜線的相對路徑照樣去找"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "    if argv0.contains(&b'/') {\n"
+new = "    if argv0.first() == Some(&b'/') {\n"
+
+[[proof]]
+id = "spawner-slash"
+test = "rs:src/main.rs > spawner::tests::a_slash_in_argv0_skips_the_path_search"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:277"
+behavior = "argv0 只要帶 `/` 就照原樣用，不找 PATH"
+mutation = "only-absolute-argv0-skips-search"
+why = "./rg 被接到 /usr/bin 後面去找"
+at = "src/spawner.rs:1097"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "empty-path-entry-dropped"
+how = "PATH 裡的空項目直接略過，不當成目前目錄"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = "    path.split(|&b| b == b':')\n"
+new = "    path.split(|&b| b == b':')\n        .filter(|dir| !dir.is_empty())\n"
+
+[[proof]]
+id = "spawner-path"
+test = "rs:src/main.rs > spawner::tests::path_comes_from_the_request_and_empty_entries_mean_cwd"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:277"
+behavior = "PATH 取要求帶的第一個，空項目是目前目錄（跟 execvp 一致）"
+origin_note = "「空項目是目前目錄」函式註解沒寫，只在測試名稱與程式"
+mutation = "empty-path-entry-dropped"
+why = "/c::/d 的中間那項沒了，候選少了 ./git"
+at = "src/spawner.rs:1106"
+asserts = 2
+proved = "第 1 個：三個候選"
