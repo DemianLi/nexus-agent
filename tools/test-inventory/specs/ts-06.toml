@@ -1047,8 +1047,12 @@ old = "    if (task.callerSignal?.aborted !== true) task.stepSignal?.throwIfAbor
 new = "    if (task.callerSignal?.aborted !== true && task.stepSignal !== undefined) throw new Error('中止');"
 
 [[mutation]]
-id = "dur-langgraph-wrap-drops-request"
-how = "langgraph 的工具包裝把替換內容當整個 request 交下去"
+id = "dur-langgraph-limit-unit"
+how = "遞迴上限換算單位寫錯，交給 LangGraph 的格數剩個位數以下"
+[[mutation.edits]]
+path = "harness/apps/harness/src/agent-factory.ts"
+old = "  return registry.services.get(RECURSION_LIMIT_SERVICE) ?? DEFAULT_RECURSION_LIMIT;"
+new = "  return Math.ceil((registry.services.get(RECURSION_LIMIT_SERVICE) ?? DEFAULT_RECURSION_LIMIT) / 1000);"
 [[mutation.edits]]
 path = "harness/packages/nexus-core/src/tool-call-step.ts"
 old = "        Promise.resolve(handler(substituted(request, substitute))),"
@@ -1059,8 +1063,8 @@ id = "dur-5"
 test = "ts:src/kernel-leaf.integration.tool-call-durable.test.ts > tool/call 落盤之前工具不動手（#4314） > 對照：langgraph 沒凍住時同一輪寫得出檔案"
 origin = "none"
 behavior = "沒凍住時同一輪寫得出檔案"
-mutation = "dur-langgraph-wrap-drops-request"
-why = "沒有替換時 substitute 是 undefined，工具呼叫失敗，檔案沒寫出來"
+mutation = "dur-langgraph-limit-unit"
+why = "LangGraph 走不到工具那一格就撞遞迴上限，檔案沒寫；native 不看這個值"
 at = "src/kernel-leaf.integration.tool-call-durable.test.ts:285"
 asserts = 2
 proved = "第 1 個：寫得出檔案"
@@ -1115,3 +1119,11 @@ why = "綠：system-prompt 那一列掛失敗時整份提交被內核退回，�
 [[note]]
 run = "ts-06-0048"
 why = "漏 return 仍紅在 239 的 until：舊 failed 讓那一列停在 Failed 起不來。第三種改壞試過後標不確定"
+
+[[note]]
+run = "ts-06-0028"
+why = "紅在 112 呼叫的 personaOf 裡（78 行拋），規格沒寫 top；補上 top，改壞不變，重跑"
+
+[[note]]
+run = "ts-06-0049"
+why = "langgraph 工具包裝的改壞讓 native 的對照也紅（兩邊都經過它），不只這個案例；改成只有 LangGraph 吃的遞迴上限"
