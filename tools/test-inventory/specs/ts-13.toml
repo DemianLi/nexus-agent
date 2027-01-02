@@ -694,14 +694,15 @@ new = "      await served.close(options);"
 id = "v20"
 test = "ts:src/serve-composition.test.ts > startServeComposition：一對與 serve 的先後（#4369） > 正常收尾：收完 serve 收一對"
 origin = "harness/apps/harness/src/serve-composition.ts:4"
-behavior = "正常收尾收完 serve 要收一對"
-mutation = "v-close-leaks-pair"
-why = "serve 收了，一對的 close 沒被叫"
-at = "src/serve-composition.test.ts:383"
 asserts = 2
-proved = "第 2 個：close 叫一次"
 
 # ── session-log-closers-vectors.test.ts：固定的 4 條 ──
+mutation = "v-pair-closed-before-serve"
+behavior = "收尾先收 serve 再收一對"
+why = "「收尾有收一對」看得見（整個漏掉時紅在 383，見舊紀錄），名稱講的先後看不見：改成先收一對再收 serve，測試仍綠。測試只看 close 叫了幾次，沒有量兩者的順序。一半看得見、一半看不見，所以不確定"
+proved = "無：先後改壞後仍綠"
+verdict = "uncertain"
+probe = "grep -n -A5 'close: async (options)' harness/apps/harness/src/serve-composition.ts"
 
 [[mutation]]
 id = "c-closer-time-plus-one"
@@ -4051,3 +4052,15 @@ why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：�
 [[note]]
 run = "ts-13-0238"
 why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[mutation]]
+id = "v-pair-closed-before-serve"
+how = "收尾順序寫反：先收一對再收 serve"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "      try {\n        await served.close(options);\n      } finally {\n        await pair?.close();\n      }"
+new = "      try {\n        await pair?.close();\n      } finally {\n        await served.close(options);\n      }"
+
+[[note]]
+run = "ts-13-0035"
+why = "那次只證明「有收一對」；名稱講的是先後，改成改壞順序後測試看不出來，整條改標不確定"
