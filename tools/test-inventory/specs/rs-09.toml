@@ -32,7 +32,8 @@ new = "Some(if negative { value } else { value })"
 [[proof]]
 id = "proc-2"
 test = "rs:src/lib.rs > supervisor::process::tests::oom_score_adj_parses_what_proc_gives"
-origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:88"
+origin = "none"
+origin_note = "parse_oom_score_adj 沒有說明；process-model.md 只寫已經是 800 以上的照原值，沒寫 /proc 的格式、負數或讀不懂回 None"
 behavior = "照 /proc 給的格式讀出繼承的 oom_score_adj（含負數），讀不懂回 None"
 mutation = "oom-parse-drops-sign"
 why = "-1000 會讀成 1000，繼承了負值的行程就被當成已經到門檻而不寫"
@@ -549,7 +550,7 @@ origin_note = "只有測試模組裡的註解寫：這是收尾用的測試輔�
 behavior = "測試中途 panic 時，測試輔助的 Drop 把自己 fork 出來的領頭與成員收乾淨"
 verdict = "uncertain"
 why = "守的是測試模組裡 Forked::drop 的收尾，不是產品行為；要讓它紅只能改測試自己。改產品的 read_member 或 dead() 讓它紅，證明到的是讀 /proc 而不是收尾"
-asserts = 4
+asserts = 3
 proved = "無：守的是測試輔助"
 
 # ── src/supervisor_protocol.rs（8 條）──
@@ -625,7 +626,7 @@ behavior = "每個種類 byte 與每一類死因都有共用向量"
 mutation = "bind-kind-byte-changed"
 why = "程式裡的種類 byte 在向量裡找不到"
 at = "src/supervisor_protocol.rs:1381"
-asserts = 3
+asserts = 4
 proved = "conversationCommands 這一組的種類集合"
 rows = 6
 origin_note = "產品文件只寫兩邊的測試各自核對向量檔；「每個種類都要有向量」寫在測試註解"
@@ -1289,7 +1290,7 @@ mutation = "unix-socket-allowed"
 why = "Landlock 管不到 pathname socket 的 connect，少了 seccomp 就連得上"
 at = "tests/spawner.rs:530"
 asserts = 4
-proved = "第 2 個：輸出是 EPERM"
+proved = "第 3 個：輸出是 EPERM"
 
 [[proof]]
 id = "sp-abi6"
@@ -1398,10 +1399,10 @@ rows = 14
 [[proof]]
 id = "sp-usage"
 test = "rs:tests/spawner.rs > exec_mode_refuses_a_root_it_cannot_open_and_bad_usage"
-origin = "harness/native/sandbox-spawner/src/spawner.rs:729"
+origin = "harness/native/sandbox-spawner/src/spawner.rs:770"
 behavior = "打不開的根與錯的用法都回 125 不跑"
 mutation = "exec-unknown-flag-skipped"
-why = "--bogus 被吞掉，程式照跑"
+why = "--bogus 被吞掉，不再以 125 拒絕，走到 exec 才被 Landlock 擋下，回 126"
 at = "tests/spawner.rs:1584"
 asserts = 4
 proved = "第 2 個：不認得的旗標"
@@ -1412,7 +1413,7 @@ test = "rs:tests/spawner.rs > exec_mode_refuses_a_root_that_is_not_a_realpath"
 origin = "harness/native/sandbox-spawner/src/spawner.rs:771"
 behavior = "讀根寫根是連結就拒絕"
 mutation = "exec-root-not-canonical"
-why = "連結指到的地方被授權，程式照跑"
+why = "不再以 125 拒絕，走到 exec 才被 Landlock 擋下，回 126"
 at = "tests/spawner.rs:1620"
 asserts = 1
 proved = "唯一的斷言"
@@ -1434,7 +1435,7 @@ test = "rs:tests/spawner.rs > exec_mode_refuses_to_run_without_seccomp"
 origin = "harness/native/sandbox-spawner/src/spawner.rs:769"
 behavior = "裝不上 seccomp 時 --exec 不跑"
 mutation = "exec-seccomp-failure-tolerated"
-why = "程式在沒有過濾器下跑起來，有輸出、結束碼 0"
+why = "不再以 125 拒絕，走到 exec 才被 Landlock 擋下，回 126"
 at = "tests/spawner.rs:1563"
 asserts = 1
 proved = "唯一的斷言"
@@ -1453,7 +1454,7 @@ proved = "唯一的斷言"
 [[proof]]
 id = "sp-saypartial"
 test = "rs:tests/spawner.rs > exec_mode_says_so_when_landlock_is_partial"
-origin = "harness/native/sandbox-spawner/src/landlock.rs:3"
+origin = "harness/native/sandbox-spawner/README.md:10"
 behavior = "--exec 部分強制時在 stderr 講"
 mutation = "exec-partial-silent"
 why = "ABI 3 照跑但沒有任何提示"
@@ -1643,7 +1644,7 @@ proved = "第 1 個：結束碼 0"
 [[proof]]
 id = "sp-protocol"
 test = "rs:tests/spawner.rs > protocol_errors_get_a_failed_event"
-origin = "harness/native/sandbox-spawner/src/spawner.rs:30"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:56"
 behavior = "壞要求（含 id 重複）回 Failed(Protocol)"
 mutation = "empty-argv0-accepted"
 why = "argv[0] 是空字串也拿去 exec，回的是 Exec 不是 Protocol"
@@ -1711,7 +1712,7 @@ proved = "事件是 Unavailable"
 [[proof]]
 id = "sp-group"
 test = "rs:tests/spawner.rs > signals_reach_the_whole_group_and_the_group_dies_with_the_leader"
-origin = "harness/native/sandbox-spawner/src/spawner.rs:358"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:39"
 behavior = "訊號送整個行程群組"
 mutation = "signal-only-leader"
 why = "背景成員收不到 SIGTERM"
@@ -1769,3 +1770,33 @@ why = "紅在輔助函式裡寫檔結果那一行之前的 assert!（started 是
 [[note]]
 run = "rs-09-0081"
 why = "綠：拿掉 children 那半的重複檢查後，第二筆進了 pending，但它的 stdout 連線在 on_conn 因為 id 已在 children 而被關掉，5 秒後仍以 Protocol（等不到 stdio 連線）失敗，斷言看不出差別。重複 id 那一段有兩層在擋；改成另一個特徵：argv[0] 是空字串"
+
+# ── 照第一次覆核（issuecomment-8309838452）改過規格，舊的那次 ──
+
+[[note]]
+run = "rs-09-0003"
+why = "結果照預期紅在 602；覆核指出出處 process.rs:88 是 raise_oom_score_adj 的說明，不是解析的行為。改成 none 後重跑"
+
+[[note]]
+run = "rs-09-0058"
+why = "紅在預期那一行，但 why 寫「程式照跑」與實得的 (0, Some(126)) 不合：沒跑起來。出處 729 只有用法，改成寫「其他失敗回 125」的 770。改字後重跑"
+
+[[note]]
+run = "rs-09-0059"
+why = "紅在預期那一行，但 why 寫「程式照跑」與實得的 (0, Some(126)) 不合：連結指到的目錄被授權了，探針不在裡面，exec 不了。改字後重跑"
+
+[[note]]
+run = "rs-09-0061"
+why = "紅在預期那一行，但 why 寫「有輸出、結束碼 0」與實得的 (0, Some(126)) 不合：這條沒給 --read，seccomp 裝不上也照走之後，exec 被 Landlock 擋下。改字後重跑"
+
+[[note]]
+run = "rs-09-0063"
+why = "結果照預期紅在 1793；覆核指出出處 landlock.rs:3 講的是常駐模式。覆核以為文件沒寫，其實 sandbox-spawner/README.md:10 的 --exec 那一段寫著「Landlock 不到 ABI 6 時往 stderr 講一句」，出處改指那裡後重跑"
+
+[[note]]
+run = "rs-09-0087"
+why = "結果照預期紅在 679；覆核指出出處 spawner.rs:358 講的是 pgid 不會重用，沒寫送整個群組。改成 protocol.rs:39 後重跑"
+
+[[note]]
+run = "rs-09-0092"
+why = "結果照預期紅在 739；出處 spawner.rs:30 沒寫 argv[0] 是空的這一項，改成寫著它的 protocol.rs:56 後重跑"
