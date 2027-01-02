@@ -2024,14 +2024,6 @@ old = "                let generation = self.next_generation();\n               
 new = "                self.announce_conversation_oom_score_adj();\n                let generation = self.next_generation();\n                self.conversations.push(Conversation {"
 
 [[mutation]]
-id = "evicted-leaf-keeps-composition"
-how = "逐出葉子之後把組合行程留著"
-[[mutation.edits]]
-path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
-old = "                    | DeathCause::Stalled\n"
-new = "                    | DeathCause::Stalled\n                    | DeathCause::Evicted\n"
-
-[[mutation]]
 id = "leaf-socket-not-removed"
 how = "葉子收屍時只刪不成對的 socket，漏了葉子自己那一個"
 [[mutation.edits]]
@@ -2062,7 +2054,7 @@ origin = "harness/native/sandbox-spawner/README.md:61"
 behavior = "對話行程寫得到的只有寫根、自己的暫存目錄，run 目錄只能建 socket"
 mutation = "run-dir-writable"
 why = "run 目錄裡建得了一般檔"
-at = "tests/supervisor.rs:6289"
+at = "tests/supervisor.rs:6287"
 asserts = 19
 proved = "run 目錄的一般檔寫不進去"
 
@@ -2232,8 +2224,8 @@ id = "rs11-109"
 test = "rs:tests/supervisor.rs > nothing_is_left_after_an_idle_conversation_is_evicted"
 origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:81"
 behavior = "閒置逐出之後整對收乾淨"
-mutation = "evicted-leaf-keeps-composition"
-why = "組合行程留著"
+mutation = "tmpdir-kept-when-evicted"
+why = "閒置逐出的葉子暫存目錄留著"
 at = "tests/supervisor.rs:6976"
 at_note = "斷言在 #[track_caller] 的輔助函式裡，回報在這一行"
 asserts = 1
@@ -2256,8 +2248,8 @@ id = "rs11-111"
 test = "rs:tests/supervisor.rs > nothing_is_left_after_a_leafless_composition_is_collected"
 origin = "harness/native/sandbox-spawner/README.md:115"
 behavior = "沒有葉子的組合行程被收後什麼都不留"
-mutation = "pair-sockets-partly-removed"
-why = "組合行程的 socket 檔留著"
+mutation = "collected-composition-fds-leaked"
+why = "組合行程收完了，監督行程仍握著它控制通道的 pipe"
 at = "tests/supervisor.rs:7021"
 at_note = "斷言在 #[track_caller] 的輔助函式裡，回報在這一行"
 asserts = 1
@@ -2281,8 +2273,40 @@ test = "rs:tests/supervisor.rs > nothing_is_left_after_shutdown"
 origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:72"
 behavior = "停機後不留行程與執行目錄的檔"
 mutation = "shutdown-kills-host"
-why = "宿主被 SIGKILL，來不及刪 host.sock"
+why = "宿主被 SIGKILL，來不及刪 host.sock（停機走不到 EOF 收尾）"
 at = "tests/supervisor.rs:7037"
 at_note = "斷言在 #[track_caller] 的輔助函式裡，回報在這一行"
 asserts = 1
 proved = "沒有剩下的行程與檔"
+
+[[note]]
+run = "rs-11-0122"
+why = "紅在預期的那個斷言（run 目錄的一般檔要回 EACCES），行號寫錯成 6289（挑到同一斷言裡面一行），更正成斷言開頭 6287"
+
+[[mutation]]
+id = "tmpdir-kept-when-evicted"
+how = "因逐出而收的對話行程沒刪暫存目錄"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let _ = std::fs::remove_dir_all(&conversation.tmpdir);\n"
+new = "if cause != DeathCause::Evicted {\n            let _ = std::fs::remove_dir_all(&conversation.tmpdir);\n        }\n"
+
+[[note]]
+run = "rs-11-0133"
+why = "原改壞（逐出後留著組合行程）改壞後是綠的：--idle-ms 300 下留下的組合行程隨後照沒有葉子的時限收掉，最後一樣乾淨。換成逐出的那條路沒刪暫存目錄"
+
+[[mutation]]
+id = "collected-composition-fds-leaked"
+how = "組合行程收屍後沒把它控制通道的 fd 關掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "        self.serve_pending();\n    }\n}\n"
+new = "        std::mem::forget(composition.proc);\n        self.serve_pending();\n    }\n}\n"
+
+[[note]]
+run = "rs-11-0131"
+why = "原改壞（組合行程收屍只刪前台 socket）改壞後是綠的：因 --idle-ms 被收的組合行程讀到 EOF 正常結束、自己刪掉了它的 socket。換成收屍後沒關控制通道的 fd"
+
+[[note]]
+run = "rs-11-0134"
+why = "紅在 Harness::start 綁 front.sock（AddrInUse）：/tmp 裡前幾次跑留下的 nsup-h-<pid>-<n> 撞到重用的 pid，是準備資料的紅，不算。清掉自己跑出來的暫存目錄後重跑"
