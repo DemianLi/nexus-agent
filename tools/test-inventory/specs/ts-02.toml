@@ -1151,6 +1151,7 @@ origin = "none"
 behavior = "缺口回報「列 id 是空的」時不印、不回條"
 mutation = "pf-g-id-empty"
 why = "空 id 的那一筆被收下並回條"
+literal_note = "string 是 typeof 的型別名，用來保留「要是字串」的那一半檢查；不是案例裡的資料"
 at = "src/front-plugin-failures.test.ts:478"
 asserts = 3
 proved = "第 1 個：只有好的那一筆回條"
@@ -1172,6 +1173,7 @@ origin = "none"
 behavior = "缺口回報「列 id 太長」時不印、不回條"
 mutation = "pf-g-id-long"
 why = "過長 id 的那一筆被收下並回條"
+literal_note = "string 是 typeof 的型別名，用來保留「要是字串」的那一半檢查；不是案例裡的資料"
 at = "src/front-plugin-failures.test.ts:478"
 asserts = 3
 proved = "第 1 個：只有好的那一筆回條"
@@ -1214,6 +1216,7 @@ origin = "none"
 behavior = "缺口回報「服務名是空的」時不印、不回條"
 mutation = "pf-g-service-empty"
 why = "空服務名的那一筆被收下並回條"
+literal_note = "string 是 typeof 的型別名，用來保留「要是字串」的那一半檢查；不是案例裡的資料"
 at = "src/front-plugin-failures.test.ts:478"
 asserts = 3
 proved = "第 1 個：只有好的那一筆回條"
@@ -1235,6 +1238,7 @@ origin = "none"
 behavior = "缺口回報「服務名太長」時不印、不回條"
 mutation = "pf-g-service-long"
 why = "過長服務名的那一筆被收下並回條"
+literal_note = "string 是 typeof 的型別名，用來保留「要是字串」的那一半檢查；不是案例裡的資料"
 at = "src/front-plugin-failures.test.ts:478"
 asserts = 3
 proved = "第 1 個：只有好的那一筆回條"
@@ -1301,3 +1305,19 @@ why = "兩次 crash 讀了兩次"
 at = "src/front-plugin-failures.test.ts:490"
 asserts = 3
 proved = "第 2 個：只讀一次"
+
+[[note]]
+run = "ts-02-0060"
+why = "結果照預期；後來只補了 literal_note，改壞不變，重跑"
+
+[[note]]
+run = "ts-02-0061"
+why = "結果照預期；後來只補了 literal_note，改壞不變，重跑"
+
+[[note]]
+run = "ts-02-0064"
+why = "結果照預期；後來只補了 literal_note，改壞不變，重跑"
+
+[[note]]
+run = "ts-02-0065"
+why = "結果照預期；後來只補了 literal_note，改壞不變，重跑"
