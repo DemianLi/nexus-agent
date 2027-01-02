@@ -1779,6 +1779,7 @@ mutation = "apply-drops-not-may-close"
 why = "apply 掉的列不再標可能擋對話，警告沒有那一句"
 at = "src/per-thread.integration.startup-warning.test.ts:124"
 asserts = 7
+literal_note = "apply 是掉列階段的固定名稱，改壞對所有在 apply 掉的列一樣，不認這顆插件或這個案例"
 proved = "啟動警告有「所有對話可能打不開」"
 rows = 2
 
@@ -1959,3 +1960,277 @@ proved = "第 1 個：標題"
 [[note]]
 run = "ts-10-0113"
 why = "只改前台那一側時綠：測試拿日誌裡第一行「列沒有掛上」當標題，預熱的對話行程跟前台誰先印不一定，這一次是對話行程先印（它沒被改到）。改成前台與對話行程都照組合模式講"
+
+[[note]]
+run = "ts-10-0111"
+why = "結論不變，改壞多了測試裡的字面值 apply 而沒寫 literal_note，補上重跑"
+
+# ── per-thread.integration.session-log.test.ts（15 條）──
+
+[[mutation]]
+id = "restore-drops-last-message"
+how = "從日誌灌回時少灌最後一則"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-restore.ts"
+old = "await agent.seedThread(config, replay.messages as readonly BaseMessage[], guard);"
+new = "await agent.seedThread(config, replay.messages.slice(0, -1) as readonly BaseMessage[], guard);"
+
+[[mutation]]
+id = "closer-never-started"
+how = "補收尾時不看呼叫有沒有記過開始，一律當沒開始"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "const wasStarted = started.has(callId);"
+new = "const wasStarted = false;"
+
+[[mutation]]
+id = "idle-ms-ignores-persistence"
+how = "啟動器交閒置時間時沒看落盤那一列掛不掛得上"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "idleMs: persisted ? parsed.data.idleEvictAfterMs : 0,"
+new = "idleMs: parsed.data.idleEvictAfterMs,"
+
+[[mutation]]
+id = "unpersisted-content-reports-idle"
+how = "沒落盤而記憶體有內容的 thread 照樣回報閒置（比較寫反）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "(handler.liveSessionEvents(threadId)?.length ?? 0) === 0"
+new = "(handler.liveSessionEvents(threadId)?.length ?? 0) >= 0"
+
+[[mutation]]
+id = "dead-conversation-takes-other-pairs"
+how = "一條對話的葉子崩潰時，把別條對話的組合行程也收掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "    pub(super) fn on_leaf_gone(&mut self, serial: u64, cause: DeathCause) {\n"
+new = "    pub(super) fn on_leaf_gone(&mut self, serial: u64, cause: DeathCause) {\n        if matches!(cause, DeathCause::Crash) {\n            for other in self\n                .compositions\n                .iter_mut()\n                .filter(|p| p.serial != serial && p.thread.is_some())\n            {\n                other.collect(Instant::now(), self.args.eof_grace);\n            }\n        }\n"
+
+[[mutation]]
+id = "dead-composition-takes-other-pairs"
+how = "一個組合行程結束時，把別條對話的組合行程也收掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "        let composition = self.compositions.remove(index);\n        let oom = &mut self.oom;\n"
+new = "        let composition = self.compositions.remove(index);\n        if !self.shutting_down {\n            for other in self.compositions.iter_mut().filter(|p| p.thread.is_some()) {\n                other.collect(Instant::now(), self.args.eof_grace);\n            }\n        }\n        let oom = &mut self.oom;\n"
+
+[[mutation]]
+id = "leaf-writes-log-itself"
+how = "對話行程自己寫會話日誌，沒有交給組合行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "    localSessionStore === undefined || sessionLogLink === undefined\n      ? localSessionStore"
+new = "    localSessionStore === undefined ||\n    sessionLogLink === undefined ||\n    options.conversation !== undefined\n      ? localSessionStore"
+
+[[mutation]]
+id = "writer-lock-not-honoured"
+how = "組合行程拿寫租約時，被別人握著也照樣往下寫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "            Err(TryLockError::WouldBlock) => return Err(WriterError::Locked),\n"
+new = "            Err(TryLockError::WouldBlock) => {}\n"
+
+[[mutation]]
+id = "tombstone-drops-last-byte"
+how = "墓碑檔少寫標頭行的最後一個位元組"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "let temp = write_temp(&layout.tombstone, &[header_line])?;"
+new = "let temp = write_temp(&layout.tombstone, &[header_line.strip_suffix(b\"\\n\").unwrap_or(header_line)])?;"
+
+[[mutation]]
+id = "flush-error-not-typed"
+how = "組合行程回的寫入錯誤沒換成具名的錯誤型別"
+[[mutation.edits]]
+path = "harness/apps/harness/src/composition-session-store.ts"
+old = "throw typed(this.#id, error);\n    }\n    this.#failed = false;"
+new = "throw error;\n    }\n    this.#failed = false;"
+
+[[mutation]]
+id = "dispose-does-not-drain"
+how = "落盤協調器收掉時沒有先排空"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-persistence.ts"
+old = "    const failures: unknown[] = [];\n    try {\n      await this.flush();\n    } catch (error: unknown) {\n      failures.push(error);\n    }\n    try {\n      await this.#stored.close();"
+new = "    const failures: unknown[] = [];\n    try {\n      await this.#stored.close();"
+
+[[proof]]
+id = "sl-1"
+test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > 重啟續聊：整台收掉再用同一個 home 起來，新的對話行程從日誌灌回，模型收到重啟之前那一輪"
+origin = "harness/apps/harness/src/conversation-restore.ts:5"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "新的對話行程從日誌灌回之前的對話"
+mutation = "restore-drops-last-message"
+why = "重啟後少灌了上一輪的回覆"
+at = "src/per-thread.integration.session-log.test.ts:125"
+asserts = 3
+proved = "模型收到重啟之前那一輪"
+
+[[proof]]
+id = "sl-2"
+test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > native 跑完含工具呼叫的一輪，重啟改帶 --agent-loop langgraph：下一句跑得完、帶著整輪的歷史"
+origin = "harness/apps/harness/src/conversation-restore.ts:5"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "換 loop 重啟後帶著整輪歷史"
+mutation = "restore-drops-last-message"
+why = "整輪的最後一則回覆沒灌回"
+at = "src/per-thread.integration.session-log.test.ts:258"
+asserts = 20
+proved = "灌回的歷史含整輪最後的回覆"
+
+[[proof]]
+id = "sl-3"
+test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > native 停在核准詢問中途就重啟改帶 --agent-loop langgraph：詢問收掉、舊 id 答不了、下一句能說，工具沒有執行"
+origin = "harness/packages/nexus-core/src/conversation-replay.ts:57"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "停在半途的呼叫補上「結果不明」或「沒開始」"
+mutation = "closer-never-started"
+why = "記過開始的呼叫被補成沒開始，訊息內容不同"
+at = "src/per-thread.integration.session-log.test.ts:333"
+asserts = 20
+proved = "補上的工具結果內容"
+
+[[proof]]
+id = "sl-4"
+test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > 閒置逐出後回來：監督行程照 idleEvictAfterMs 收掉對話行程，再開起新的一個，從日誌灌回"
+origin = "docs/reference/process-model.md:65"
+behavior = "閒置收掉的對話回來時從日誌灌回"
+mutation = "restore-drops-last-message"
+why = "收掉後新行程少灌了上一則回覆"
+at = "src/per-thread.integration.session-log.test.ts:395"
+asserts = 6
+proved = "回來後模型收到收掉之前那一輪"
+
+[[proof]]
+id = "sl-5"
+test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > 落盤寫壞了：啟動器不交閒置時間、對話行程不回報閒置，只在記憶體裡的對話不被收（#4161）"
+origin = "harness/apps/harness/src/process-launcher.ts:256"
+origin_note = "文件沒寫，出處是程式的檔頭"
+top = "src/per-thread.integration.session-log.test.ts:415"
+at_note = "斷言在輔助函式 unpersistedSurvivesIdle 裡，這條測試本身只呼叫它"
+behavior = "落盤那一列掛不上時啟動器交 idle 0"
+mutation = "idle-ms-ignores-persistence"
+why = "落盤壞了仍交 1500 的閒置時間"
+at = "src/per-thread.integration.session-log.test.ts:415"
+asserts = 4
+proved = "第 1 個：--idle-ms 是 0（輔助函式裡的斷言）"
+
+[[proof]]
+id = "sl-6"
+test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > 落盤寫壞了而監督行程照樣拿到 --idle-ms：對話行程不回報閒置，只在記憶體裡的對話還是不被收（#4161）"
+origin = "harness/apps/harness/src/conversation-control.ts:46"
+origin_note = "文件沒寫，出處是程式的檔頭"
+top = "src/per-thread.integration.session-log.test.ts:424"
+at_note = "斷言在輔助函式 unpersistedSurvivesIdle 裡"
+behavior = "沒落盤而有內容的對話不回報閒置"
+mutation = "unpersisted-content-reports-idle"
+why = "回報了閒置，監督行程照 idle-ms 收掉它"
+at = "src/per-thread.integration.session-log.test.ts:424"
+asserts = 4
+proved = "行程沒被收（輔助函式裡的斷言）"
+
+[[proof]]
+id = "sl-7"
+test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > 一對：葉子在等模型時被殺，留著的組合行程補新葉子，下一句從日誌接上（#2806）"
+origin = "harness/apps/harness/src/conversation-restore.ts:5"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "補起的新葉子從日誌接上"
+mutation = "restore-drops-last-message"
+why = "日誌裡只有被殺那一輪的人話，少灌最後一則就什麼都沒灌"
+at = "src/per-thread.integration.session-log.test.ts:509"
+asserts = 11
+proved = "模型看到前一句來自日誌"
+
+[[proof]]
+id = "sl-pair-conversation"
+test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > 兩對：一條對話的行程（'conversation'）被殺，另一條的下行沒斷、行程沒換，接著講得完一輪、前文還在（#4695）"
+origin = "docs/reference/process-model.md:26"
+feature = "被殺的是 conversation"
+behavior = "conversation 行程被殺不牽連另一條對話"
+mutation = "dead-conversation-takes-other-pairs"
+why = "對話行程被殺時另一對也被收，快照上另一條不見了"
+at = "src/per-thread.integration.session-log.test.ts:573"
+asserts = 12
+proved = "另一條還在"
+
+[[proof]]
+id = "sl-pair-composition"
+test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > 兩對：一條對話的行程（'composition'）被殺，另一條的下行沒斷、行程沒換，接著講得完一輪、前文還在（#4695）"
+origin = "docs/reference/process-model.md:26"
+feature = "被殺的是 composition"
+behavior = "composition 行程被殺不牽連另一條對話"
+mutation = "dead-composition-takes-other-pairs"
+why = "組合行程被殺時另一對也被收，快照上另一條不見了"
+at = "src/per-thread.integration.session-log.test.ts:573"
+asserts = 12
+proved = "另一條還在"
+
+[[proof]]
+id = "sl-10"
+test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > 一對：葉子在跑工具時被殺，補上的結果說「結果不明」，工具不重跑（#2806）"
+origin = "harness/packages/nexus-core/src/conversation-replay.ts:57"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "開始跑過的呼叫補上「結果不明」"
+mutation = "closer-never-started"
+why = "記過 tool/call 的呼叫被說成沒開始"
+at = "src/per-thread.integration.session-log.test.ts:703"
+asserts = 16
+proved = "補上的是結果不明"
+
+[[proof]]
+id = "sl-11"
+test = "ts:src/per-thread.integration.session-log.test.ts > per-thread：組合行程寫會話日誌（#2571） > 寫鎖握在組合行程手上，TS 這一側拿不到；整台重啟後接著寫、seq 接續"
+origin = "docs/reference/process-model.md:322"
+behavior = "組合模式下會話日誌由組合行程寫、寫鎖在它手上"
+mutation = "leaf-writes-log-itself"
+why = "對話行程自己寫，握鎖的不是組合行程"
+at = "src/per-thread.integration.session-log.test.ts:763"
+asserts = 8
+proved = "握鎖的是組合行程"
+
+[[proof]]
+id = "sl-12"
+test = "ts:src/per-thread.integration.session-log.test.ts > per-thread：組合行程寫會話日誌（#2571） > TS 這一側先握著寫鎖：組合行程開不了，不寫任何位元組"
+origin = "docs/reference/session-log.md:30"
+behavior = "寫租約被握著時另一個寫入者寫不進任何位元組"
+mutation = "writer-lock-not-honoured"
+why = "組合行程不理寫租約，照樣寫出日誌檔"
+at = "src/per-thread.integration.session-log.test.ts:810"
+asserts = 3
+proved = "最後一個：日誌檔不存在"
+
+[[proof]]
+id = "sl-13"
+test = "ts:src/per-thread.integration.session-log.test.ts > 真的組合行程寫會話日誌（#2571）：這個測試自己當監督行程與葉子 > 落盤的位元組和 TS 自己寫的一模一樣；寫鎖兩邊互斥，關掉才換手"
+origin = "docs/reference/process-model.md:322"
+behavior = "組合行程寫的檔跟 TS 寫的逐位元組相同"
+mutation = "tombstone-drops-last-byte"
+why = "墓碑檔少一個換行，跟 TS 的不一樣"
+at = "src/per-thread.integration.session-log.test.ts:896"
+asserts = 4
+proved = "第 2 個：墓碑逐字相同"
+
+[[proof]]
+id = "sl-14"
+test = "ts:src/per-thread.integration.session-log.test.ts > 真的組合行程寫會話日誌（#2571）：這個測試自己當監督行程與葉子 > 續接要補收尾、尾巴撕裂：組合行程接著寫，seq 接續；TS 握著鎖時它寫不下去"
+origin = "harness/apps/harness/src/composition-session-store.ts:1"
+origin_note = "文件沒寫，出處是程式的檔頭"
+behavior = "TS 握著鎖時組合行程寫不下去，回具名的 SessionAlreadyOwnedError"
+mutation = "flush-error-not-typed"
+why = "拋的是沒換過型別的錯"
+at = "src/per-thread.integration.session-log.test.ts:927"
+asserts = 4
+proved = "第 2 個：拒絕的型別"
+
+[[proof]]
+id = "sl-15"
+test = "ts:src/per-thread.integration.session-log.test.ts > 真的組合行程寫會話日誌（#2571）：這個測試自己當監督行程與葉子 > append 到落盤確認的延遲：#3566 的量具，TS 寫對組合行程寫（只印數字）"
+origin = "none"
+origin_note = "量具的斷言，文件沒寫"
+behavior = "量到的每一顆 append 都有確認落盤"
+mutation = "dispose-does-not-drain"
+why = "收掉時不排空，最後一批沒有落盤確認"
+at = "src/per-thread.integration.session-log.test.ts:959"
+asserts = 1
+proved = "唯一的斷言：unconfirmed 是 0"
