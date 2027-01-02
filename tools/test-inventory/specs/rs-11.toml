@@ -404,3 +404,425 @@ why = "紅在預期的那一行，但 why 沒寫實得的 rejected 理由（quar
 [[note]]
 run = "rs-11-0017"
 why = "預期紅在 protocol 稽核 0 筆那一行，實際先紅在 3647：重起的宿主沒拿到 a 的 grant（拿到 quarantine 9326）。那一行驗的正是「不隔離、下一個宿主照樣拿到它」，是名稱的 neither quarantines，改 at"
+
+[[mutation]]
+id = "composition-revoke-skipped"
+how = "收屍撤銷的身分清單漏了組合行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let identities: Vec<libc::pid_t> = self.identities().collect();"
+new = "let identities: Vec<libc::pid_t> = self\n            .identities()\n            .filter(|pid| !self.compositions.iter().any(|p| p.proc.pid == *pid))\n            .collect();"
+
+[[proof]]
+id = "rs11-021"
+test = "rs:tests/supervisor.rs > a_composition_is_on_the_host_identity_table_and_revoked_before_it_is_reaped"
+origin = "harness/native/sandbox-spawner/README.md:113"
+behavior = "組合行程在宿主的身分表上、宿主重起後重送、收屍之前撤掉"
+mutation = "composition-revoke-skipped"
+why = "組合行程死了宿主收不到它的 revoke"
+at = "tests/supervisor.rs:4217"
+asserts = 3
+proved = "第 3 個：收屍前撤掉組合行程"
+
+[[mutation]]
+id = "mcp-flag-always"
+how = "宿主一律收到 `--mcp-composition-only`，沒看是不是成對"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if self.args.composition.is_some() {\n            args.push(\"--mcp-composition-only\".into());"
+new = "if self.args.host.is_some() {\n            args.push(\"--mcp-composition-only\".into());"
+
+[[proof]]
+id = "rs11-022"
+test = "rs:tests/supervisor.rs > the_host_is_told_mcp_is_composition_only_exactly_when_the_supervisor_runs_pairs"
+origin = "harness/native/sandbox-spawner/README.md:144"
+behavior = "只有跑成對時宿主才收到 --mcp-composition-only"
+mutation = "mcp-flag-always"
+why = "不成對的那台也拿到旗標"
+at = "tests/supervisor.rs:4246"
+asserts = 3
+proved = "第 3 個：不成對時沒有旗標"
+
+[[mutation]]
+id = "macos-stop-flag-passed"
+how = "監督行程也把 macOS 的 MCP 停止寬限旗標傳給宿主"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "args.push(\"--socket\".into());\n        args.push(socket.into_os_string());\n        match process::spawn_in_session"
+new = "args.push(\"--mcp-stop-grace-ms\".into());\n        args.push(\"100\".into());\n        args.push(\"--socket\".into());\n        args.push(socket.into_os_string());\n        match process::spawn_in_session"
+
+[[proof]]
+id = "rs11-023"
+test = "rs:tests/supervisor.rs > the_supervisor_never_passes_the_macos_mcp_stop_flags_to_the_host"
+origin = "none"
+origin_note = "README、docs 與 mod.rs 都沒寫監督行程不傳這兩個旗標；examples/fake_host.rs 的檔頭只寫了它會記這兩個旗標"
+behavior = "監督行程起宿主時不帶 --mcp-groups-file、--mcp-stop-grace-ms（那兩個是 macOS 路徑的旗標）"
+mutation = "macos-stop-flag-passed"
+why = "宿主的紀錄出現 mcp-stop-grace-ms"
+at = "tests/supervisor.rs:4268"
+rows = 2
+asserts = 3
+proved = "迴圈第一輪（成對）的第 3 個"
+
+[[mutation]]
+id = "up-reports-leaf-socket"
+how = "成對的 `up` 給了葉子自己的 socket"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "let socket = composition.socket.as_os_str().as_bytes().to_vec();"
+new = "let socket = self\n                        .args\n                        .run_dir\n                        .join(format!(\"c{}.l.sock\", composition.serial))\n                        .as_os_str()\n                        .as_bytes()\n                        .to_vec();"
+
+[[proof]]
+id = "rs11-024"
+test = "rs:tests/supervisor.rs > a_pair_is_up_on_the_composition_socket_and_reaches_the_leaf"
+origin = "harness/native/sandbox-spawner/README.md:114"
+behavior = "成對時 up 給的是組合行程的 socket，經它連得到葉子"
+mutation = "up-reports-leaf-socket"
+why = "up 給的是 c1.l.sock"
+at = "tests/supervisor.rs:4281"
+asserts = 5
+proved = "第 1 個：up 的 socket 是組合行程的"
+
+[[mutation]]
+id = "answers-reordered"
+how = "轉送回答給組合行程前把各筆照序號重排"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "let approve = ConversationCommand::Approve {\n                    request,"
+new = "let mut answer = answer;\n                if let Answer::UnknownOutcome { answers, .. } = &mut answer {\n                    answers.sort_by_key(|a| a.seq);\n                }\n                let approve = ConversationCommand::Approve {\n                    request,"
+
+[[proof]]
+id = "rs11-025"
+test = "rs:tests/supervisor.rs > an_unknown_outcome_answer_and_its_receipt_pass_through_unchanged"
+origin = "harness/native/sandbox-spawner/README.md:67"
+behavior = "前台的「結果不明」回答原樣轉給組合行程（含每一筆的順序），回條原樣回前台"
+mutation = "answers-reordered"
+why = "組合行程收到的各筆順序變了"
+at = "tests/supervisor.rs:4386"
+asserts = 3
+proved = "第 4 個：組合行程收到的回答原樣"
+
+[[mutation]]
+id = "approve-to-any-composition"
+how = "核准送給任何一個好好的組合行程，沒比對 thread"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "composition.thread.as_deref() == Some(thread)\n                && composition.proc.hello"
+new = "thread != b\"\"\n                && composition.proc.hello"
+
+[[proof]]
+id = "rs11-026"
+test = "rs:tests/supervisor.rs > an_unknown_outcome_answer_nobody_asked_for_is_stale_or_none"
+origin = "harness/native/sandbox-spawner/README.md:66"
+behavior = "沒有那條對話的組合行程時，監督行程自己回 none"
+mutation = "approve-to-any-composition"
+why = "b 的回答被送給 a 的組合行程，回條是 stale 不是 none"
+at = "tests/supervisor.rs:4401"
+asserts = 2
+proved = "第 2 個：沒有組合行程的回 none"
+
+[[mutation]]
+id = "supervisor-acks-itself"
+how = "監督行程一送出核准就自己回「記下了」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "composition\n                    .proc\n                    .chan\n                    .send(&encode_conversation_command(&approve));\n            }\n            None"
+new = "composition\n                    .proc\n                    .chan\n                    .send(&encode_conversation_command(&approve));\n                self.tell_front(&FrontEvent::Approved {\n                    request,\n                    receipt: Receipt::Approval,\n                });\n            }\n            None"
+
+[[proof]]
+id = "rs11-027"
+test = "rs:tests/supervisor.rs > an_approval_is_acknowledged_by_the_composition_of_that_thread"
+origin = "harness/native/sandbox-spawner/README.md:66"
+behavior = "核准的回條由那條 thread 的組合行程回，監督行程不代答"
+mutation = "supervisor-acks-itself"
+why = "組合行程停住時，監督行程已經先回了 a 的回條"
+at = "tests/supervisor.rs:4412"
+asserts = 2
+proved = "第 1 個：第一則回條是 b 的 none（a 的要等組合行程）"
+
+[[mutation]]
+id = "approve-to-unready-composition"
+how = "還沒 hello 的組合行程也當成收得到，並自己回記下了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "composition.thread.as_deref() == Some(thread)\n                && composition.proc.hello\n                && composition.proc.stop.is_none()\n        });\n        match recorder {\n            Some(composition) => {"
+new = "composition.thread.as_deref() == Some(thread)\n                && composition.proc.stop.is_none()\n        });\n        match recorder {\n            Some(composition) if !composition.proc.hello => {\n                self.tell_front(&FrontEvent::Approved {\n                    request,\n                    receipt: Receipt::Approval,\n                });\n            }\n            Some(composition) => {"
+
+[[proof]]
+id = "rs11-028"
+test = "rs:tests/supervisor.rs > an_approval_for_a_composition_that_has_not_said_hello_is_answered_at_once"
+origin = "harness/native/sandbox-spawner/README.md:66"
+behavior = "組合行程還沒 hello 時，監督行程當場回 none"
+mutation = "approve-to-unready-composition"
+why = "回條說已記下，但組合行程根本沒收到"
+at = "tests/supervisor.rs:4431"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "approve-to-stopping-composition"
+how = "正在收的組合行程也當成記得下，自己回記下了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "composition.thread.as_deref() == Some(thread)\n                && composition.proc.hello\n                && composition.proc.stop.is_none()\n        });\n        match recorder {\n            Some(composition) => {"
+new = "composition.thread.as_deref() == Some(thread)\n                && composition.proc.hello\n        });\n        match recorder {\n            Some(composition) if composition.proc.stop.is_some() => {\n                self.tell_front(&FrontEvent::Approved {\n                    request,\n                    receipt: Receipt::Approval,\n                });\n            }\n            Some(composition) => {"
+
+[[proof]]
+id = "rs11-029"
+test = "rs:tests/supervisor.rs > an_approval_for_a_composition_that_is_stopping_is_answered_at_once"
+origin = "harness/native/sandbox-spawner/README.md:66"
+behavior = "組合行程正在收時，監督行程當場回 none"
+mutation = "approve-to-stopping-composition"
+why = "回條說已記下，但組合行程正在收、收不到"
+at = "tests/supervisor.rs:4451"
+asserts = 1
+proved = "唯一的斷言：回條是 none"
+
+[[mutation]]
+id = "bad-composition-hello-is-crash"
+how = "組合行程第一框不對記成 crash"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "composition.cause.get_or_insert(DeathCause::Protocol);"
+new = "composition.cause.get_or_insert(DeathCause::Crash);"
+
+[[proof]]
+id = "rs11-030"
+test = "rs:tests/supervisor.rs > a_composition_that_claims_the_loop_is_down_protocol"
+origin = "harness/native/sandbox-spawner/README.md:113"
+behavior = "組合行程宣告 loop 在自己這裡時死因是 protocol"
+mutation = "bad-composition-hello-is-crash"
+why = "死因變成 crash"
+at = "tests/supervisor.rs:4464"
+asserts = 4
+proved = "第 1 個：down 的死因"
+
+[[mutation]]
+id = "bad-leaf-hello-is-crash"
+how = "對話行程第一框不對記成 crash"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "conversation.cause.get_or_insert(DeathCause::Protocol);"
+new = "conversation.cause.get_or_insert(DeathCause::Crash);"
+
+[[proof]]
+id = "rs11-031"
+test = "rs:tests/supervisor.rs > a_leaf_that_does_not_claim_the_loop_takes_the_pair_down_protocol"
+origin = "harness/native/sandbox-spawner/README.md:113"
+behavior = "葉子沒宣告 loop 時整對以 protocol 收"
+mutation = "bad-leaf-hello-is-crash"
+why = "down 的死因變成 crash"
+at = "tests/supervisor.rs:4481"
+asserts = 5
+proved = "第 1 個：down 的死因"
+
+[[mutation]]
+id = "leaf-ready-binds-directly"
+how = "成對的葉子送 `ready` 也直接送 `bind`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if conversation.phase == Phase::Starting && conversation.pair.is_none() =>"
+new = "if conversation.phase == Phase::Starting =>"
+
+[[proof]]
+id = "rs11-032"
+test = "rs:tests/supervisor.rs > a_leaf_ready_on_the_control_channel_does_not_bind"
+origin = "harness/native/sandbox-spawner/README.md:114"
+behavior = "成對時葉子在控制通道送的 ready 不觸發 bind"
+mutation = "leaf-ready-binds-directly"
+why = "葉子自己的 ready 就讓監督行程直接 bind，葉子收到兩次"
+at = "tests/supervisor.rs:4516"
+asserts = 3
+proved = "唯一值斷言：只收過一次 bind"
+
+[[mutation]]
+id = "second-signal-forgets-composition-cause"
+how = "全部 SIGKILL 時沒給組合行程記死因"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "composition.cause.get_or_insert(DeathCause::Shutdown);\n            composition.proc.kill_now();"
+new = "composition.proc.kill_now();"
+
+[[proof]]
+id = "rs11-033"
+test = "rs:tests/supervisor.rs > a_second_stop_signal_before_the_front_answers_collects_a_pair_as_shutdown"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:73"
+behavior = "停機中第二個訊號 SIGKILL 一對時，兩個行程的稽核死因都是 shutdown"
+mutation = "second-signal-forgets-composition-cause"
+why = "組合行程那一行是 crash"
+at = "tests/supervisor.rs:4540"
+asserts = 6
+proved = "第 7 個：兩行都是 shutdown"
+
+[[mutation]]
+id = "unpaired-timeout-no-cause"
+how = "不成對的行程起動逾時被殺時沒記死因"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "conversation.cause.get_or_insert(DeathCause::Stalled);\n                conversation.timed_out = true;"
+new = "conversation.timed_out = true;"
+
+[[proof]]
+id = "rs11-034"
+test = "rs:tests/supervisor.rs > an_unpaired_conversation_that_never_says_ready_is_killed_at_the_start_deadline"
+origin = "harness/native/sandbox-spawner/README.md:117"
+behavior = "不成對的對話行程到起動期限還沒 ready 就殺掉、死因 stalled"
+mutation = "unpaired-timeout-no-cause"
+why = "死因被當成自己當掉（crash）"
+at = "tests/supervisor.rs:4558"
+asserts = 5
+proved = "第 1 個：死因是 stalled"
+
+[[mutation]]
+id = "zero-start-timeout-floored"
+how = "`--start-timeout-ms 0` 被夾到下限 1 秒，不是關掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "start_timeout = Some(millis(flag, value()?)?).filter(|d| !d.is_zero())"
+new = "start_timeout = Some(millis(flag, value()?)?.max(Duration::from_millis(1000)))"
+
+[[proof]]
+id = "rs11-035"
+test = "rs:tests/supervisor.rs > an_unpaired_conversation_that_never_says_ready_stays_when_the_start_deadline_is_off"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:79"
+behavior = "--start-timeout-ms 0 是不判起動期限"
+mutation = "zero-start-timeout-floored"
+why = "1 秒後行程被殺"
+at = "tests/supervisor.rs:4583"
+asserts = 3
+proved = "第 1 個：行程還在"
+
+[[mutation]]
+id = "unpaired-deadline-ignores-ready"
+how = "不成對的起動期限沒看它 ready 過沒有"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "(self.phase == Phase::Starting && self.pair.is_none() && self.proc.stop.is_none())"
+new = "(self.pair.is_none() && self.proc.stop.is_none())"
+
+[[proof]]
+id = "rs11-036"
+test = "rs:tests/supervisor.rs > an_unpaired_conversation_that_is_ready_in_time_outlives_the_start_deadline"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:79"
+behavior = "期限內 ready 的不受起動期限影響"
+mutation = "unpaired-deadline-ignores-ready"
+why = "ready 過的行程過了期限照樣被殺，再要 a 拿到 down"
+at = "tests/supervisor.rs:4604"
+top = "tests/supervisor.rs:443"
+asserts = 3
+proved = "第 1 個：再要一次還是同一個 up"
+
+[[mutation]]
+id = "warm-unpaired-exempt"
+how = "預熱池裡（沒 thread）的不成對行程不套起動期限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "(self.phase == Phase::Starting && self.pair.is_none() && self.proc.stop.is_none())"
+new = "(self.phase == Phase::Starting\n            && self.pair.is_none()\n            && self.thread.is_some()\n            && self.proc.stop.is_none())"
+
+[[proof]]
+id = "rs11-037"
+test = "rs:tests/supervisor.rs > a_warm_unpaired_conversation_past_the_start_deadline_is_collected_and_refilled"
+origin = "harness/native/sandbox-spawner/README.md:117"
+behavior = "預熱池裡的行程逾時也被收、之後補一個"
+mutation = "warm-unpaired-exempt"
+why = "預熱的永遠不被收"
+at = "tests/supervisor.rs:4624"
+asserts = 4
+proved = "第 1 個：第一個預熱行程被收"
+
+[[mutation]]
+id = "paired-timeout-no-cause"
+how = "成對的起動逾時被殺時沒記死因"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "composition.cause.get_or_insert(DeathCause::Stalled);\n                composition.timed_out = true;"
+new = "composition.timed_out = true;"
+
+[[proof]]
+id = "rs11-038"
+test = "rs:tests/supervisor.rs > a_leaf_that_never_registers_is_collected_at_the_start_deadline"
+origin = "harness/native/sandbox-spawner/README.md:118"
+behavior = "葉子一直不登記的一對過了期限被收、死因 stalled"
+mutation = "paired-timeout-no-cause"
+why = "down 的死因是 crash"
+at = "tests/supervisor.rs:4673"
+asserts = 4
+proved = "第 1 個：死因是 stalled"
+
+[[mutation]]
+id = "zero-start-timeout-floored-short"
+how = "`--start-timeout-ms 0` 被夾到下限 200 毫秒，不是關掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "start_timeout = Some(millis(flag, value()?)?).filter(|d| !d.is_zero())"
+new = "start_timeout = Some(millis(flag, value()?)?.max(Duration::from_millis(200)))"
+
+[[proof]]
+id = "rs11-039"
+test = "rs:tests/supervisor.rs > a_leaf_that_never_registers_stays_when_the_start_deadline_is_off"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:78"
+behavior = "--start-timeout-ms 0 是不判起動期限，不登記的葉子留著"
+mutation = "zero-start-timeout-floored-short"
+why = "0.2 秒後整對被殺"
+at = "tests/supervisor.rs:4694"
+asserts = 2
+proved = "第 1 個：葉子還在"
+
+[[mutation]]
+id = "no-hello-timeout-is-crash"
+how = "還沒 hello 的組合行程逾時記成 crash"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "composition.cause.get_or_insert(DeathCause::Stalled);\n                composition.timed_out = true;"
+new = "composition.cause.get_or_insert(if composition.proc.hello {\n                    DeathCause::Stalled\n                } else {\n                    DeathCause::Crash\n                });\n                composition.timed_out = true;"
+
+[[proof]]
+id = "rs11-040"
+test = "rs:tests/supervisor.rs > a_composition_that_never_says_hello_is_collected_at_the_start_deadline"
+origin = "harness/native/sandbox-spawner/README.md:118"
+behavior = "組合行程不送 hello 時一樣被起動期限收、死因 stalled"
+mutation = "no-hello-timeout-is-crash"
+why = "down 的死因是 crash"
+at = "tests/supervisor.rs:4713"
+asserts = 3
+proved = "第 1 個：死因是 stalled"
+
+[[mutation]]
+id = "warm-pair-exempt"
+how = "預熱的一對不套起動期限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "|p: &Composition| p.starting_since().is_some_and(|since| since + limit <= now);"
+new = "|p: &Composition| {\n            p.thread.is_some() && p.starting_since().is_some_and(|since| since + limit <= now)\n        };"
+
+[[proof]]
+id = "rs11-041"
+test = "rs:tests/supervisor.rs > a_warm_pair_past_the_start_deadline_is_collected_and_refilled"
+origin = "harness/native/sandbox-spawner/README.md:118"
+behavior = "預熱的一對逾時也被收、之後補一對"
+mutation = "warm-pair-exempt"
+why = "預熱的那一對永遠不被收"
+at = "tests/supervisor.rs:4729"
+asserts = 3
+proved = "第 1 個：第一對的葉子被收"
+
+[[mutation]]
+id = "paired-deadline-covers-bound"
+how = "成對的起動期限在綁好之後還繼續算"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "                Some(since)\n            }\n            _ => None,"
+new = "                Some(since)\n            }\n            PairState::Bound if self.proc.stop.is_none() => Some(self.started_at),\n            _ => None,"
+
+[[proof]]
+id = "rs11-042"
+test = "rs:tests/supervisor.rs > a_pair_that_is_ready_in_time_outlives_the_start_deadline"
+origin = "harness/native/sandbox-spawner/README.md:118"
+behavior = "期限內登記完的一對不受起動期限影響"
+mutation = "paired-deadline-covers-bound"
+why = "綁好的一對過了期限被殺，再要 a 拿到 down"
+at = "tests/supervisor.rs:4745"
+top = "tests/supervisor.rs:443"
+asserts = 3
+proved = "第 1 個：還是同一個 up"
