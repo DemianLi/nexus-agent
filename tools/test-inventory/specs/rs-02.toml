@@ -1601,8 +1601,8 @@ id = "wake-drain-eagain-panics"
 how = "`drain` 把 `EAGAIN` 當成不該發生的錯，直接 panic"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/wake.rs"
-old = "                _ => return,\n            }\n        }\n    }\n}"
-new = "                Err(err) => panic!(\"叫醒用的管道讀不了：{err}\"),\n                _ => return,\n            }\n        }\n    }\n}"
+old = "                _ => return,\n            }\n        }\n    }\n}\n\nimpl Waker {"
+new = "                Err(err) => panic!(\"叫醒用的管道讀不了：{err}\"),\n                _ => return,\n            }\n        }\n    }\n}\n\nimpl Waker {"
 
 [[proof]]
 id = "wake-5"
