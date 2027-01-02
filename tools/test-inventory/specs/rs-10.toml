@@ -777,6 +777,22 @@ old = "        conversation.drain = None;\n        conversation.idle_since = Non
 new = "        conversation.drain = None;\n        conversation.idle_since = None;\n        conversation.released = false;"
 
 [[mutation]]
+id = "not-drained-says-capacity"
+how = "不收之後回排著的那條 capacity，不是 up"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    self.tell_front(&FrontEvent::Up {\n                        thread_id: thread,\n                        socket,\n                    });\n                }\n            }\n        }\n        self.make_room();"
+new = "                    let _ = socket;\n                    self.tell_front(&FrontEvent::Capacity {\n                        thread_id: thread,\n                        current: 1,\n                        limit: 1,\n                    });\n                }\n            }\n        }\n        self.make_room();"
+
+[[mutation]]
+id = "idle-ignores-release"
+how = "回報閒置時沒理記著的 release"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    if self.conversations[index].released\n"
+new = "                    if false\n"
+
+[[mutation]]
 id = "own-drain-counted"
 how = "在等自己 drain 回答的也算排著、也會被回 capacity"
 [[mutation.edits]]
@@ -1523,8 +1539,8 @@ id = "rs10-064"
 test = "rs:tests/supervisor.rs > ensure_while_waiting_for_the_drain_answer_gets_up_when_it_stays"
 origin = "harness/native/sandbox-spawner/README.md:75"
 behavior = "等回答時又被要、回 busy 或逾時就回 up"
-mutation = "stays-pending-after-not-drained"
-why = "a 還留在隊伍裡，收到的是 capacity(a) 而不是 up(a)"
+mutation = "not-drained-says-capacity"
+why = "兩則都是 capacity，第一則不是 up(a)"
 at = "tests/supervisor.rs:1873"
 asserts = 3
 proved = "先到的是 up(a)"
@@ -1557,11 +1573,13 @@ id = "rs10-067"
 test = "rs:tests/supervisor.rs > release_drains_now_if_idle_or_once_it_becomes_idle"
 origin = "harness/native/sandbox-spawner/README.md:75"
 behavior = "release 時已閒置當場送 drain，還沒閒置等回報閒置"
-mutation = "release-drains-unidle"
-why = "還沒閒置就收到 drain"
-at = "tests/supervisor.rs:1915"
+mutation = "idle-ignores-release"
+why = "b 變閒置之後沒人送 drain，down 不來"
+at = "tests/supervisor.rs:1920"
 asserts = 3
-proved = "閒置前沒有 drain"
+proved = "變閒置之後被逐出"
+top = "tests/supervisor.rs:417"
+at_note = "要看的就是這則 down 有沒有來"
 
 [[proof]]
 id = "rs10-068"
@@ -1761,7 +1779,7 @@ test = "rs:tests/supervisor.rs > a_thread_waiting_for_its_drain_answer_gets_a_ne
 origin = "harness/native/sandbox-spawner/README.md:75"
 behavior = "先回 down(evicted) 才起新的"
 mutation = "serve-ignores-own-process"
-why = "新的在 down 之前就起好，第一則是 up"
+why = "新的在 down 之前就起好，第一則是 up。只有改壞後的那次執行走到事件比對才算"
 at = "tests/supervisor.rs:2279"
 asserts = 4
 proved = "第一則是 down(evicted)"
@@ -1829,7 +1847,7 @@ test = "rs:tests/supervisor.rs > a_thread_waiting_for_its_drain_answer_is_not_an
 origin = "harness/native/sandbox-spawner/README.md:75"
 behavior = "在等自己回答的跟自己的行程互抵，不回 capacity"
 mutation = "own-drain-counted"
-why = "a 也收到 capacity"
+why = "a 也收到 capacity，排著的兩條之外多一則。只有走到事件比對才算"
 at = "tests/supervisor.rs:2410"
 asserts = 2
 proved = "事件是 u、w 的 capacity 與 a 的 up"
@@ -1893,3 +1911,19 @@ why = "群組訊號加上沒有 PDEATHSIG 仍綠：leader 也停住時，孤兒�
 [[note]]
 run = "rs-10-0068"
 why = "只拿掉 PDEATHSIG 仍綠：監督行程一死，帶著停住行程的群組變成孤兒群組，核心送 SIGHUP、SIGCONT，停住的 leader 直接死掉。三種改壞（訊號送整個群組、再加拿掉 PDEATHSIG、只拿掉 PDEATHSIG）都沒讓它紅，留在名單上：「不留下停住的行程」這一層由核心保證"
+
+[[note]]
+run = "rs-10-0073"
+why = "紅在起監督行程（`front.sock` 的 bind 回 AddrInUse），不是要驗的那一行：/tmp 裡留著先前各次執行的 `nsup-*` 目錄，pid 重用後撞名。清掉那些目錄重跑"
+
+[[note]]
+run = "rs-10-0074"
+why = "同 rs-10-0073：撞到先前留下的暫存目錄。清掉後重跑"
+
+[[note]]
+run = "rs-10-0082"
+why = "紅在 1880（b 的 capacity）不是 1873：漏拿掉排著的那筆時 up(a) 照樣送出，壞的是後面的名額。這條名稱講的是 a 拿到 up，改成不收之後回 capacity"
+
+[[note]]
+run = "rs-10-0095"
+why = "release 當場送 drain 仍綠：b 在 `wait-go` 時主迴圈停著，讀不到也記不到 drain，`還沒閒置不送 drain` 那個斷言看不到太早送的 drain。改成破壞「變閒置之後才送」那一半"
