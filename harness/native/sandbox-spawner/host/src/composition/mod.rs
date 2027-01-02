@@ -30,8 +30,8 @@
 //!   - 葉子回之前斷線（或要送時已經不在橋上）：記一行，不送 `bound`，照活；那則 `bind` 不替下一個葉子重試。
 //! - 心跳：收到第一則 `bind` 起每 [`HEARTBEAT`] 送一次，之後不停。
 //! - `drain`：不該送到這裡（只有宣告 loop 的行程回答），記一行、不理。
-//! - `approve`：開了核准帳本或 MCP 核准檢查才記下，回 `approved`。
-//! - 葉子斷線：照活，等下一則 `leaf{pid}`。
+//! - `approve`：一般核准開了核准帳本或 MCP 核准檢查才記下；「結果不明」的回答只對問題簿（[`questions`]），不算一張核准。都回 `approved`。
+//! - 葉子斷線：照活，等下一則 `leaf{pid}`；問題簿清空。
 //! - 協定錯誤（回 3）：第一框不是同一版的 `hello`；解不開的框或訊息；第一則 `ready` 之前的 `bind`；thread 不同或不是 UTF-8 的 `bind`；
 //!   現在的葉子已經綁了、`attach` 還沒回、或已經有一則留著時又來的 `bind`。
 //! - stdin 讀到 EOF 或收到 SIGTERM：帶 `--tree` 且葉子還連著時，先對葉子發 `dispose` 卸掉整棵樹、等回報，最多 [`kernel_host::WIND_DOWN`]
@@ -54,6 +54,7 @@ mod mcp_approval;
 mod mcp_check;
 mod mcp_port;
 mod outcome_choice;
+pub mod questions;
 mod unknown_calls;
 
 use crate::pair::{Failure, Pair, PairEvent, SendError};
@@ -67,10 +68,11 @@ use log_port::LogPort;
 use mcp_port::McpPort;
 use nexus_sandbox_spawner::supervisor::process::Chan;
 use nexus_sandbox_spawner::supervisor_protocol::{
-    decode_conversation_command, encode_conversation_report, ConversationCommand,
-    ConversationReport, PROTOCOL_VERSION,
+    decode_conversation_command, encode_conversation_report, Answer, ConversationCommand,
+    ConversationReport, Receipt, PROTOCOL_VERSION,
 };
 use nexus_sandbox_spawner::sys::pollfd;
+use questions::Questions;
 use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
 use rustix::io::{fcntl_setfd, FdFlags};
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
@@ -210,6 +212,8 @@ struct Composition {
     host: Option<HostLink>,
     /// 葉子經橋叫 `mcp_*`、這裡代發宿主的 `mcp/client`：帶 `--host-socket` 才收這幾個 method。
     mcp: McpPort,
+    /// 「結果不明」的問題與人的回答。
+    questions: Questions,
     term: PipeReader,
     /// 收到監督行程的 `hello` 了。
     hello: bool,
@@ -321,6 +325,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         },
         host: args.host_socket.clone().map(HostLink::new),
         mcp: args.mcp,
+        questions: Questions::default(),
         term,
         hello: false,
         ready: false,
@@ -497,12 +502,22 @@ impl Composition {
             ConversationCommand::Approve {
                 request,
                 interrupt_id,
+                answer,
             } => {
-                if let Some(log) = self.log.as_mut() {
-                    log.approved(&interrupt_id);
-                }
-                self.mcp.approved(&interrupt_id);
-                self.report(&ConversationReport::Approved { request });
+                let receipt = match answer {
+                    Answer::Approval => {
+                        if let Some(log) = self.log.as_mut() {
+                            log.approved(&interrupt_id);
+                        }
+                        self.mcp.approved(&interrupt_id);
+                        Receipt::Approval
+                    }
+                    // 不經過上面兩處：那兩處記下的是一張一般核准。
+                    Answer::UnknownOutcome { question, answers } => {
+                        self.questions.answer(&question, &interrupt_id, &answers)
+                    }
+                };
+                self.report(&ConversationReport::Approved { request, receipt });
             }
             ConversationCommand::Drain => say!("收到 drain：loop 不在這裡，不理"),
             ConversationCommand::Granted { .. } | ConversationCommand::TimedOut { .. } => {
@@ -602,6 +617,7 @@ impl Composition {
                         log.disconnected();
                     }
                     self.approvals.disconnected();
+                    self.questions.clear();
                     if let Some(host) = self.host.as_mut() {
                         self.mcp.disconnected(host);
                     }
@@ -670,8 +686,14 @@ impl Composition {
 
 #[cfg(test)]
 mod tests {
-    use super::{confinement_notice, mcp_approval, parse};
-    use std::ffi::OsString;
+    use super::*;
+    use crate::pair_protocol::{encode, PairMessage, PAIR_PROTOCOL_VERSION};
+    use nexus_sandbox_spawner::protocol::{frame, take_frame, MAX_FRAME};
+    use nexus_sandbox_spawner::supervisor_protocol::{
+        decode_conversation_report, encode_conversation_command, Answered, Choice, UnknownOutcome,
+    };
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
 
     fn args(extra: &[&str]) -> Vec<OsString> {
         let base = ["--socket", "a", "--pair-socket", "b", "--leaf-socket", "c"];
@@ -719,6 +741,117 @@ mod tests {
         );
         assert!(parse(args(&["--mcp-approval", gone.to_str().unwrap()])).is_err());
         assert!(parse(args(&["--mcp-approval"])).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 監督行程送過 `hello` 的組合行程，沒有日誌也沒有宿主；另一端是監督行程那一側的控制通道。
+    fn greeted(dir: &Path) -> (Composition, UnixStream) {
+        let _ = std::fs::remove_dir_all(dir);
+        std::fs::create_dir_all(dir).unwrap();
+        let (ours, supervisor) = UnixStream::pair().unwrap();
+        supervisor
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        let front = bind(&dir.join("front.sock")).unwrap();
+        let composition = Composition {
+            control: Chan::from_fds(ours.try_clone().unwrap().into(), ours.into(), MAX_FRAME),
+            pair: Pair::new(bind(&dir.join("pair.sock")).unwrap(), &[]).unwrap(),
+            forward: Forward::new(front, dir.join("leaf.sock")).unwrap(),
+            kernel: None,
+            log: None,
+            approvals: ApprovalPort::default(),
+            host: None,
+            mcp: McpPort::with_approvals(mcp_approval::Approvals::default()),
+            questions: Questions::default(),
+            term: std::io::pipe().unwrap().0,
+            hello: true,
+            ready: false,
+            registered: false,
+            thread: None,
+            held: false,
+            attaching: None,
+            bound: false,
+            heartbeat: None,
+        };
+        (composition, supervisor)
+    }
+
+    #[test]
+    fn an_answer_settles_the_open_question_and_a_lost_leaf_forgets_it() {
+        let dir = std::env::temp_dir().join(format!("nx-questions-{}", std::process::id()));
+        let (mut composition, mut supervisor) = greeted(&dir);
+        let item = || questions::Call {
+            log: b"t".to_vec(),
+            seq: 3,
+            call_id: b"old".to_vec(),
+            tool: b"w".to_vec(),
+        };
+        let open = |composition: &mut Composition, random| {
+            let items = vec![questions::Item::Call(item())];
+            composition.questions.open(items, item(), random).unwrap()
+        };
+        let mut answer = |composition: &mut Composition, question: &str| {
+            let question = question.as_bytes().to_vec();
+            let command = ConversationCommand::Approve {
+                request: 7,
+                interrupt_id: b"i-1".to_vec(),
+                answer: Answer::UnknownOutcome {
+                    question: question.clone(),
+                    answers: vec![Answered {
+                        log: b"t".to_vec(),
+                        seq: 3,
+                        choice: Choice::Redo,
+                    }],
+                },
+            };
+            let sent = composition.on_command(&encode_conversation_command(&command));
+            assert_eq!(sent, Ok(()));
+            let mut buf = Vec::new();
+            let payload = loop {
+                if let Some(payload) = take_frame(&mut buf).unwrap() {
+                    break payload;
+                }
+                let mut chunk = [0; 256];
+                let n = supervisor.read(&mut chunk).unwrap();
+                buf.extend_from_slice(&chunk[..n]);
+            };
+            match decode_conversation_report(&payload).unwrap() {
+                ConversationReport::Approved {
+                    request: 7,
+                    receipt:
+                        Receipt::UnknownOutcome {
+                            question: got,
+                            result,
+                        },
+                } if got == question => result,
+                other => panic!("{other:?}"),
+            }
+        };
+        let first = open(&mut composition, [1; 16]);
+        assert_eq!(answer(&mut composition, &first), UnknownOutcome::Recorded);
+        let second = open(&mut composition, [2; 16]);
+
+        composition.pair.set_leaf(std::process::id());
+        let mut leaf = UnixStream::connect(dir.join("pair.sock")).unwrap();
+        let hello = PairMessage::Hello {
+            version: PAIR_PROTOCOL_VERSION,
+        };
+        leaf.write_all(&frame(&encode(&hello))).unwrap();
+        let until = Instant::now() + Duration::from_secs(30);
+        let wait = |composition: &mut Composition, connected: bool| {
+            while composition.pair.connected() != connected {
+                assert!(Instant::now() < until, "橋的狀態一直沒變");
+                composition.step_pair(Instant::now()).unwrap();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        wait(&mut composition, true);
+        assert_eq!(answer(&mut composition, &first), UnknownOutcome::Repeated);
+        drop(leaf);
+        wait(&mut composition, false);
+        for question in [first, second] {
+            assert_eq!(answer(&mut composition, &question), UnknownOutcome::Stale);
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

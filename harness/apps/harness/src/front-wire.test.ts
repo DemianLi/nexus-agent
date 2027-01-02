@@ -7,9 +7,11 @@ import { mkdtemp, rename, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { PassThrough } from 'node:stream';
 
-import { THREAD_NOT_OWNED } from '@nexus/wire';
+import { parseUnknownOutcomeParams, THREAD_NOT_OWNED } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccessRecord, StreamRecord } from './embed/audit.js';
@@ -26,6 +28,7 @@ import { loopbackRequest } from './fixtures.js';
 import {
   createFrontWireHandler,
   flushLiveThreadsOverSocket,
+  readCommand,
   threadAccessOverSocket,
   threadActivityOverSocket,
 } from './front-wire.js';
@@ -33,12 +36,21 @@ import { SupervisorClient } from './supervisor-client.js';
 import {
   decodeFrontRequest,
   encodeFrontEvent,
+  encodeFrontRequest,
   frame,
+  MAX_FRAME,
   PROTOCOL_VERSION,
   takeFrames,
   type FrontEvent,
   type FrontRequest,
+  type Receipt,
+  type UnknownOutcomeResult,
 } from './supervisor-protocol.js';
+
+vi.mock('@nexus/wire', async (original) => {
+  const wire = await original<typeof import('@nexus/wire')>();
+  return { ...wire, parseUnknownOutcomeParams: vi.fn(wire.parseUnknownOutcomeParams) };
+});
 
 /** 監督行程一起來就送的那顆 `hello`。 */
 const HELLO = frame(
@@ -1049,19 +1061,20 @@ describe('搜尋前請活著的對話行程排空（#2689）', () => {
 });
 
 describe('createFrontWireHandler 的核准', () => {
-  async function setup(recordApprovals = true) {
+  async function setup(recordApprovals = true, reply = '{}') {
     const bodies: string[] = [];
     const upstream = await conversation((request, response) => {
       let body = '';
       request.on('data', (chunk: Buffer) => (body += chunk.toString()));
       request.on('end', () => {
         bodies.push(body);
-        response.end('{}');
+        response.end(reply);
       });
     });
     const input = new PassThrough();
     const output = new PassThrough();
     let pending = Buffer.alloc(0);
+    const requests: FrontRequest['type'][] = [];
     const approvals: Extract<FrontRequest, { type: 'approve' }>[] = [];
     const emit = (event: FrontEvent) => input.write(frame(encodeFrontEvent(event)));
     output.on('data', (chunk: Buffer) => {
@@ -1069,6 +1082,7 @@ describe('createFrontWireHandler 的核准', () => {
       pending = Buffer.from(taken.rest);
       for (const payload of taken.frames) {
         const request = decodeFrontRequest(payload);
+        requests.push(request.type);
         if (request.type === 'ensure') {
           emit({ type: 'up', threadId: request.threadId, socket: upstream.socket });
         }
@@ -1084,7 +1098,10 @@ describe('createFrontWireHandler 的核准', () => {
     });
     const handler = createFrontWireHandler({
       downlinks: noHold(),
-      local: { admit: () => undefined } as unknown as IdleSweepingWireHandler,
+      local: {
+        admit: () => undefined,
+        commandRefusal: async () => undefined,
+      } as unknown as IdleSweepingWireHandler,
       supervisor,
       forwarder,
       recordApprovals,
@@ -1101,7 +1118,7 @@ describe('createFrontWireHandler 的核准', () => {
     };
     const send = (method: string, params: unknown, signal?: AbortSignal) =>
       post(`commands/${method}`, JSON.stringify({ id: 7, method, params }), signal);
-    return { bodies, upstream, approvals, emit, post, send };
+    return { bodies, upstream, approvals, requests, emit, post, send };
   }
 
   const approve = { interrupt_id: 'i-1', response: { decisions: [{ type: 'approve' }] } };
@@ -1113,7 +1130,7 @@ describe('createFrontWireHandler 的核准', () => {
     expect(h.approvals[0]).toMatchObject({ threadId: 't1', interruptId: 'i-1' });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(h.upstream.seen).toHaveLength(0);
-    h.emit({ type: 'approved', request: h.approvals[0]!.request, recorded: true });
+    h.emit({ type: 'approved', request: h.approvals[0]!.request, receipt: { kind: 'approval' } });
     expect((await sent.response).status).toBe(200);
     expect(h.bodies).toEqual([sent.body]);
   });
@@ -1171,12 +1188,565 @@ describe('createFrontWireHandler 的核准', () => {
     ['沒有 response', 'input.respond', { interrupt_id: 'i-1' }],
     ['interrupt_id 是數字', 'input.respond', { ...approve, interrupt_id: 5 }],
     ['別的指令', 'run.start', approve],
+    ['別的指令帶著結果不明的回答', 'run.start', { response: { kind: 'unknown_outcome' } }],
   ])('%s：直接轉送，不送核准', async (_name, method, params) => {
     const h = await setup();
     const sent = h.send(method, params);
     expect((await sent.response).status).toBe(200);
     expect(h.approvals).toEqual([]);
     expect(h.bodies).toEqual([sent.body]);
+  });
+
+  describe('「結果不明」的回答', () => {
+    const QUESTION = '00112233445566778899aabbccddeeff';
+    const answers = [
+      { log: 'a', seq: 3, choice: 'redo' },
+      { log: 'b', seq: 0, choice: 'stop' },
+    ];
+    const response = { kind: 'unknown_outcome', question: QUESTION, answers };
+    const params = { namespace: [], interrupt_id: 'i-1', response };
+    const GONE = JSON.stringify({ type: 'error', id: 7, error: 'no_such_interrupt', message: '' });
+    const ACCEPTED = JSON.stringify({ type: 'success', id: 7, result: {} });
+
+    const receipt = (result: UnknownOutcomeResult, question = QUESTION) =>
+      ({ kind: 'unknown-outcome', question, result }) as const;
+
+    /** 送一份、等監督行程收到、回這張回條；回客戶端拿到的本文。 */
+    async function answered(
+      h: Awaited<ReturnType<typeof setup>>,
+      result: Receipt,
+    ): Promise<{ readonly sent: string; readonly got: unknown }> {
+      const sent = h.send('input.respond', params);
+      await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+      h.emit({ type: 'approved', request: h.approvals[0]!.request, receipt: result });
+      return { sent: sent.body, got: await (await sent.response).json() };
+    }
+
+    it('recorded：拿到回條才轉送，本文原樣；對話行程的回應原樣回去', async () => {
+      const h = await setup(true, GONE);
+      const sent = h.send('input.respond', params);
+      await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+      expect(h.approvals[0]).toMatchObject({
+        threadId: 't1',
+        interruptId: 'i-1',
+        answer: { kind: 'unknown-outcome', question: QUESTION, answers },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(h.upstream.seen).toHaveLength(0);
+      h.emit({
+        type: 'approved',
+        request: h.approvals[0]!.request,
+        receipt: receipt({ type: 'recorded' }),
+      });
+      expect(await (await sent.response).text()).toBe(GONE);
+      expect(h.bodies).toEqual([sent.body]);
+      expect(h.approvals).toHaveLength(1);
+    });
+
+    it('repeated：也轉；對話行程收下就原樣回去', async () => {
+      const h = await setup(true, ACCEPTED);
+      const { sent, got } = await answered(h, receipt({ type: 'repeated' }));
+      expect(got).toEqual(JSON.parse(ACCEPTED));
+      expect(h.bodies).toEqual([sent]);
+    });
+
+    it('repeated 而對話行程已經沒有那顆中斷：換成 interrupt_already_answered，帶這份選擇', async () => {
+      const h = await setup(true, GONE);
+      const { sent, got } = await answered(h, receipt({ type: 'repeated' }));
+      expect(got).toMatchObject({
+        type: 'error',
+        id: 7,
+        error: 'interrupt_already_answered',
+        choices: ['redo', 'stop'],
+      });
+      expect(h.bodies).toEqual([sent]);
+    });
+
+    it('repeated 而對話行程回別的錯：原樣回去', async () => {
+      const other = { type: 'error', id: 7, error: 'invalid_argument', message: 'x' };
+      const h = await setup(true, JSON.stringify(other));
+      expect((await answered(h, receipt({ type: 'repeated' }))).got).toEqual(other);
+    });
+
+    it('repeated 而對話行程回的不是 JSON：原樣回去', async () => {
+      const h = await setup(true, 'oops');
+      const sent = h.send('input.respond', params);
+      await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+      h.emit({
+        type: 'approved',
+        request: h.approvals[0]!.request,
+        receipt: receipt({ type: 'repeated' }),
+      });
+      expect(await (await sent.response).text()).toBe('oops');
+    });
+
+    it.each<[string, Receipt, object]>([
+      [
+        'answered',
+        receipt({ type: 'answered', choices: ['done', 'done'] }),
+        { error: 'interrupt_already_answered', choices: ['done', 'done'] },
+      ],
+      ['stale', receipt({ type: 'stale' }), { error: 'no_such_interrupt' }],
+      ['none', { kind: 'none' }, { error: 'unknown_error' }],
+    ])('%s：不轉送', async (_name, result, expected) => {
+      const h = await setup();
+      const { got } = await answered(h, result);
+      expect(got).toMatchObject({ type: 'error', id: 7, ...expected });
+      expect(h.upstream.seen).toHaveLength(0);
+    });
+
+    it('等回條時行程結束：回可重試的錯，不轉送', async () => {
+      const h = await setup();
+      const sent = h.send('input.respond', params);
+      await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+      h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
+      expect(await (await sent.response).json()).toMatchObject({ id: 7, error: 'unknown_error' });
+      expect(h.upstream.seen).toHaveLength(0);
+    });
+
+    it('等回條時請求中止：照中止的原因丟出去，不轉送', async () => {
+      const h = await setup();
+      const controller = new AbortController();
+      const sent = h.send('input.respond', params, controller.signal);
+      await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+      const rejected = expect(sent.response).rejects.toThrow('client gone');
+      controller.abort(new Error('client gone'));
+      await rejected;
+      expect(h.upstream.seen).toHaveLength(0);
+    });
+
+    it('沒開 recordApprovals：回 no_such_interrupt，監督行程與對話行程都沒收到', async () => {
+      const h = await setup(false);
+      const sent = h.send('input.respond', params);
+      expect(await (await sent.response).json()).toMatchObject({
+        id: 7,
+        error: 'no_such_interrupt',
+      });
+      expect(h.requests).toEqual(['hello']);
+      expect(h.upstream.seen).toHaveLength(0);
+    });
+
+    const change = (part: object) => ({
+      ...params,
+      response: { ...response, answers: [{ ...answers[0], ...part }] },
+    });
+    const body = (value: object) =>
+      JSON.stringify({ id: 7, method: 'input.respond', params, ...value });
+    it.each([
+      ['seq 是負數', body({ params: change({ seq: -1 }) })],
+      ['seq 是小數', body({ params: change({ seq: 0.5 }) })],
+      ['seq 過大', body({ params: change({ seq: 2 ** 53 }) })],
+      ['不認得的選項', body({ params: change({ choice: 'approve' }) })],
+      ['空清單', body({ params: { ...params, response: { ...response, answers: [] } } })],
+      ['多的鍵', body({ params: change({ callId: 'c' }) })],
+      ['帶著批次形', body({ params: { ...params, responses: [] } })],
+      ['interrupt_id 是數字', body({ params: { ...params, interrupt_id: 5 } })],
+      ['只有 kind', body({ params: { response: { kind: 'unknown_outcome' } } })],
+      ['超過一框', body({ params: change({ log: 'x'.repeat(MAX_FRAME) }) })],
+      ['封包的 method 不合', body({ method: 'run.start' })],
+      ['封包的 id 不是數字', body({ id: 'x' })],
+    ])('%s：回 invalid_argument，監督行程與對話行程都沒收到', async (_name, text) => {
+      const h = await setup();
+      const sent = h.post('commands/input.respond', text);
+      const { id } = JSON.parse(text) as { id: unknown };
+      expect(await (await sent.response).json()).toMatchObject({
+        type: 'error',
+        id: id === 7 ? 7 : null,
+        error: 'invalid_argument',
+      });
+      expect(h.requests).toEqual(['hello']);
+      expect(h.upstream.seen).toHaveLength(0);
+    });
+
+    it.each([
+      ['「結果不明」的回答', params],
+      ['一般核准', approve],
+      ['拒絕', { ...approve, response: { decisions: [{ type: 'reject' }] } }],
+    ])('%s：本文只讀、只解析一次，轉出去的原樣', async (_name, sentParams) => {
+      const h = await setup();
+      const cloned = vi.spyOn(Request.prototype, 'clone');
+      const parsed = vi.spyOn(JSON, 'parse');
+      try {
+        const sent = h.send('input.respond', sentParams);
+        if (_name !== '拒絕') {
+          await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+          const kind = h.approvals[0]!.answer.kind;
+          h.emit({
+            type: 'approved',
+            request: h.approvals[0]!.request,
+            receipt: kind === 'approval' ? { kind } : receipt({ type: 'recorded' }),
+          });
+        }
+        expect((await sent.response).status).toBe(200);
+        expect(cloned).toHaveBeenCalledTimes(1);
+        expect(parsed.mock.calls.filter(([text]) => text === sent.body)).toHaveLength(1);
+        expect(h.bodies).toEqual([sent.body]);
+      } finally {
+        cloned.mockRestore();
+        parsed.mockRestore();
+      }
+    });
+
+    it.each([
+      ['「結果不明」的回答', params],
+      ['一般核准', approve],
+    ])('%s：讀完交回的東西裡沒有本文與解析結果', async (_name, sentParams) => {
+      const text = JSON.stringify({ id: 7, method: 'input.respond', params: sentParams });
+      const request = new Request('http://nexus.test/', { method: 'POST', body: text });
+      const spy = vi.spyOn(JSON, 'parse');
+      const facts = await readCommand(
+        request,
+        { kind: 'command', threadId: 't1', method: 'input.respond' },
+        true,
+      );
+      const parsed: unknown = spy.mock.results[0]?.value;
+      spy.mockRestore();
+      const within = (value: unknown): unknown[] =>
+        typeof value === 'object' && value !== null
+          ? [value, ...Object.values(value).flatMap(within)]
+          : [value];
+      const body = new Set(within(parsed).filter((value) => typeof value === 'object'));
+      expect(body.size).toBeGreaterThan(2);
+      expect(Object.keys(facts).sort()).toEqual(['approved', 'id', 'reply']);
+      expect(within(facts).filter((value) => body.has(value as object) || value === text)).toEqual(
+        [],
+      );
+      expect(facts).toMatchObject(
+        sentParams === approve
+          ? { id: 7, approved: 'i-1' }
+          : { id: 7, reply: { interruptId: 'i-1', answer: { question: QUESTION, answers } } },
+      );
+    });
+
+    it('本文解不開、或不是指令：id 是 null，其餘沒有', async () => {
+      const post = (body: string) => new Request('http://nexus.test/', { method: 'POST', body });
+      const command = { kind: 'command', threadId: 't1', method: 'input.respond' } as const;
+      expect(await readCommand(post('{"id":7,'), command, true)).toEqual({ id: null });
+      const text = JSON.stringify({ id: 7, method: 'input.respond', params: approve });
+      expect(await readCommand(post(text), { kind: 'history', threadId: 't1' }, true)).toEqual({
+        id: null,
+      });
+    });
+
+    it.each([
+      ['「結果不明」的回答', params],
+      ['一般核准', approve],
+    ])('%s：等回條的時候，解析結果已經收得掉', async (_name, sentParams) => {
+      const h = await setup();
+      setFlagsFromString('--expose-gc');
+      const gc = runInNewContext('gc') as () => void;
+      const real = JSON.parse.bind(JSON);
+      let parsed: WeakRef<object> | undefined;
+      JSON.parse = ((text: string, reviver?: Parameters<typeof JSON.parse>[1]) => {
+        const value: unknown = real(text, reviver);
+        if (text.includes('input.respond')) parsed = new WeakRef(value as object);
+        return value;
+      }) as typeof JSON.parse;
+      try {
+        const sent = h.send('input.respond', sentParams);
+        await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+        expect(parsed).toBeDefined();
+        await vi.waitFor(() => {
+          gc();
+          expect(parsed?.deref()).toBeUndefined();
+        });
+        h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
+        expect(await (await sent.response).json()).toMatchObject({ error: 'unknown_error' });
+      } finally {
+        JSON.parse = real;
+      }
+    });
+
+    /** 送一份只差 `answers` 的，回：客戶端拿到的錯誤碼、有沒有走到逐筆驗、送到監督行程的筆數。 */
+    async function flood(list: readonly unknown[], pad = '') {
+      const h = await setup();
+      const parsed = vi.mocked(parseUnknownOutcomeParams);
+      parsed.mockClear();
+      const text = body({ params: { ...params, response: { ...response, answers: list } } });
+      const sent = h.post('commands/input.respond', `${pad}${text}`);
+      void vi
+        .waitFor(() => expect(h.approvals).toHaveLength(1))
+        .then(() =>
+          h.emit({
+            type: 'approved',
+            request: h.approvals[0]!.request,
+            receipt: receipt({ type: 'stale' }),
+          }),
+        )
+        .catch(() => undefined);
+      const { error } = (await (await sent.response).json()) as { error: string };
+      const [approval] = h.approvals;
+      const count =
+        approval?.answer.kind === 'unknown-outcome' ? approval.answer.answers.length : undefined;
+      return { error, parsed: parsed.mock.calls.length, count, requests: h.requests };
+    }
+
+    const shortest = { log: '', seq: 0, choice: 'stop' };
+    /** 一框扣掉種類、編號、三段長度前綴與內容、回答種類、筆數，每筆 13 位元組。 */
+    const MOST = Math.floor((MAX_FRAME - (1 + 4 + 6 + 7 + 1 + 36 + 4)) / 13);
+
+    it('筆數剛好裝滿一框的照收；多一筆在逐筆驗之前就擋，沒送到監督行程', async () => {
+      const full = await flood(Array.from({ length: MOST }, () => shortest));
+      expect(full).toMatchObject({ error: 'no_such_interrupt', parsed: 1, count: MOST });
+      const over = await flood(Array.from({ length: MOST + 1 }, () => shortest));
+      expect(over).toEqual({
+        error: 'invalid_argument',
+        parsed: 0,
+        count: undefined,
+        requests: ['hello'],
+      });
+    });
+
+    it('一百萬筆壞的、本文大到不可能裝進一框的：都不逐筆驗，沒送到監督行程', async () => {
+      const refused = {
+        error: 'invalid_argument',
+        parsed: 0,
+        count: undefined,
+        requests: ['hello'],
+      };
+      expect(await flood(Array.from({ length: 1_000_000 }, () => 0))).toEqual(refused);
+      expect(await flood([shortest], ' '.repeat(6 * MAX_FRAME))).toEqual(refused);
+    });
+
+    it('每個字元都寫成跳脫、剛好一框的 log 照收', async () => {
+      const room = MAX_FRAME - (1 + 4 + 6 + 7 + 1 + 36 + 4) - 13;
+      expect(await flood([{ ...shortest, log: '\u0001'.repeat(room) }])).toMatchObject({
+        error: 'no_such_interrupt',
+        count: 1,
+      });
+    });
+
+    it('剛好一框的照送', async () => {
+      const h = await setup();
+      const size = (log: string) =>
+        encodeFrontRequest({
+          type: 'approve',
+          request: 1,
+          threadId: 't1',
+          interruptId: 'i-1',
+          answer: {
+            kind: 'unknown-outcome',
+            question: QUESTION,
+            answers: [{ log, seq: 3, choice: 'redo' }],
+          },
+        }).length;
+      const fits = 'x'.repeat(MAX_FRAME - size(''));
+      const over = h.send('input.respond', change({ log: `${fits}x` }));
+      expect(await (await over.response).json()).toMatchObject({ error: 'invalid_argument' });
+      const sent = h.send('input.respond', change({ log: fits }));
+      await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+      h.emit({
+        type: 'approved',
+        request: h.approvals[0]!.request,
+        receipt: receipt({ type: 'stale' }),
+      });
+      expect(await (await sent.response).json()).toMatchObject({ error: 'no_such_interrupt' });
+    });
+  });
+});
+
+describe('「結果不明」的回答只收自己的對話', () => {
+  const QUESTION = '00112233445566778899aabbccddeeff';
+  const OWNED = {
+    alice: {
+      profile: 'embed',
+      owner: { userId: 'u-alice', embedder: 'crm', loginSessionSha256: 'b'.repeat(64) },
+    },
+    bob: {
+      profile: 'embed',
+      owner: { userId: 'u-bob', embedder: 'crm', loginSessionSha256: 'c'.repeat(64) },
+    },
+    page: { profile: 'full', owner: { kind: 'account', userId: 'acc-a' } },
+    nobody: null,
+  };
+  const ACCOUNT: AccountPrincipal = {
+    kind: 'account',
+    accountId: 'acc-a',
+    role: 'user',
+    loginId: 'l-a',
+  };
+  const outcome = (result: UnknownOutcomeResult): Receipt => ({
+    kind: 'unknown-outcome',
+    question: QUESTION,
+    result,
+  });
+
+  /** 還沒落盤的對話：本地那支是真的，冷讀什麼都沒有，擁有者只有對話行程知道。 */
+  async function ask(options: {
+    readonly owned: keyof typeof OWNED | 'broken';
+    readonly reply?: Receipt;
+    readonly principal?: WirePrincipal;
+    readonly choice?: string;
+    readonly recordApprovals?: boolean;
+  }) {
+    const { owned, principal = ALICE } = options;
+    const forwarded: string[] = [];
+    const upstream = await conversation((request, response) => {
+      if (request.url === '/internal/threads/t1/access') {
+        if (owned === 'broken') response.writeHead(500);
+        response.end(owned === 'broken' ? '' : JSON.stringify({ access: OWNED[owned] }));
+        return;
+      }
+      forwarded.push(request.url ?? '');
+      response.end('{"type":"success","id":7,"result":{}}');
+    });
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let pending = Buffer.alloc(0);
+    let asked = 0;
+    const emit = (event: FrontEvent) => input.write(frame(encodeFrontEvent(event)));
+    output.on('data', (chunk: Buffer) => {
+      const taken = takeFrames(Buffer.concat([pending, chunk]));
+      pending = Buffer.from(taken.rest);
+      for (const payload of taken.frames) {
+        const request = decodeFrontRequest(payload);
+        if (request.type !== 'approve') continue;
+        asked++;
+        emit({
+          type: 'approved',
+          request: request.request,
+          receipt: options.reply ?? outcome({ type: 'stale' }),
+        });
+      }
+    });
+    const supervisor = new SupervisorClient({ input, output });
+    input.write(HELLO);
+    emit({ type: 'up', threadId: 't1', socket: upstream.socket });
+    await vi.waitFor(() => expect(supervisor.socketOf('t1')).toBe(upstream.socket));
+    vi.spyOn(supervisor, 'ensure').mockResolvedValue({ type: 'up', socket: upstream.socket });
+    const forwarder = new FrontForwarder();
+    cleanups.push(() => {
+      input.end();
+      return forwarder.close();
+    });
+    const access: AccessRecord[] = [];
+    const auth = { authenticate: () => principal };
+    const embedStreams = {
+      recheck: (): EmbedCookieVerdict => ({ ok: true, principal: ALICE }),
+      audit: () => ({
+        recordStream: async () => {},
+        recordAccess: async (record: AccessRecord) => {
+          access.push(record);
+        },
+      }),
+    };
+    const local = createWireHandler({
+      auth,
+      createAgent: async () => {
+        throw new Error('前台不建 agent');
+      },
+      storedAccess: async () => undefined,
+      threadAccessElsewhere: threadAccessOverSocket(supervisor, forwarder),
+      embedStreams,
+    });
+    cleanups.push(() => local.close());
+    // 對話在前台的第一道之後才建起來：那一道問不到擁有者。
+    if (principal.kind === 'account') local.accountRefusal = async () => undefined;
+    const handler = createFrontWireHandler({
+      downlinks: noHold(),
+      local,
+      supervisor,
+      forwarder,
+      auth,
+      embedStreams,
+      recordApprovals: options.recordApprovals ?? true,
+    });
+    const prefix = principal.kind === 'embed' ? '/embed' : '';
+    const params = {
+      namespace: [],
+      interrupt_id: 'i-1',
+      response: {
+        kind: 'unknown_outcome',
+        question: QUESTION,
+        answers: [{ log: 'a', seq: 3, choice: options.choice ?? 'redo' }],
+      },
+    };
+    const response = await handler.handle(
+      loopbackRequest(`http://localhost${prefix}/threads/t1/commands/input.respond`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: 7, method: 'input.respond', params }),
+      }),
+    );
+    const got = (await response.json()) as { type: string; id: number; error?: string };
+    return { got, asked, forwarded: forwarded.length, access };
+  }
+
+  const receipts: readonly (readonly [string, Receipt, string | undefined, number])[] = [
+    ['recorded', outcome({ type: 'recorded' }), undefined, 1],
+    ['repeated', outcome({ type: 'repeated' }), undefined, 1],
+    ['answered', outcome({ type: 'answered', choices: ['stop'] }), 'interrupt_already_answered', 0],
+    ['stale', outcome({ type: 'stale' }), 'no_such_interrupt', 0],
+    ['none', { kind: 'none' }, 'unknown_error', 0],
+  ];
+
+  it.each(receipts)('自己的，回條是 %s：照回條處理，不記稽核', async (_name, reply, error, n) => {
+    for (const principal of [ALICE, ACCOUNT]) {
+      const owned = principal.kind === 'embed' ? 'alice' : 'page';
+      const seen = await ask({ owned, reply, principal });
+      expect(seen.got.error).toBe(error);
+      expect(seen).toMatchObject({ asked: 1, forwarded: n, access: [] });
+    }
+  });
+
+  it.each(receipts)(
+    '嵌入版別人的，回條會是 %s：都回 thread_not_owned、記一筆稽核，不問組合行程也不轉',
+    async (_name, reply) => {
+      const seen = await ask({ owned: 'bob', reply });
+      expect(seen.got).toMatchObject({ type: 'error', id: 7, error: THREAD_NOT_OWNED });
+      expect(seen).toMatchObject({ asked: 0, forwarded: 0 });
+      expect(seen.access).toEqual([
+        expect.objectContaining({
+          outcome: 'refused',
+          subject: 'alice',
+          threadId: 't1',
+          route: 'command',
+          reason: 'thread_not_owned',
+        }),
+      ]);
+    },
+  );
+
+  it('嵌入版打獨立頁面的對話：thread_not_embedded，記一筆稽核', async () => {
+    const seen = await ask({ owned: 'page' });
+    expect(seen.got).toMatchObject({ id: 7, error: 'thread_not_embedded' });
+    expect(seen.access).toEqual([expect.objectContaining({ reason: 'not_embedded' })]);
+    expect(seen.asked).toBe(0);
+  });
+
+  it('帳號打別人的對話：thread_not_owned，不問組合行程', async () => {
+    const principal = { ...ACCOUNT, accountId: 'acc-b' };
+    const seen = await ask({ owned: 'page', principal });
+    expect(seen.got).toMatchObject({ id: 7, error: THREAD_NOT_OWNED });
+    expect(seen).toMatchObject({ asked: 0, forwarded: 0, access: [] });
+  });
+
+  it.each([
+    ['形狀不對', { choice: 'approve' }, 'invalid_argument'],
+    ['沒開 recordApprovals', { recordApprovals: false }, 'no_such_interrupt'],
+  ])('%s：別人的先回 thread_not_owned 並記稽核，自己的才講原因', async (_name, how, error) => {
+    const theirs = await ask({ owned: 'bob', ...how });
+    expect(theirs.got).toMatchObject({ id: 7, error: THREAD_NOT_OWNED });
+    expect(theirs.access).toHaveLength(1);
+    const mine = await ask({ owned: 'alice', ...how });
+    expect(mine.got).toMatchObject({ id: 7, error });
+    expect(mine.access).toEqual([]);
+  });
+
+  it('哪裡都還沒有的對話照問；擁有者讀不了就不問，回錯', async () => {
+    const fresh = await ask({ owned: 'nobody' });
+    expect(fresh.got.error).toBe('no_such_interrupt');
+    expect(fresh.asked).toBe(1);
+    const broken = await ask({ owned: 'broken' });
+    expect(broken.got).toMatchObject({ type: 'error', id: 7 });
+    expect(broken.got.error).not.toBe('no_such_interrupt');
+    expect(broken).toMatchObject({ asked: 0, forwarded: 0 });
+  });
+
+  it('獨立頁面的主機擁有者哪一條都打得開，不查擁有者', async () => {
+    const seen = await ask({ owned: 'broken', principal: OWNER_PRINCIPAL });
+    expect(seen.got.error).toBe('no_such_interrupt');
+    expect(seen.asked).toBe(1);
   });
 });
 

@@ -3,24 +3,41 @@
 //!
 //! 跟 spawner 分成兩個 package：框格式（`nexus_sandbox_spawner::protocol`）、控制面協定與 `Chan` 從那邊拿，那邊不依賴這裡。
 
+#![deny(unsafe_code)]
+
 #[macro_use]
+#[forbid(unsafe_code)]
 mod stderr;
 
+#[forbid(unsafe_code)]
 pub mod approval;
 pub mod composition;
+#[forbid(unsafe_code)]
 pub mod credentials;
+#[forbid(unsafe_code)]
 pub mod host;
+#[forbid(unsafe_code)]
 pub mod host_protocol;
+#[forbid(unsafe_code)]
 pub mod json;
 pub mod kernel;
+#[forbid(unsafe_code)]
 pub mod mcp;
+#[forbid(unsafe_code)]
 pub mod pair;
+#[forbid(unsafe_code)]
 pub mod pair_protocol;
+#[forbid(unsafe_code)]
 mod peer;
+#[forbid(unsafe_code)]
 pub mod proxy;
 pub mod session_log;
+#[allow(unsafe_code)]
 mod sys;
 #[cfg(test)]
+#[forbid(unsafe_code)]
 mod test_vectors;
+#[forbid(unsafe_code)]
 pub mod tls;
+#[forbid(unsafe_code)]
 pub mod wake;

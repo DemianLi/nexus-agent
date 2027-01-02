@@ -10,6 +10,9 @@
  *   驗不過就切掉往對話行程的那條、記 `cut`；收掉記 `closed`。對話行程收不到 cookie，重驗只能在這裡做。
  * - **核准先記再轉**（{@link FrontWireOptions.recordApprovals}）：`input.respond` 的回答是核准時，先經監督行程告訴那條 thread 的組合行程（{@link SupervisorClient.approve}），
  *   拿到回條才轉送；拿不到就回可重試的錯，不轉。拒絕與其他回答直接轉。
+ * - **「結果不明」的回答先到先贏**（`response.kind` 是 `unknown_outcome`）：三種選擇都先經 {@link SupervisorClient.answer} 問收得怎樣。形狀不對在問之前就回 `invalid_argument`；
+ *   第一份與重送的同一份才轉，別的答案先到了回 `interrupt_already_answered`，沒有那一題回 `no_such_interrupt`。沒開 {@link FrontWireOptions.recordApprovals} 一律當沒有那一題。
+ *   這幾種前台自己回、不經對話行程，所以先過本地那支的 `commandRefusal`：不是自己的對話不管哪一種都先被拒，也不問組合行程。
  * - **前台自己答的**：列表、搜尋（搜之前請活著的對話行程排空，見 {@link flushLiveThreadsOverSocket}）、全域下行（不指名 thread）、`@` 的會話候選（冷讀磁碟，看不到還沒落盤的事件）；釘選與封存（整理檔只有前台一個寫的人）；`run.cancel` 在那條
  *   thread 沒有行程時（嵌入路由也一樣，本地答受理，同 single 取消一條沒在跑的）。評分一律轉送：它要寫那條 thread 的日誌，
  *   前台不載 thread，本地答只會是「還沒開過」。
@@ -20,14 +23,18 @@
  */
 
 import {
+  answersUnknownOutcome,
   errorResponse,
+  INTERRUPT_ALREADY_ANSWERED,
   isRunCancelMethod,
   isThreadManagementMethod,
+  parseUnknownOutcomeParams,
   SERVER_CLOSING,
   SUBAGENT_SEND_METHOD,
   THREAD_AT_CAPACITY,
   THREAD_PROCESS_DOWN,
   type ThreadActivityKind,
+  type UnknownOutcomeChoice,
 } from '@nexus/wire';
 
 import { randomUUID } from 'node:crypto';
@@ -54,7 +61,8 @@ import {
   type EnsureOutcome,
   type SupervisorClient,
 } from './supervisor-client.js';
-import type { OpenMode } from './supervisor-protocol.js';
+import { encodeFrontRequest, MAX_FRAME } from './supervisor-protocol.js';
+import type { Answer, OpenMode } from './supervisor-protocol.js';
 import { parseCorrectResult, readBackfillResponse } from './turn-labels/turn-label-writer.js';
 import type { TurnLabelWriter } from './turn-labels/turn-label-writer.js';
 import {
@@ -102,7 +110,7 @@ export interface FrontWireOptions {
   /** 轉送給一條 thread 的請求拿到了對話行程的回應（不論狀態碼；那條 thread 不一定已組裝，看路由）。前台拿它去問 plugin 綁定（`front-plugins.ts`）。 */
   readonly onForwarded?: (threadId: string) => void;
   readonly warn?: (message: string) => void;
-  /** 回答是核准時先經監督行程告訴組合行程（{@link SupervisorClient.approve}）。省略是不送。 */
+  /** 回答是核准或「結果不明」時先經監督行程告訴組合行程（{@link SupervisorClient.approve}、{@link SupervisorClient.answer}）。省略是不送：核准直接轉，「結果不明」的回 `no_such_interrupt`。 */
   readonly recordApprovals?: boolean;
   /** 這條 thread 的可寫根是不是 `--workspace`（舊 thread，`thread-roots.ts` 的 `createSharedRootLookup`）：要起它的行程時一併告訴監督行程。省略是都不是。 */
   readonly usesSharedRoot?: (threadId: string) => Promise<boolean>;
@@ -117,33 +125,131 @@ interface ForwardedEmbedStream {
   close(): void;
 }
 
-/** 指令的 envelope id；讀不到是 `null`（錯誤回應照樣回得出去）。讀的是複本，原本那份還要轉送。 */
-async function envelopeId(request: Request, route: Route): Promise<number | null> {
-  if (route.kind !== 'command') return null;
+/** 解開的指令本文。只活在 {@link readCommand} 裡。 */
+type CommandBody = { id?: unknown; method?: unknown; params?: unknown } | null;
+
+function approvedInterrupt(body: CommandBody, route: Route): string | undefined {
+  if (route.kind !== 'command' || route.method !== 'input.respond') return undefined;
+  const params = body?.params as
+    { interrupt_id?: unknown; responses?: unknown; response?: unknown } | null | undefined;
+  if (typeof params?.interrupt_id !== 'string' || 'responses' in params) return undefined;
+  return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;
+}
+
+interface UnknownOutcomeReply {
+  readonly interruptId: string;
+  readonly answer: Extract<Answer, { kind: 'unknown-outcome' }>;
+}
+
+/** JSON 裡一個字元最多寫成 `\u0000` 六個字元，在框裡最少一個位元組；一筆選擇的比例更低。 */
+const JSON_CHARS_PER_FRAME_BYTE = 6;
+
+/**
+ * 驗形狀之前先擋一定放不進一框的：本文可以到幾百 MB，逐筆驗會佔住所有人共用的前台。
+ * 筆數的上限是一框扣掉其餘欄位、除以最短的一筆，所以剛好裝滿的不會在這裡被擋。
+ */
+function cannotFit(text: string, params: unknown, threadId: string): boolean {
+  if (text.length > MAX_FRAME * JSON_CHARS_PER_FRAME_BYTE) return true;
+  const { interrupt_id: interruptId, response } = params as {
+    interrupt_id?: unknown;
+    response: { question?: unknown; answers?: unknown };
+  };
+  const { question, answers } = response;
+  if (!Array.isArray(answers)) return false;
+  const size = (list: Extract<Answer, { kind: 'unknown-outcome' }>['answers']): number =>
+    encodeFrontRequest({
+      type: 'approve',
+      request: 0,
+      threadId,
+      interruptId: typeof interruptId === 'string' ? interruptId : '',
+      answer: {
+        kind: 'unknown-outcome',
+        question: typeof question === 'string' ? question : '',
+        answers: list,
+      },
+    }).length;
+  const empty = size([]);
+  const shortest = size([{ log: '', seq: 0, choice: 'done' }]) - empty;
+  return empty + answers.length * shortest > MAX_FRAME;
+}
+
+/** 這個請求是不是在回答「結果不明」。不是就 `undefined`；是而形狀不對、信封不對或編出來超過一框（監督行程會殺掉前台）就是 `invalid`。 */
+function unknownOutcomeReply(
+  text: string,
+  body: CommandBody,
+  route: Route,
+): UnknownOutcomeReply | 'invalid' | undefined {
+  if (route.kind !== 'command' || route.method !== 'input.respond') return undefined;
+  if (!answersUnknownOutcome(body?.params)) return undefined;
+  if (cannotFit(text, body?.params, route.threadId)) return 'invalid';
+  const params = parseUnknownOutcomeParams(body?.params);
+  if (params === undefined || typeof body?.id !== 'number' || body.method !== route.method) {
+    return 'invalid';
+  }
+  const { question } = params.response;
+  // 逐筆抄出來：驗過的清單還是本文解開的那一份。
+  const answers = params.response.answers.map(({ log, seq, choice }) => ({ log, seq, choice }));
+  const answer = { kind: 'unknown-outcome', question, answers } as const;
+  const interruptId = params.interrupt_id;
+  const { threadId } = route;
+  const framed = encodeFrontRequest({ type: 'approve', request: 0, threadId, interruptId, answer });
+  return framed.length > MAX_FRAME ? 'invalid' : { interruptId, answer };
+}
+
+/** 前台處理一支指令要從本文知道的事。 */
+interface CommandFacts {
+  /** envelope id；讀不到是 `null`（錯誤回應照樣回得出去）。 */
+  readonly id: number | null;
+  readonly reply?: UnknownOutcomeReply | 'invalid' | undefined;
+  /** 人核准的中斷；沒要算就沒有。 */
+  readonly approved?: string | undefined;
+}
+
+/**
+ * 讀指令的本文，只讀、只解析一次；讀的是複本，原本那份還要轉送。不是指令、讀不到或解不開，`id` 是 `null`、其餘沒有。
+ * 本文可以到幾百 MB，而轉送要等別的行程：交回的東西不帶本文，也不帶解析結果的任何一塊，不然等多久就佔多久。
+ */
+export async function readCommand(
+  request: Request,
+  route: Route,
+  recordApprovals = false,
+): Promise<CommandFacts> {
+  if (route.kind !== 'command') return { id: null };
   try {
-    const body: unknown = await request.clone().json();
-    const id = (body as { id?: unknown } | null)?.id;
-    return typeof id === 'number' ? id : null;
+    const text = await request.clone().text();
+    const body = JSON.parse(text) as CommandBody;
+    return {
+      id: typeof body?.id === 'number' ? body.id : null,
+      reply: unknownOutcomeReply(text, body, route),
+      approved: recordApprovals ? approvedInterrupt(body, route) : undefined,
+    };
   } catch {
-    return null;
+    return { id: null };
   }
 }
 
-async function approvedInterrupt(request: Request, route: Route): Promise<string | undefined> {
-  if (route.kind !== 'command' || route.method !== 'input.respond') return undefined;
+function alreadyAnswered(id: number | null, choices: readonly UnknownOutcomeChoice[]): Response {
+  const message = '這個問題已經有人答了，以 choices 的選擇為準。';
+  return json({ ...errorResponse(id, INTERRUPT_ALREADY_ANSWERED, message), choices });
+}
+
+function notRecorded(id: number | null, threadId: string, what: '核准' | '選擇'): Response {
+  const message = `thread "${threadId}" 的${what}沒有記下，這個回答沒有送出去，請重試。`;
+  return json(errorResponse(id, 'unknown_error', message));
+}
+
+function noSuchQuestion(id: number | null): Response {
+  const message = '這條 thread 上沒有這個「結果不明」的問題，或它的清單變了。';
+  return json(errorResponse(id, 'no_such_interrupt', message));
+}
+
+/** 對話行程回的是不是 `no_such_interrupt`。讀的是複本。 */
+async function interruptGone(response: Response): Promise<boolean> {
   try {
-    const body = (await request.clone().json()) as {
-      params?: {
-        interrupt_id?: unknown;
-        responses?: unknown;
-        response?: unknown;
-      };
-    } | null;
-    const params = body?.params;
-    if (typeof params?.interrupt_id !== 'string' || 'responses' in params) return undefined;
-    return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;
+    const body = (await response.clone().json()) as { error?: unknown } | null;
+    return body?.error === 'no_such_interrupt';
   } catch {
-    return undefined;
+    return false;
   }
 }
 
@@ -522,7 +628,20 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     principal: WirePrincipal,
     embedded: boolean,
   ): Promise<Response> {
-    const id = await envelopeId(request, route);
+    const { id, reply, approved } = await readCommand(
+      request,
+      route,
+      options.recordApprovals === true,
+    );
+    const notYours = (): Promise<Response | undefined> =>
+      local.commandRefusal(route.threadId, id, principal, embedded);
+    if (reply === 'invalid') {
+      const message = '「結果不明」的回答形狀不對或太大，沒有送出去。';
+      return (await notYours()) ?? json(errorResponse(id, 'invalid_argument', message));
+    }
+    if (reply !== undefined && options.recordApprovals !== true) {
+      return (await notYours()) ?? noSuchQuestion(id);
+    }
     let outcome: EnsureOutcome;
     try {
       outcome = await supervisor.ensure(
@@ -538,20 +657,28 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       );
     }
     if (outcome.type !== 'up') return outcomeFailure(outcome, id, route.threadId);
-    const approved =
-      options.recordApprovals === true ? await approvedInterrupt(request, route) : undefined;
+    /** 跟記下的那份一樣的重送：這一份的選擇。 */
+    let repeated: readonly UnknownOutcomeChoice[] | undefined;
+    if (reply !== undefined) {
+      const refused = await notYours();
+      if (refused !== undefined) return refused;
+      const { interruptId, answer } = reply;
+      try {
+        const result = await supervisor.answer(route.threadId, interruptId, answer, request.signal);
+        if (result.type === 'answered') return alreadyAnswered(id, result.choices);
+        if (result.type === 'stale') return noSuchQuestion(id);
+        if (result.type === 'repeated') repeated = answer.answers.map(({ choice }) => choice);
+      } catch (error) {
+        if (request.signal.aborted) throw error;
+        return notRecorded(id, route.threadId, '選擇');
+      }
+    }
     if (approved !== undefined) {
       try {
         await supervisor.approve(route.threadId, approved, request.signal);
       } catch (error) {
         if (request.signal.aborted) throw error;
-        return json(
-          errorResponse(
-            id,
-            'unknown_error',
-            `thread "${route.threadId}" 的核准沒有記下，這個回答沒有送出去，請重試。`,
-          ),
-        );
+        return notRecorded(id, route.threadId, '核准');
       }
     }
     const guarded =
@@ -593,6 +720,10 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
     if (refused !== null) {
       response.headers.delete(EMBED_REFUSED_HEADER);
       if (principal.kind === 'embed') await recordAccess(principal, route.threadId, route, refused);
+    }
+    if (repeated !== undefined && (await interruptGone(response))) {
+      await response.body?.cancel();
+      return alreadyAnswered(id, repeated);
     }
     if (!eventStream) return response;
     return countDownlink(
@@ -716,7 +847,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         // 嵌入路由的 `thread.fork` 與讀不出 id 的照一般轉送；後者封包的錯由對話行程照 single 回。
         const forkId =
           route.method === 'thread.fork' && embedded === undefined
-            ? await envelopeId(request, route)
+            ? (await readCommand(request, route)).id
             : null;
         if (forkId !== null) {
           if (admissionStopped) return serverClosing(forkId);
@@ -724,10 +855,10 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         }
         if (admissionStopped) {
           if (route.method === SUBAGENT_SEND_METHOD) {
-            return serverClosing(await envelopeId(request, route));
+            return serverClosing((await readCommand(request, route)).id);
           }
           if (route.method === 'run.start' && supervisor.socketOf(route.threadId) === undefined) {
-            return serverClosing(await envelopeId(request, route));
+            return serverClosing((await readCommand(request, route)).id);
           }
         }
       }

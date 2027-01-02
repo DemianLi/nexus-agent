@@ -82,7 +82,7 @@ FM-D3 不做檢查：工具只看得到已經寫下來的偏離，看不到漏�
 | | | 確定性模擬加上不變量 I6（委派只縮小）、I7（封住後不放寬） | 已建 |
 | FM-I6 內核狀態機、卸載順序或葉子協定錯 | 是 | 確定性模擬與不變量 I1–I5 | 已建 |
 | | | `pair-vectors.json` | 已建 |
-| FM-I7 `unsafe` 的安全前提被後來的改動破壞 | 否 | `kernel/`、`composition/`、`session_log/` 寫 `forbid(unsafe_code)`，系統呼叫用標準函式庫與 `rustix`，換不掉的集中到 `sys` 模組；`test_rust_forbid_unsafe.py` 每次加壞樣本給編譯器擋 | 已建 |
+| FM-I7 `unsafe` 的安全前提被後來的改動破壞 | 否 | `nexus-host` 的 `src/` 裡，`sys` 以外的模組與兩個執行檔寫 `forbid(unsafe_code)`、`lib.rs` 寫 `deny`，系統呼叫用標準函式庫與 `rustix`，換不掉的集中到 `sys` 模組；`test_rust_forbid_unsafe.py` 每次加壞樣本給編譯器擋 | 已建 |
 | | | clippy `undocumented_unsafe_blocks`；`test_rust_lints.py` 擋關掉它 | 已建 |
 | FM-I8 `tool/call` 還沒落盤，工具就開始執行 | 否 | 工具等 `tool/call` 寫進磁碟才執行，測試在寫盤前殺掉組合行程 | 已建 |
 | FM-I9 對話結束後留下行程、檔案描述符或 socket 檔 | 是 | 結束後的殘留檢查 | 已建 |

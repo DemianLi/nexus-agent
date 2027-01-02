@@ -810,7 +810,7 @@ export interface WireHandlerOptions {
     release?(threadId: string, limit: WriterExitLimit): Promise<void>;
   };
   /**
-   * 磁碟上還沒有 header 的 thread（剛建、還沒落盤）在對話行程裡的設定檔與擁有者，帳號閘在 {@link storedAccess} 回 `undefined` 之後問它。
+   * 磁碟上還沒有 header 的 thread（剛建、還沒落盤）在對話行程裡的設定檔與擁有者，帳號閘與 `commandRefusal` 在 {@link storedAccess} 回 `undefined` 之後問它。
    * 沒有行程、行程裡也沒有它回 `undefined`；讀不了照拋。缺席＝不是 per-thread 的前台。對話行程那一側答的是 {@link internalThreadPath} 的 `access`。
    */
   readonly threadAccessElsewhere?: (threadId: string) => Promise<StoredThreadAccess | undefined>;
@@ -930,6 +930,19 @@ export interface IdleSweepingWireHandler extends WireHandler {
    * @returns 要回的拒絕；`undefined` 是放行。
    */
   accountRefusal(pathname: string, principal: WirePrincipal): Promise<Response | undefined>;
+  /**
+   * 前台自己回答一支指名 thread 的指令之前，補上對話行程本來會核的擁有者：還沒落盤的 thread 也問得到
+   * （{@link WireHandlerOptions.threadAccessElsewhere}）。嵌入身分被拒記一筆 `access`。沒有嵌入、也不是帳號的身分一律放行。
+   *
+   * @param id - 指令的 envelope id。
+   * @returns 要回的拒絕；`undefined` 是放行，也包括哪裡都還沒有的 thread。
+   */
+  commandRefusal(
+    threadId: string,
+    id: number | null,
+    principal: WirePrincipal,
+    embedded: boolean,
+  ): Promise<Response | undefined>;
   /**
    * 人工更正與補標的寫者（#3950）：前台驗完權限、記完稽核之後交給它。per-thread 的前台換成轉給對話行程的那一支（`front-wire.ts`）。
    */
@@ -5625,6 +5638,33 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       : refuseEmbed('thread_not_owned', null, route.threadId, principal, route.kind);
   }
 
+  async function commandRefusal(
+    threadId: string,
+    id: number | null,
+    principal: WirePrincipal,
+    embedded: boolean,
+  ): Promise<Response | undefined> {
+    if (!embedded && principal.kind !== 'account') return undefined;
+    let access: Awaited<ReturnType<typeof accessOfThread>>;
+    try {
+      access = await accessOfThread(threadId);
+    } catch (error: unknown) {
+      return threadFailure(threadId, id, error);
+    }
+    if (access === undefined) return undefined;
+    if (embedded) {
+      if (access.profile !== 'embed') {
+        return refuseEmbed('not_embedded', id, threadId, principal, 'command');
+      }
+      return mayOpenEmbedThread(principal, access.owner)
+        ? undefined
+        : refuseEmbed('thread_not_owned', id, threadId, principal, 'command');
+    }
+    return principal.kind === 'account' && !mayAccountOpenThread(principal, access)
+      ? accountNotOwned(id, threadId)
+      : undefined;
+  }
+
   /**
    * 嵌入連線碰到不是自己的、或不是嵌入版開的 thread：回拒絕，嵌入身分的再記一筆 `access`。
    * 主機擁有者從嵌入路由打的不記。稽核寫不進去不擋這個拒絕，講進 {@link WireHandlerOptions.warn}。
@@ -5872,6 +5912,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     },
     embedRefusal: embedRequestRefusal,
     accountRefusal: accountRequestRefusal,
+    commandRefusal,
     turnLabels: turnLabelWriter,
     threadAccess: accessOfThread,
     async handle(request) {

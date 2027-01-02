@@ -294,6 +294,19 @@ export {
   sessionStatsOf,
   tokenUsageOf,
 } from './session-totals.js';
+export {
+  answersUnknownOutcome,
+  INTERRUPT_ALREADY_ANSWERED,
+  parseUnknownOutcomeParams,
+  UNKNOWN_OUTCOME_CHOICES,
+  UNKNOWN_OUTCOME_KIND,
+} from './unknown-outcome.js';
+export type {
+  UnknownOutcomeAnswer,
+  UnknownOutcomeChoice,
+  UnknownOutcomeParams,
+  UnknownOutcomeResponse,
+} from './unknown-outcome.js';
 export { MCP_WAITING_PROJECTION, MCP_WAITING_VERSION, mcpWaitingOf } from './mcp-waiting.js';
 export {
   HISTORY_PAGE_MAX_BYTES,

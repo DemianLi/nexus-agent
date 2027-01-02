@@ -237,6 +237,8 @@
 1. 監督行程交來的回條，代表人按了允許，帶中斷的 `id`。
 2. 葉子寫進會話日誌、同一個 `id` 的 `approval/asked`，工具名和 `callId` 要跟這次呼叫相同。
 
+「結果不明」的回答走同一條路，但不算回條，選了「再做一次」也不算（[`process-model.md`](process-model.md)〈核准〉）。
+
 兩樣誰先到都可以。組合行程不看葉子交的閘門規則，也不看 `approval_judge` 的結果。工具名的換算兩邊共用 `mcp-tool-name-vectors.json`。
 
 細則：
@@ -290,8 +292,7 @@
 - **有結果的**：照 `session-log-outcome-codes.json`。`notSent` 的碼和沒帶碼的錯誤，只有前面已經送出過才算：停下來問過核准以外的事，或 `tool/call` 的行數多於核准說得清的。核准與反問用同一個中斷 `id`，核准答了之後才記的那顆是反問；還沒答就又停在同一顆核准，不算送出過。剛答、還沒重進就當掉，又有別筆搶同一個 `callId` 時，當作說不清。不在表上的碼算不明。Node 補的 `TOOL_OUTCOME_UNKNOWN` 當作沒有結果。
 - **接回舊對話時**：連 `subagent/catalog` 指到的子代理日誌一起唯讀讀一遍，算不出來的先印，再印總數，最多列最後 20 筆。讀不到、壞掉或別版格式的，記一行「這份算不出來」。之後每多一筆記一行（一批超過 20 筆時照樣先印總數、列最後 20 筆），帶日誌 id、`seq`、`callId`、工具名和原因，不帶參數與 server 的訊息。
 - **會多算**：還沒送出就按停止的 `ABORTED`、反問過之後清楚回報的失敗，和同一步裡 `callId` 一樣、其實做完或被拒絕的那幾個。前景子代理重用 `callId` 時也會。有一份前景子代理的日誌沒讀到時，跟它同時跑的 MCP 呼叫，停在核准、被拒絕或清楚回報失敗的也可能列；分叉出去的對話不讀原對話的子代理日誌，不印「算不出來」，但照這一條算。**會漏**：server 要求答不了的輸入、目錄還沒落盤就當掉的子代理。分叉出去的對話只帶原對話主日誌的，不帶它子代理的。
-
-使用者對結果不明的呼叫選了什麼、選了之後算不算解除，見[對結果不明的選擇](session-log.md#對結果不明的選擇)。
+- 使用者對結果不明的呼叫選了什麼、選了之後算不算解除，見[對結果不明的選擇](session-log.md#對結果不明的選擇)。
 
 #### 仍擋不住的
 
@@ -696,7 +697,7 @@ TypeScript 自己連的那條路，遮和截用同一套規則，兩邊跑 `cred
 
 對整組送訊號之前，領頭用 `waitid(WNOWAIT)` 只看不收屍，pid 才不會被別的行程拿去用。前提是宿主裡沒有人用 `waitpid(-1)`、`waitid(P_ALL)`，也沒有忽略 SIGCHLD。
 
-`host/clippy.toml` 禁掉 `libc::wait*`、`libc::signal` 和 `libc::sigaction`，例外要加 `#[allow]` 並寫理由。產品碼裡有三處：`leader_state` 的 `waitid`、組合行程的 SIGTERM，和宿主 `main` 還原 SIGCHLD。
+`host/clippy.toml` 禁掉 `libc` 與 `rustix::process` 的 `wait*`、`libc::signal` 和 `libc::sigaction`，例外要加 `#[allow]` 或 `#[expect]` 並寫理由。產品碼裡有三處：`leader_state` 的 `waitid`，和 `sys.rs` 裡組合行程收 SIGTERM、宿主還原 SIGCHLD 的那兩處。
 
 - 起宿主的行程把 SIGCHLD 設成忽略時，會跟著 exec 傳進來，所以宿主的 `main` 一開始就還原成預設。
 - clippy 看不到經相依套件的收屍。`host/tests/host.rs` 照平常和先忽略 SIGCHLD 各起一次真的宿主，殺掉領頭後看它一直是殭屍，再看關宿主時整組收得掉。只涵蓋這條測試走到的路徑。

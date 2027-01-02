@@ -11,6 +11,8 @@
 //! 組合行程叫 `attach` 時當成收到那條 thread 的 `bind`（下面的動作照做，控制通道上那一則 `bound` 監督行程不看）：
 //! 把 `bind` 排給主迴圈就回 `attach` 成功，不等主迴圈做完。
 //! 另外在 `--socket` 上收資料連線：每條先寫一行 `leaf <pid>`，之後收到什麼回什麼。
+//! 當組合行程起時，收到「結果不明」的 `approve` 記一行 `answers <內容>`，回條的結果照中斷 id 的字（`recorded`、`repeated`、`answered`，其餘是 `stale`）；
+//! 一般核准不理。
 //! `--no-register`：不連橋。`--ready-before-register`：先在控制通道送 `ready`、記一行 `ready`，等 `<socket 路徑>.go` 出現才連橋。
 //! `--die-on-attach`：收到 `attach` 不回，當場以 9 結束。`--refuse-attach`：回錯；`--ignore-attach`：不回。這兩個都不當成收到 `bind`，所以心跳不會開始，
 //! 要心跳照送就加 `--heartbeat-early`（連橋的才有用：送完 `hello` 就開始，不等 `bind`）。
@@ -54,8 +56,8 @@ use nexus_host::pair_protocol::{
 };
 use nexus_sandbox_spawner::protocol::{frame, take_frame, take_frame_within};
 use nexus_sandbox_spawner::supervisor_protocol::{
-    decode_conversation_command, encode_conversation_command, encode_conversation_report,
-    ConversationCommand, ConversationReport, TurnPhase, PROTOCOL_VERSION,
+    decode_conversation_command, encode_conversation_command, encode_conversation_report, Answer,
+    ConversationCommand, ConversationReport, Receipt, TurnPhase, UnknownOutcome, PROTOCOL_VERSION,
 };
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -473,6 +475,26 @@ fn main() {
                     continue;
                 }
                 ConversationCommand::Bind { thread_id } => thread_id,
+                ConversationCommand::Approve {
+                    request,
+                    interrupt_id,
+                    answer: Answer::UnknownOutcome { question, answers },
+                } => {
+                    log(&format!("answers {answers:?}"));
+                    let result = match interrupt_id.as_slice() {
+                        b"recorded" => UnknownOutcome::Recorded,
+                        b"repeated" => UnknownOutcome::Repeated,
+                        b"answered" => UnknownOutcome::Answered {
+                            choices: answers.iter().map(|answer| answer.choice).collect(),
+                        },
+                        _ => UnknownOutcome::Stale,
+                    };
+                    report(&ConversationReport::Approved {
+                        request,
+                        receipt: Receipt::UnknownOutcome { question, result },
+                    });
+                    continue;
+                }
                 ConversationCommand::Leaf { .. } | ConversationCommand::Approve { .. } => continue,
                 ConversationCommand::Drain => {
                     log("drain");
