@@ -7,7 +7,10 @@ import { createRequire } from 'node:module';
 const [cmd, mutantsPath, hitsPath, origRoot = '.'] = process.argv.slice(2);
 const require = createRequire(`${process.cwd()}/harness/apps/harness/package.json`);
 const ts = require('typescript');
-const all = readFileSync(mutantsPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const all = readFileSync(mutantsPath, 'utf8')
+  .trim()
+  .split('\n')
+  .map((l) => JSON.parse(l));
 const files = [...new Set(all.map((m) => m.path))];
 const source = (root, f) => readFileSync(`${root}/${f}`, 'utf8');
 
@@ -17,10 +20,17 @@ function functions(path, text) {
     if (ts.isFunctionLike(node) && node.body && ts.isBlock(node.body)) {
       const first = node.body.statements[0];
       // super() 之前不能插。
-      const isSuper = first && ts.isExpressionStatement(first) && ts.isCallExpression(first.expression)
-        && first.expression.expression.kind === ts.SyntaxKind.SuperKeyword;
-      out.push({ id: `${path}:${node.body.pos}`, from: node.body.getStart(), to: node.body.end,
-        at: isSuper ? first.end : node.body.getStart() + 1 });
+      const isSuper =
+        first &&
+        ts.isExpressionStatement(first) &&
+        ts.isCallExpression(first.expression) &&
+        first.expression.expression.kind === ts.SyntaxKind.SuperKeyword;
+      out.push({
+        id: `${path}:${node.body.pos}`,
+        from: node.body.getStart(),
+        to: node.body.end,
+        at: isSuper ? first.end : node.body.getStart() + 1,
+      });
     }
     ts.forEachChild(node, visit);
   };
@@ -32,8 +42,13 @@ if (cmd === 'check') {
   const ok = all.filter((m) => {
     const text = source(origRoot, m.path);
     const next = text.slice(0, m.start) + m.text + text.slice(m.end);
-    return ts.transpileModule(next, { fileName: m.path, reportDiagnostics: true,
-      compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext } }).diagnostics.length === 0;
+    return (
+      ts.transpileModule(next, {
+        fileName: m.path,
+        reportDiagnostics: true,
+        compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
+      }).diagnostics.length === 0
+    );
   });
   writeFileSync(mutantsPath, ok.map((m) => JSON.stringify(m) + '\n').join(''));
   console.log(`剖不過丟掉 ${all.length - ok.length}，留 ${ok.length}`);
@@ -51,11 +66,19 @@ if (cmd === 'check') {
     writeFileSync(f, text);
   }
 } else if (cmd === 'reach') {
-  const hits = new Set(readFileSync(hitsPath, 'utf8').split('\n').map((l) => l.split('\t')[0]));
+  const hits = new Set(
+    readFileSync(hitsPath, 'utf8')
+      .split('\n')
+      .map((l) => l.split('\t')[0]),
+  );
   const byFile = new Map(files.map((f) => [f, functions(f, source(origRoot, f))]));
   for (const m of all) {
-    const inner = byFile.get(m.path).filter((fn) => m.start > fn.from && m.end < fn.to)
+    const inner = byFile
+      .get(m.path)
+      .filter((fn) => m.start > fn.from && m.end < fn.to)
       .sort((a, b) => b.from - a.from)[0];
-    console.log(JSON.stringify({ id: m.id, reached: !inner || hits.has(inner.id), fn: inner?.id ?? null }));
+    console.log(
+      JSON.stringify({ id: m.id, reached: !inner || hits.has(inner.id), fn: inner?.id ?? null }),
+    );
   }
 }
