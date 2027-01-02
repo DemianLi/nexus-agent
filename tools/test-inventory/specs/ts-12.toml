@@ -924,3 +924,43 @@ why = "缺服務的組裝照樣成功"
 at = "src/sandbox-mode-access.test.ts:59"
 asserts = 1
 proved = "唯一的斷言：正式組裝拒絕"
+
+# ── sandbox-mode-carry.test.ts ──
+
+[[mutation]]
+id = "cli-resume-ignores-recorded-mode"
+how = "CLI 續接時沒把日誌記的模式帶進組裝"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli.ts"
+old = "    ...(resumedSandbox !== undefined && { sandbox: resumedSandbox }),\n"
+new = ""
+
+[[mutation]]
+id = "serve-resume-ignores-recorded-mode"
+how = "serve 續接時沒把日誌記的模式蓋過 --sandbox"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "          ...(resumedSandbox !== undefined && { sandbox: resumedSandbox }),\n"
+new = ""
+
+[[proof]]
+id = "mc-1"
+test = "ts:src/sandbox-mode-carry.test.ts > CLI > --sandbox 起始、/permission 切換、--resume 續接：日誌上的序列與 /permission 報的值"
+origin = "docs/reference/permissions.md:60"
+behavior = "續接的對話用日誌記的模式"
+mutation = "cli-resume-ignores-recorded-mode"
+why = "續接後回到預設 workspace-write"
+at = "src/sandbox-mode-carry.test.ts:135"
+asserts = 5
+proved = "第 4 個：續接後 /permission 報 read-only"
+
+[[proof]]
+id = "mc-2"
+test = "ts:src/sandbox-mode-carry.test.ts > serve > --sandbox 起始、/permission 切換、重啟續接蓋過 --sandbox"
+origin = "docs/reference/permissions.md:60"
+behavior = "重啟續接用日誌記的模式，蓋過 --sandbox"
+mutation = "serve-resume-ignores-recorded-mode"
+why = "重啟後又回到 --sandbox 的 read-only"
+at = "src/sandbox-mode-carry.test.ts:188"
+asserts = 4
+proved = "第 3 個：續接後報 workspace-write"
