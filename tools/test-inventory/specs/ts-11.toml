@@ -28,11 +28,15 @@ new = "      await Promise.all(previous.map((fiber) => fiber.await()));"
 
 [[mutation]]
 id = "removed-rows-wait-for-disposed"
-how = "等舊 fiber 收完時改成等它的狀態變成 DISPOSED；起不來（FAILED）的那一個在被收掉之前狀態不會自己變"
+how = "推清單之前起不來（FAILED）的列，收的時候改成一直等到它變 ACTIVE"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "      if (this.#includeState(root) !== FIBER_STATE.ACTIVE) {\n        // 上一次沒起來"
+new = "      const failed = new Set(previous.filter((fiber) => fiber.ctx.fiber.state === FIBER_STATE.FAILED));\n      if (this.#includeState(root) !== FIBER_STATE.ACTIVE) {\n        // 上一次沒起來"
 [[mutation.edits]]
 path = "harness/apps/harness/src/plugin-tree.ts"
 old = "      await Promise.allSettled(previous.map((fiber) => fiber.await()));"
-new = "      await Promise.allSettled(\n        previous.map(async (fiber) => {\n          const failed = fiber.ctx.fiber.state === FIBER_STATE.FAILED;\n          await fiber.await();\n          while (failed && fiber.ctx.fiber.state !== FIBER_STATE.ACTIVE) await new Promise((done) => setTimeout(done, 100));\n        }),\n      );"
+new = "      await Promise.allSettled(\n        previous.map(async (fiber) => {\n          await fiber.await().catch(() => undefined);\n          while (failed.has(fiber) && fiber.ctx.fiber.state !== FIBER_STATE.ACTIVE)\n            await new Promise((done) => setTimeout(done, 100));\n        }),\n      );"
 
 [[proof]]
 id = "rm-1"
