@@ -193,12 +193,12 @@ old = "        let keep = composition.state == PairState::Bound\n"
 new = "        let keep = composition.state != PairState::Ready\n"
 
 [[mutation]]
-id = "check-pairs-skips-running-pairs"
-how = "自檢「在收的略過」寫反，沒在收的那些被略過"
+id = "check-pairs-bound-accepts-any-phase"
+how = "自檢給 Bound 的期望值寫成葉子現在的 phase，Bound 等於不比"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
-old = "            if composition.proc.stop.is_some() {\n                continue;"
-new = "            if composition.proc.stop.is_none() {\n                continue;"
+old = "                PairState::Bound => Phase::Up,\n                PairState::Leafless { .. } => broken"
+new = "                PairState::Bound => leaf.phase,\n                PairState::Leafless { .. } => broken"
 
 [[mutation]]
 id = "refill-ready-not-handled"
@@ -912,6 +912,14 @@ path = "harness/native/sandbox-spawner/src/supervisor/gate.rs"
 old = "            (None, ConversationReport::Acquire { request }) => vec![Answer::Granted(Ticket {\n                pid,\n                request: *request,\n            })],\n"
 new = "            (None, ConversationReport::Acquire { .. }) => Vec::new(),\n"
 
+[[mutation]]
+id = "gate-queues-and-makes-room"
+how = "閘回 down 之前照樣把請求排進隊伍、讓位"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            self.tell_front(&FrontEvent::Down {\n                thread_id: thread,\n                cause,\n            });\n            return;\n        }\n        if let Some(index)"
+new = "            self.queue(thread.clone(), open);\n            self.make_room();\n            self.tell_front(&FrontEvent::Down {\n                thread_id: thread,\n                cause,\n            });\n            return;\n        }\n        if let Some(index)"
+
 [[proof]]
 id = "u-001"
 test = "rs:src/lib.rs > supervisor::tests::pace_measures_a_stop_anywhere_in_the_round"
@@ -1190,10 +1198,10 @@ id = "u-025"
 test = "rs:src/lib.rs > supervisor::tests::check_pairs_rejects_a_bound_pair_whose_leaf_is_not_up"
 origin = "harness/native/sandbox-spawner/src/supervisor/composition.rs:163"
 behavior = "組合行程回過 bound 而葉子不是 Up 時，自檢要 panic 並指出 phase 不同"
-mutation = "check-pairs-skips-running-pairs"
-why = "沒在收的那一對整段不比，check_pairs 正常返回，should_panic 的期望落空"
-at = "src/supervisor/mod.rs:4184"
-at_note = "should_panic 的斷言在屬性上；沒 panic 時沒有可定位的行，預期的行是最後那次 check_pairs"
+mutation = "check-pairs-bound-accepts-any-phase"
+why = "Bound 的那一對不管葉子在哪個 phase 都過，check_pairs 正常返回，should_panic 的期望落空"
+at = "src/supervisor/mod.rs:4181"
+at_note = "should_panic 沒等到 panic，工具記在 `fn` 那一行"
 asserts = 0
 proved = "should_panic 的期望"
 
@@ -1478,6 +1486,7 @@ mutation = "leaf-has-own-start"
 why = "葉子也回了起算點"
 at = "src/supervisor/mod.rs:4816"
 asserts = 4
+rows = 3
 proved = "葉子沒有起算點"
 
 [[proof]]
@@ -1592,7 +1601,6 @@ mutation = "assigned-death-scheduled-directly"
 why = "預熱行程死掉那一處只排了時間，warm_backoff 沒加倍"
 at = "src/supervisor/mod.rs:5089"
 asserts = 8
-rows = 4
 proved = "四處裡的第二處（不成對預熱行程死了）"
 
 [[proof]]
@@ -1604,7 +1612,6 @@ mutation = "never-ready-counts-as-settled"
 why = "一小時前起、還在 Starting 的被當成活得久，回起點後加倍成 2 倍而不是 8 倍"
 at = "src/supervisor/mod.rs:5112"
 asserts = 2
-rows = 2
 proved = "不成對那一筆照長"
 
 [[proof]]
@@ -1616,7 +1623,6 @@ mutation = "settled-from-used-at"
 why = "used_at 是現在，判不出活得久，照長成 8 倍而不是 2 倍"
 at = "src/supervisor/mod.rs:5136"
 asserts = 4
-rows = 4
 proved = "四筆裡的第一筆：不成對、活很久"
 
 [[proof]]
@@ -1887,6 +1893,7 @@ mutation = "gate-ignores-failure-count"
 why = "第二次開的窗不擋，窗內第一次 ensure 照樣去起，failures 變 3 而不是 2"
 at = "src/supervisor/mod.rs:5548"
 asserts = 5
+rows = 3
 proved = "窗內沒有再起"
 
 [[proof]]
@@ -1969,7 +1976,6 @@ behavior = "窗內的 ensure 不替留著的組合行程補葉子，只回 down"
 mutation = "gate-skips-thread-with-composition"
 why = "有組合行程就不擋，走補葉子；這條測試沒建 run 目錄，葉子起不來、照樣回一則 down(crash)（5718 照過），但這一對已經離開 Leafless"
 at = "src/supervisor/mod.rs:5719"
-at_note = "only_down 有 #[track_caller]，裡面的 assert_eq 失敗就指到這一行"
 asserts = 6
 proved = "窗內沒有去補葉子：一對仍是 Leafless"
 
@@ -2027,24 +2033,23 @@ proved = "回的死因是 memory"
 id = "u-098"
 test = "rs:src/lib.rs > supervisor::tests::the_gate_down_follows_the_death_notice"
 origin = "harness/native/sandbox-spawner/README.md:78"
-behavior = "收屍送出 down 之後，窗內再來的 ensure 被閘回一則 down"
-mutation = "later-failures-open-no-window"
-why = "第二次失敗沒有窗，最後的 ensure 去起新行程，只有收屍那一則 down"
-at = "src/supervisor/mod.rs:5794"
+behavior = "窗內被閘的 down 排在死訊後面：收屍送出 down 之前的 ensure 不回，之後再來的才被閘回一則 down"
+mutation = "first-failure-opens-window"
+why = "第一次失敗就開窗，收屍前的 ensure 被閘當場回 down，跑到死訊前面"
+at = "src/supervisor/mod.rs:5791"
 asserts = 3
-proved = "收屍與閘各一則 down"
+proved = "收屍前不回"
 
 [[proof]]
 id = "u-099"
 test = "rs:src/lib.rs > supervisor::tests::a_gated_ensure_makes_no_room_and_queues_nothing"
 origin = "harness/native/sandbox-spawner/README.md:78"
 behavior = "窗內被擋的 ensure 不排隊、不讓位、不收任何行程"
-mutation = "gate-only-when-room"
-why = "名額滿時不擋，排隊並送 drain，沒回 down"
-at = "src/supervisor/mod.rs:5818"
-at_note = "only_down 有 #[track_caller]，裡面的 assert_eq 失敗就指到這一行"
+mutation = "gate-queues-and-makes-room"
+why = "閘回 down 之前照樣排隊、讓位：回的 down 沒變（5818 照過），pending 裡多了 t"
+at = "src/supervisor/mod.rs:5819"
 asserts = 2
-proved = "回了 down 而不是排隊讓位"
+proved = "被擋的 ensure 沒有排進隊伍"
 
 [[proof]]
 id = "u-100"
@@ -2312,3 +2317,15 @@ why = "紅的結果沒問題；改的是出處：mod.rs:1773 是下半句，加�
 [[note]]
 run = "rs-08-0078"
 why = "紅的結果沒問題；改的是出處行號：「有 thread 的葉子不算」在 mod.rs:2283 不是 2282，重跑"
+
+[[note]]
+run = "rs-08-0102"
+why = "覆核退回（issuecomment-8311568578）：gate-only-when-room 紅在 5818 的「回了一則 down」，那是 u-086、u-097 守的行為，不排隊、不讓位的 5819、5820 沒走到。改壞換成 gate-queues-and-makes-room，改 at 與 why，拿掉 at_note"
+
+[[note]]
+run = "rs-08-0124"
+why = "覆核退回，只改文字：紅的 5719 沒問題，但 at_note 講的是 5718 的 only_down。拿掉 at_note 重跑"
+
+[[note]]
+run = "rs-08-0126"
+why = "紅的是收屍與閘各一則 down，兩則一模一樣，看不出先後。照覆核 NOTES 換成 first-failure-opens-window，紅在 5791（收屍前不能先回），改 behavior、at、why"
