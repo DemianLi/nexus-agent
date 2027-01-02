@@ -689,11 +689,11 @@ proved = "第 6 個：日誌在 stderr"
 
 [[mutation]]
 id = "cp2"
-how = "續接中斷時只把 decisions 陣列交下去，漏了外層的物件"
+how = "續接中斷時決定清單切錯，漏掉第一筆"
 [[mutation.edits]]
 path = "harness/apps/harness/src/wire-handler.ts"
 old = "      response: params.response,\n    });"
-new = "      response: (params.response as { decisions?: unknown } | null)?.decisions,\n    });"
+new = "      response: { decisions: (decisions as unknown[] | undefined)?.slice(1) ?? [] },\n    });"
 
 [[proof]]
 id = "cp-2"
@@ -702,7 +702,7 @@ origin = "harness/apps/harness/src/conversation-process.test.ts:4"
 behavior = "核准中斷按核准後，這一輪做完"
 origin_note = "產品文件沒寫「按核准後這一輪結束」這句；出處是測試檔的檔頭"
 mutation = "cp2"
-why = "核准的回答接不回去，續接沒有跑出第二段回覆"
+why = "核准的那一筆沒交到閘手上，續接失敗，沒有跑出第二段回覆"
 at = "src/conversation-process.test.ts:270"
 asserts = 4
 proved = "第 2 個：有核准後的回覆"
@@ -883,3 +883,7 @@ at = "src/conversation-process.test.ts:433"
 literal_note = "改壞是拿掉「下一個是旗標」的檢查，沒有加任何字面值"
 asserts = 2
 proved = "第 2 個：下一個是旗標時拋"
+
+[[note]]
+run = "ts-01-0045"
+why = "原改壞只交 decisions 陣列、不交外層物件，測試仍綠：這顆中斷的續接照樣認得陣列，行為沒壞。換成決定清單漏掉第一筆"
