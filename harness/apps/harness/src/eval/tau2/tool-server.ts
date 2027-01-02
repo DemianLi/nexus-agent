@@ -59,10 +59,11 @@ export interface ToolServer {
 export async function startToolServer(
   tools: readonly DriverTool[],
   gate: () => ToolGate,
+  serverName: string,
 ): Promise<ToolServer> {
   const http = createServer((request, response) => {
     const server = new Server(
-      { name: 'tau2-airline', version: '0.0.0' },
+      { name: `tau2-${serverName}`, version: '0.0.0' },
       { capabilities: { tools: {} } },
     );
     server.setRequestHandler(ListToolsRequestSchema, () => ({

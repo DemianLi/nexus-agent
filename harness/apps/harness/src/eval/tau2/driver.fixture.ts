@@ -44,11 +44,13 @@ type Transcript = Extract<DriverMessage, { type: 'end' }>['messages'];
  * @param userLines - 使用者照順序說的話；說完就結束對話。
  * @param endAfterCalls - 執行到這麼多支呼叫就直接結束（模擬步數上限）。
  * @param endReason - 使用者的話說完時回的結束原因。
+ * @param userToolBeforeLine - 使用者說第幾句（從 0 起）之前先自己呼叫一支工具。τ² 只記進紀錄，不會送給 agent。
  */
 export function fixtureDriver(
   userLines: readonly string[],
   endAfterCalls = Number.POSITIVE_INFINITY,
   endReason = 'user_stop',
+  userToolBeforeLine?: number,
 ): FixtureDriver {
   const commands: DriverCommand[] = [];
   const executed: { name: string; arguments: unknown }[] = [];
@@ -69,8 +71,14 @@ export function fixtureDriver(
     });
   };
   const speak = (): void => {
+    const spoken = userLines.length - lines.length;
     const line = lines.shift();
     if (line === undefined) return finish(endReason);
+    if (spoken === userToolBeforeLine) {
+      const toolCalls = [{ name: 'user_tool', arguments: {} }];
+      transcript.push({ role: 'user', content: null, toolCalls, error: false });
+      transcript.push({ role: 'tool', content: 'ok', toolCalls: [], error: false });
+    }
     transcript.push({ role: 'user', content: line, toolCalls: [], error: false });
     outbox.push({ type: 'user', content: line });
   };

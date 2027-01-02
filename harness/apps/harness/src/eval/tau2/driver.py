@@ -1,3 +1,5 @@
+import copy
+import importlib
 import json
 import os
 import sys
@@ -28,12 +30,11 @@ from tau2.data_model.semantic_communication import (  # noqa: E402
     CommunicateScorer,
     CommunicateScoring,
 )
-from tau2.domains.airline.environment import (  # noqa: E402
-    get_environment,
-    get_tasks,
-    get_tasks_split,
-)
 from tau2.orchestrator.orchestrator import Orchestrator  # noqa: E402
+from tau2.runner.build import (  # noqa: E402
+    _derive_read_log_allowlist,
+    user_tools_for_task,
+)
 from tau2.runner.simulation import run_simulation  # noqa: E402
 from tau2.user.user_simulator import UserSimulator  # noqa: E402
 
@@ -113,11 +114,29 @@ class TaiwanUser(UserSimulator):
         return super().system_prompt + LANGUAGE_CLAUSE
 
 
-def describe():
-    environment = get_environment()
+def domain_module(name):
+    return importlib.import_module(f"tau2.domains.{name}.environment")
+
+
+def environment_kwargs(command, task):
+    """對話用的環境和重播評分用的環境吃同一組參數，照 τ² runner/build.py 的 _build_env_kwargs。"""
+    kwargs = dict(command["envKwargs"])
+    if command["domain"] == "banking_knowledge":
+        kwargs["task"] = task
+        kwargs["read_log_allowlist"] = _derive_read_log_allowlist(task)
+    return kwargs
+
+
+def describe(command):
+    module = domain_module(command["domain"])
+    environment = module.get_environment(**command["envKwargs"])
     tools = [tool.openai_schema["function"] for tool in environment.get_tools()]
     kinds = environment.tools
-    splits = get_tasks_split()
+    if command["domain"] == "airline":
+        split = module.get_tasks_split()
+        splits = {"train": split["train"], "test": split["test"]}
+    else:
+        splits = {"all": [task.id for task in module.get_tasks()]}
     send(
         {
             "type": "domain",
@@ -131,27 +150,34 @@ def describe():
                 for tool in tools
             ],
             "policy": environment.get_policy(),
-            "splits": {"train": splits["train"], "test": splits["test"]},
+            "splits": splits,
         }
     )
 
 
-def make_user(spec, task):
+def make_user(spec, task, tools):
     instructions = str(task.user_scenario)
     args = {"api_base": spec["apiBase"], "temperature": spec.get("temperature", 0.0)}
     return TaiwanUser(
-        llm=f"openai/{spec['model']}", llm_args=args, instructions=instructions
+        llm=f"openai/{spec['model']}",
+        llm_args=args,
+        instructions=instructions,
+        tools=tools,
     )
 
 
 def run(command):
-    task = {item.id: item for item in get_tasks()}[command["taskId"]]
-    environment = get_environment()
+    module = domain_module(command["domain"])
+    task = {item.id: item for item in module.get_tasks()}[command["taskId"]]
+    env_kwargs = environment_kwargs(command, task)
+    environment = module.get_environment(**copy.deepcopy(env_kwargs))
     agent = BridgeAgent(environment.get_tools(), environment.get_policy())
     orchestrator = Orchestrator(
-        domain="airline",
+        domain=command["domain"],
         agent=agent,
-        user=make_user(command["user"], task),
+        user=make_user(
+            command["user"], task, user_tools_for_task(environment, task)
+        ),
         environment=environment,
         task=task,
         max_steps=command["maxSteps"],
@@ -160,6 +186,7 @@ def run(command):
     # communicate_info 用 τ² 原本的子字串比對：預設的語意評審要另打 OpenAI 的模型。
     result = run_simulation(
         orchestrator,
+        env_kwargs=env_kwargs,
         communicate_scoring=CommunicateScoring(scorer=CommunicateScorer.SUBSTRING),
     )
     reward = result.reward_info
@@ -191,7 +218,7 @@ def main():
         command = receive()
         try:
             if command["cmd"] == "describe":
-                describe()
+                describe(command)
             elif command["cmd"] == "run":
                 run(command)
             else:

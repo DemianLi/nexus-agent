@@ -25,7 +25,7 @@ export const driverMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('domain'),
     tools: z.array(toolSchema),
     policy: z.string(),
-    splits: z.object({ train: z.array(z.string()), test: z.array(z.string()) }),
+    splits: z.record(z.string(), z.array(z.string())),
   }),
   z.object({ type: z.literal('user'), content: z.string() }),
   z.object({
@@ -57,15 +57,21 @@ export interface UserSpec {
   readonly temperature?: number;
 }
 
+/** 每個要建 τ² 環境的指令都帶的那兩項。 */
+export interface DomainArgs {
+  readonly domain: string;
+  readonly envKwargs: Readonly<Record<string, string>>;
+}
+
 export type DriverCommand =
-  | { readonly cmd: 'describe' }
-  | {
+  | ({ readonly cmd: 'describe' } & DomainArgs)
+  | (DomainArgs & {
       readonly cmd: 'run';
       readonly taskId: string;
       readonly seed: number;
       readonly maxSteps: number;
       readonly user: UserSpec;
-    }
+    })
   | { readonly cmd: 'tool_call'; readonly name: string; readonly arguments: unknown }
   | { readonly cmd: 'reply'; readonly content: string }
   | { readonly cmd: 'abort' };

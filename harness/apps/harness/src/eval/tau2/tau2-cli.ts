@@ -5,19 +5,16 @@ import { createLiveModel, DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV } from '../../
 import { liveModelConfigForModel } from '../../live-model-config.js';
 import { flagValue } from '../cli-args.js';
 import { loadEvalEnv, startEvalNetwork } from '../live-launch.js';
-import { AIRLINE_DOMAIN_PACK, DOMAIN_PACK_BYTES_LIMIT } from './composition.js';
+import { checkDomain, countLine, domainOf, integer } from './cli-domain.js';
+import { DOMAIN_PACK_BYTES_LIMIT, selectTasks } from './domains.js';
 import { startDriverProcess } from './driver-process.js';
-import { compositionBytes, composeTau2, TOKEN_PROBE_REQUESTS } from './measure.js';
+import { compositionBytes, composeTau2 } from './measure.js';
 import { runTau2Live } from './live.js';
-import { writeToolNames } from './metrics.js';
 import type { DomainDescription } from './protocol.js';
 import { formatReport, parseResultFile } from './report.js';
-import { assertSplitsMatch, selectTasks } from './splits.js';
 
 export const DEFAULT_USER_MODEL_ID = 'nvidia/nemotron-3-ultra-550b-a55b';
 const DEFAULT_SEED = 300;
-const ASSUMED_AGENT_REQUESTS = 20;
-const ASSUMED_USER_REQUESTS = 8;
 
 const USAGE = `用法：eval:tau2 [模式] [選項]
 
@@ -28,6 +25,7 @@ const USAGE = `用法：eval:tau2 [模式] [選項]
   --run --approved-requests <N> 打真端點。N 是 demian 核可的請求數，就是出口 POST 的上限（agent 與使用者模擬器合計，429 重試也各算一個）。
 
 選項：
+  --domain <名稱>      airline（預設）或 banking_knowledge。
   --tau2-root <dir>    τ² repo（或環境變數 NEXUS_TAU2_ROOT）。
   --python <path>      τ² venv 的 python（或 NEXUS_TAU2_PYTHON）。
   --tasks <集合>       tune、holdout（預設），或逗號分開的題號。
@@ -39,14 +37,6 @@ const USAGE = `用法：eval:tau2 [模式] [選項]
   --out <dir>          結果檔目錄，預設 harness/apps/harness/eval-results/（不進版控）。
 
 agent 一律是出貨預設模型 ${DEFAULT_LIVE_MODEL_ID}。`;
-
-function integer(argv: readonly string[], flag: string, fallback: number, min: number): number {
-  const raw = flagValue(argv, flag);
-  if (raw === undefined) return fallback;
-  const value = Number(raw);
-  if (!/^\d+$/u.test(raw) || value < min) throw new Error(`${flag} 要一個 ≥ ${min} 的整數`);
-  return value;
-}
 
 function tau2Paths(argv: readonly string[]): { tau2Root: string; python: string } {
   const tau2Root = flagValue(argv, '--tau2-root') ?? process.env.NEXUS_TAU2_ROOT;
@@ -60,27 +50,19 @@ function tau2Paths(argv: readonly string[]): { tau2Root: string; python: string 
 }
 
 async function describeDomain(argv: readonly string[]): Promise<DomainDescription> {
+  const spec = domainOf(argv);
   const driver = startDriverProcess(tau2Paths(argv));
   try {
-    driver.send({ cmd: 'describe' });
+    driver.send({ cmd: 'describe', domain: spec.name, envKwargs: spec.envKwargs });
     const message = await driver.next();
     if (message.type !== 'domain') {
       throw new Error(`τ² 沒有回領域描述${message.type === 'error' ? `：${message.message}` : ''}`);
     }
-    assertSplitsMatch(message.splits);
-    writeToolNames(message.tools);
+    checkDomain(spec, message);
     return message;
   } finally {
     await driver.close();
   }
-}
-
-function countLine(argv: readonly string[]): string {
-  const tasks = selectTasks(flagValue(argv, '--tasks') ?? 'holdout').length;
-  const samples = integer(argv, '--samples', 1, 1);
-  const requests =
-    tasks * samples * (ASSUMED_AGENT_REQUESTS + ASSUMED_USER_REQUESTS) + TOKEN_PROBE_REQUESTS;
-  return `請求數估算 ${requests} = ${tasks} 題 × ${samples} 次 ×（agent ${ASSUMED_AGENT_REQUESTS} + 使用者模擬器 ${ASSUMED_USER_REQUESTS}）+ 量 token ${TOKEN_PROBE_REQUESTS}（每題平均值是假設；429 重試也各算一個 POST，不在裡面）`;
 }
 
 async function runLive(argv: readonly string[]): Promise<void> {
@@ -94,7 +76,8 @@ async function runLive(argv: readonly string[]): Promise<void> {
   }
   const approvedRequests = Number(approved);
   const taskSet = flagValue(argv, '--tasks') ?? 'holdout';
-  const taskIds = selectTasks(taskSet);
+  const spec = domainOf(argv);
+  const taskIds = selectTasks(spec, taskSet);
   const samples = integer(argv, '--samples', 1, 1);
   const seed = integer(argv, '--seed', DEFAULT_SEED, 0);
   const minIntervalMs = integer(argv, '--min-interval-ms', 1500, 0);
@@ -118,6 +101,7 @@ async function runLive(argv: readonly string[]): Promise<void> {
     apiKey,
     createModel: (baseUrl) => createLiveModel({ ...liveConfig, baseUrl }, undefined, credentials),
     paths,
+    spec,
     domain,
     agentModel,
     userModel,
@@ -149,12 +133,13 @@ async function main(argv: readonly string[]): Promise<void> {
     console.log(formatReport(parseResultFile(readFileSync(report, 'utf8'))));
     return;
   }
+  const spec = domainOf(argv);
   const domain = await describeDomain(argv);
   const sizes = compositionBytes(
-    await composeTau2(domain, DEFAULT_LIVE_MODEL_ID, argv.includes('--without-policy-skill')),
+    await composeTau2(spec, domain, DEFAULT_LIVE_MODEL_ID, argv.includes('--without-policy-skill')),
   );
   console.log(
-    `位元組：系統提示詞 ${sizes.system}、內建工具 ${sizes.builtinTools}、MCP 工具 ${sizes.mcpTools}\n領域包 ${Buffer.byteLength(AIRLINE_DOMAIN_PACK, 'utf8')} 位元組（上限 ${DOMAIN_PACK_BYTES_LIMIT}）`,
+    `位元組：系統提示詞 ${sizes.system}、內建工具 ${sizes.builtinTools}、MCP 工具 ${sizes.mcpTools}\n領域包 ${Buffer.byteLength(spec.domainPack, 'utf8')} 位元組（上限 ${DOMAIN_PACK_BYTES_LIMIT}）`,
   );
 }
 
