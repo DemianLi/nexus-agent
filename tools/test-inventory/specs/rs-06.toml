@@ -1,0 +1,119 @@
+# rs-06（#4851）：host/tests 的 10 個檔，Rust 108 條。格式見 ../README.md。
+
+# ── kernel_service_key.rs（6 條）──
+
+[[mutation]]
+id = "sk-hash-compare-inverted"
+how = "核服務鍵時雜湊的比較寫反：相同才算不合"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/service.rs"
+old = "imp.key.schema_hash != wanted.schema_hash {"
+new = "imp.key.schema_hash == wanted.schema_hash {"
+
+[[proof]]
+id = "sk-same-key"
+test = "rs:host/tests/kernel_service_key.rs > same_name_same_key_is_readable"
+origin = "docs/internals/kernel-semantics.md:40"
+behavior = "服務鍵（介面 id、版本、schema 雜湊）相同、型別相同就讀得到"
+mutation = "sk-hash-compare-inverted"
+why = "雜湊相同反而回 ContractMismatch，第一個讀取在 unwrap 就拋錯"
+at = "host/tests/kernel_service_key.rs:86"
+asserts = 2
+proved = "第 1 個：框架讀拿得到 7（unwrap 與 assert_eq 同一行）"
+
+[[mutation]]
+id = "sk-type-mismatch-wrong-variant"
+how = "讀取時型別不符回錯了錯誤種類（抄成 Inactive）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/service.rs"
+old = "pub(crate) fn downcast<S: Service>(imp: &Impl) -> Result<&S, KernelError> {\n    check_key::<S>(imp)?;\n    if imp.type_id != TypeId::of::<S>() {\n        return Err(KernelError::TypeMismatch { service: S::NAME });"
+new = "pub(crate) fn downcast<S: Service>(imp: &Impl) -> Result<&S, KernelError> {\n    check_key::<S>(imp)?;\n    if imp.type_id != TypeId::of::<S>() {\n        return Err(KernelError::Inactive { service: S::NAME });"
+
+[[proof]]
+id = "sk-type-mismatch"
+test = "rs:host/tests/kernel_service_key.rs > the_same_key_with_another_rust_type_is_still_a_type_mismatch"
+origin = "docs/internals/kernel-semantics.md:40"
+behavior = "服務鍵相同而 Rust 型別不對回 TypeMismatch"
+mutation = "sk-type-mismatch-wrong-variant"
+why = "回的是 Inactive，不是 TypeMismatch"
+at = "host/tests/kernel_service_key.rs:143"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "sk-manifest-required-dropped"
+how = "讀了 manifest 的 required 卻沒帶進 Spec，一律不必掛"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        let required = fields.opt_bool(\"required\")?.unwrap_or(false);"
+new = "        fields.opt_bool(\"required\")?;\n        let required = false;"
+
+[[proof]]
+id = "sk-manifest-spec"
+test = "rs:host/tests/kernel_service_key.rs > a_manifest_builds_a_spec_the_kernel_owns"
+origin = "docs/internals/kernel-semantics.md:41"
+behavior = "執行期載入的 manifest 用 Spec::from_manifest 建出內核自己擁有的 Spec，宣告的欄位照帶"
+mutation = "sk-manifest-required-dropped"
+why = "manifest 寫 required:true，建出來的卻是 false。「內核自己擁有」那一半由型別保證（丟掉原件後還能用，借用寫法編不過），執行期改不壞，這裡證明的是從 manifest 建 Spec"
+at = "host/tests/kernel_service_key.rs:162"
+asserts = 5
+proved = "第 2 個：required 照 manifest"
+
+[[mutation]]
+id = "sk-commit-not-published"
+how = "提交收尾時漏了把暫存的服務公開到服務表"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            self.store.publish(*uid);"
+new = "            let _ = uid;"
+
+[[proof]]
+id = "sk-manifest-closure-commit"
+test = "rs:host/tests/kernel_service_key.rs > a_manifest_spec_can_carry_a_closure_and_go_through_commit"
+origin = "docs/internals/kernel-semantics.md:41"
+behavior = "用閉包建插件的 manifest Spec 可以走 commit，提交完它依賴同一次提交的服務、停在 Active"
+mutation = "sk-commit-not-published"
+why = "提交完提供者的服務沒公開，依賴它的 dyn 那一列不是 Active"
+at = "host/tests/kernel_service_key.rs:230"
+asserts = 2
+proved = "第 2 個：dyn 那一列是 Active"
+
+[[mutation]]
+id = "sk-manifest-name-defaulted"
+how = "manifest 缺 name 時補一個預設名字，不拒絕"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        let name = fields.str(\"name\")?.to_string();"
+new = "        let name = fields.opt_str(\"name\")?.unwrap_or(\"unnamed\").to_string();"
+
+[[proof]]
+id = "sk-manifest-missing-field"
+test = "rs:host/tests/kernel_service_key.rs > an_unknown_manifest_missing_a_field_is_refused"
+origin = "docs/internals/kernel-semantics.md:41"
+behavior = "manifest 缺必填欄位（這裡是 name）就拒絕"
+mutation = "sk-manifest-name-defaulted"
+why = "`{}` 被收下，第一筆就不是錯誤"
+at = "host/tests/kernel_service_key.rs:261"
+asserts = 2
+rows = 11
+proved = "迴圈裡那個斷言的第 1 筆：缺 name"
+
+[[mutation]]
+id = "sk-bad-intervals-mean-any-version"
+how = "區間解不開時當成沒寫範圍（什麼版本都收），不拒絕"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "    let intervals = intervals\n        .iter()\n        .map(parse_interval)\n        .collect::<Option<Vec<_>>>()\n        .ok_or_else(|| {\n            bad(\"intervals 每一段要是 [[主,次,修], [主,次,修] 或 null]，上限要大於下限\")\n        })?;"
+new = "    let Some(intervals) = intervals\n        .iter()\n        .map(parse_interval)\n        .collect::<Option<Vec<_>>>()\n    else {\n        return Ok(None);\n    };"
+
+[[proof]]
+id = "sk-malformed-intervals"
+test = "rs:host/tests/kernel_service_key.rs > malformed_intervals_are_refused_and_not_read_as_any_version"
+origin = "docs/internals/kernel-semantics.md:26"
+behavior = "區間格式不對就拒收，不當成不限版本"
+mutation = "sk-bad-intervals-mean-any-version"
+why = "元素解不開的清單（第一個是 [[1,0,0]]）被當成沒寫範圍收下；`\"1.x\"` 與 `{}` 不是陣列，走另一條拒絕"
+at = "host/tests/kernel_service_key.rs:296"
+asserts = 5
+rows = 17
+proved = "迴圈裡那個斷言：第一筆元素解不開的清單"
