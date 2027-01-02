@@ -148,5 +148,36 @@ class RunTest(unittest.TestCase):
         self.assertTrue(check.history_problems('demo', green, SPEC | {'notes': {}}))
 
 
+class RustWhereTest(unittest.TestCase):
+    """回溯的路徑從 package 那一層算，panic 那一行從 workspace 算：都要換成同一種。"""
+    ROOT = lib.Path('/r')
+    SECTION = '''
+thread 'a::b' (12) panicked at {at}:434:9:
+等不到
+stack backtrace:
+   0: std::panicking::begin
+             at /rustc/abc/library/std/src/panicking.rs:1:2
+   1: nexus::pump
+             at ./{frame}:434:9
+   2: nexus::test
+             at ./{frame}:858:9
+'''
+
+    def stacks(self, at: str, frame: str, package: str) -> list[str]:
+        found = lib.panics_of(self.SECTION.format(at=at, frame=frame), self.ROOT, self.ROOT / lib.CRATE / package)
+        return found[0]['stacks']
+
+    def test_member_package(self):
+        self.assertEqual(self.stacks('host/src/x.rs', 'src/x.rs', 'host'), ['host/src/x.rs:434', 'host/src/x.rs:858'])
+
+    def test_root_package(self):
+        self.assertEqual(self.stacks('src/x.rs', 'src/x.rs', ''), ['src/x.rs:434', 'src/x.rs:858'])
+
+    def test_should_panic_did_not(self):
+        section = 'note: test did not panic as expected at src/supervisor/mod.rs:4184:8\n'
+        found = lib.panics_of(section, self.ROOT, self.ROOT / lib.CRATE)
+        self.assertEqual([x['stacks'] for x in found], [['src/supervisor/mod.rs:4184']])
+
+
 if __name__ == '__main__':
     unittest.main()
