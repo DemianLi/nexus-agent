@@ -804,6 +804,166 @@ path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
 old = "                .rposition(|(t, _)| !self.waiting_own_drain(t))"
 new = "                .rposition(|_| true)"
 
+[[mutation]]
+id = "pending-answered-despite-process"
+how = "停機時排著的不管它的行程會不會回 down，都當場回一次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            if self.will_tell_down(&thread) {\n                continue;\n            }\n"
+new = ""
+
+[[mutation]]
+id = "evicted-counts-as-will-tell"
+how = "正被逐出的行程也算會回 down"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let evicted = |c: &Conversation| c.cause == Some(DeathCause::Evicted);"
+new = "let evicted = |_: &Conversation| false;"
+
+[[mutation]]
+id = "drained-during-shutdown-evicts"
+how = "停機中才回的 drained 也算逐出"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    if !self.shutting_down {\n                        // 死因"
+new = "                    if true {\n                        // 死因"
+
+[[mutation]]
+id = "idle-deadline-during-shutdown"
+how = "停機中閒置到期照樣送 drain"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if self.shutting_down || !self.can_evict(conversation) {"
+new = "if !self.can_evict(conversation) {"
+
+[[mutation]]
+id = "release-during-shutdown"
+how = "停機中照樣理 release"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "    fn release(&mut self, thread: &[u8]) {\n        if self.shutting_down {\n            return;"
+new = "    fn release(&mut self, thread: &[u8]) {\n        if false {\n            return;"
+
+[[mutation]]
+id = "hello-mismatch-is-crash"
+how = "第一框不對的對話行程記成 crash"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                conversation.cause.get_or_insert(DeathCause::Protocol);\n                conversation.proc.kill_now();"
+new = "                conversation.cause.get_or_insert(DeathCause::Crash);\n                conversation.proc.kill_now();"
+
+[[mutation]]
+id = "front-mismatch-exit-0"
+how = "前台 hello 對不上時停機沒帶結束碼 3"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                        front.kill_now();\n                        self.begin_shutdown(EXIT_PROTOCOL);"
+new = "                        front.kill_now();\n                        self.begin_shutdown(0);"
+
+[[mutation]]
+id = "host-socket-always"
+how = "沒給 --host 也把 --host-socket 傳下去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if self.args.host.is_some() {\n            args.push(\"--host-socket\".into());"
+new = "        if true {\n            args.push(\"--host-socket\".into());"
+
+[[mutation]]
+id = "token-logged"
+how = "起前台時把 token 印到自己的 stderr"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                self.front_token = token.clone();\n"
+new = "                self.front_token = token.clone();\n                say!(\"前台 token {}\", String::from_utf8_lossy(&token));\n"
+
+[[mutation]]
+id = "violation-role-wrong"
+how = "對話行程的違規在稽核裡記成 composition"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            (\n                \"conversation\",\n                conversation.thread.clone().unwrap_or_default(),\n                !std::mem::replace"
+new = "            (\n                \"composition\",\n                conversation.thread.clone().unwrap_or_default(),\n                !std::mem::replace"
+
+[[mutation]]
+id = "violation-always-audited"
+how = "每次回報違規都寫稽核，不只剛隔離那次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if newly || role == \"unknown\" {"
+new = "if true {"
+
+[[mutation]]
+id = "unknown-violation-not-audited"
+how = "不認得的 pid 的違規不寫稽核"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if newly || role == \"unknown\" {"
+new = "if newly {"
+
+[[mutation]]
+id = "ladder-host-first"
+how = "停機梯度先收宿主、再收對話行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "const SHUTDOWN_LADDER: [ShutdownStage; 3] = [\n    ShutdownStage::Conversation,\n    ShutdownStage::Host,"
+new = "const SHUTDOWN_LADDER: [ShutdownStage; 3] = [\n    ShutdownStage::Host,\n    ShutdownStage::Conversation,"
+
+[[mutation]]
+id = "admission-unbounded"
+how = "等前台回 admission-stopped 沒看期限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "front_admitting && self.admission_until.is_some_and(|at| at > now)"
+new = "front_admitting && self.admission_until.is_some()"
+
+[[mutation]]
+id = "host-failures-one-more"
+how = "宿主失敗上限比對寫成 >，多起一次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if self.host_failures >= config.start_failures {"
+new = "if self.host_failures > config.start_failures {"
+
+[[mutation]]
+id = "host-timeout-counted-twice"
+how = "ready 逾時的那次失敗算了兩次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            self.host_failed(!host.ready, host.started.elapsed());\n            return;\n        }\n        if self.front"
+new = "            if host.timed_out {\n                self.host_failures += 1;\n            }\n            self.host_failed(!host.ready, host.started.elapsed());\n            return;\n        }\n        if self.front"
+
+[[mutation]]
+id = "host-eof-kills"
+how = "讀到宿主 stdout 的 EOF 就當它死了、殺掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        for payload in frames {\n            let Some(host) = self.host.as_mut() else {"
+new = "        if self.host.as_ref().is_some_and(|h| h.proc.chan.read_closed()) {\n            if let Some(h) = self.host.as_mut() {\n                h.proc.kill_now();\n            }\n        }\n        for payload in frames {\n            let Some(host) = self.host.as_mut() else {"
+
+[[mutation]]
+id = "host-mismatch-exits-4"
+how = "宿主 hello 版本不對回成宿主失敗的 4"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                host.proc.kill_now();\n                self.begin_shutdown(EXIT_PROTOCOL);"
+new = "                host.proc.kill_now();\n                self.begin_shutdown(EXIT_HOST_FAILED);"
+
+[[mutation]]
+id = "config-broken-is-ordinary"
+how = "清單壞了當成一般的失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if let (true, Some(error)) = (config_broken, &error) {"
+new = "if let (false, Some(error)) = (config_broken, &error) {"
+
+[[mutation]]
+id = "config-broken-kills-conversations"
+how = "ready 過後清單壞了時順手把對話行程殺掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                        say!(\"{error}，照退避重起\");\n"
+new = "                        for c in &mut self.conversations {\n                            c.proc.kill_now();\n                        }\n                        say!(\"{error}，照退避重起\");\n"
+
 [[proof]]
 id = "rs10-001"
 test = "rs:tests/supervisor.rs > ensure_binds_and_reports_the_socket_in_a_private_run_dir"
@@ -1489,18 +1649,6 @@ proved = "被逐出的是 late"
 top = "tests/supervisor.rs:461"
 
 [[proof]]
-id = "rs10-060"
-test = "rs:tests/supervisor.rs > read_only_is_evicted_before_a_longer_idle_run"
-origin = "harness/native/sandbox-spawner/README.md:75"
-behavior = "只讀開啟的先逐出"
-mutation = "read-only-after-idle"
-why = "閒置更久的一般對話先走"
-at = "tests/supervisor.rs:1824"
-asserts = 2
-proved = "被逐出的是 ro"
-top = "tests/supervisor.rs:461"
-
-[[proof]]
 id = "rs10-061"
 test = "rs:tests/supervisor.rs > ensure_hitting_an_idle_conversation_moves_it_to_the_back_of_the_queue"
 origin = "harness/native/sandbox-spawner/README.md:75"
@@ -1852,6 +2000,289 @@ at = "tests/supervisor.rs:2410"
 asserts = 2
 proved = "事件是 u、w 的 capacity 與 a 的 up"
 
+[[proof]]
+id = "rs10-091"
+test = "rs:tests/supervisor.rs > shutdown_answers_a_thread_waiting_for_its_drain_answer_once"
+origin = "harness/native/sandbox-spawner/README.md:87"
+behavior = "停機時那條 thread 還有行程的，只在行程結束時回一次 down"
+mutation = "pending-answered-despite-process"
+why = "排著的 a 停機時先回一次、行程收完又回一次"
+at = "tests/supervisor.rs:2440"
+asserts = 3
+proved = "事件恰好三則 down，a 只一次"
+
+[[proof]]
+id = "rs10-092"
+test = "rs:tests/supervisor.rs > shutdown_answers_a_thread_queued_behind_its_own_evicted_one"
+origin = "harness/native/sandbox-spawner/README.md:87"
+behavior = "正在收的是被逐出的，停機當場回 down(shutdown)，收完再回 down(evicted)"
+mutation = "evicted-counts-as-will-tell"
+why = "少了 down(shutdown)，只剩 down(evicted)"
+at = "tests/supervisor.rs:2480"
+asserts = 3
+proved = "先 down(shutdown) 再 down(evicted)"
+
+[[proof]]
+id = "rs10-093"
+test = "rs:tests/supervisor.rs > a_drain_answered_during_shutdown_is_down_shutdown_not_evicted"
+origin = "harness/native/sandbox-spawner/README.md:85"
+behavior = "停機中才回的 drained 不算逐出"
+mutation = "drained-during-shutdown-evicts"
+why = "a 回成 down(evicted)"
+at = "tests/supervisor.rs:2532"
+asserts = 3
+proved = "a 的 down 恰好一則、死因 Shutdown"
+
+[[proof]]
+id = "rs10-094"
+test = "rs:tests/supervisor.rs > a_drain_answered_during_shutdown_is_not_sent_again"
+origin = "harness/native/sandbox-spawner/README.md:85"
+behavior = "停機開始後不再送 drain"
+mutation = "idle-deadline-during-shutdown"
+why = "停機中閒置到期又送一次，紀錄兩行 drain"
+at = "tests/supervisor.rs:2570"
+asserts = 3
+proved = "drain 只有一行"
+
+[[proof]]
+id = "rs10-095"
+test = "rs:tests/supervisor.rs > release_during_shutdown_sends_no_drain"
+origin = "harness/native/sandbox-spawner/README.md:85"
+behavior = "停機中的 release 不送 drain"
+mutation = "release-during-shutdown"
+why = "閒置的 c 收到 drain"
+at = "tests/supervisor.rs:2610"
+asserts = 4
+proved = "兩條紀錄都沒有 drain"
+rows = 2
+
+[[proof]]
+id = "rs10-096"
+test = "rs:tests/supervisor.rs > only_a_process_that_is_gone_is_skipped"
+origin = "harness/native/sandbox-spawner/tests/supervisor.rs:2662"
+origin_note = "文件沒寫：這條驗的是測試檔自己的輔助函式，出處只有測試裡的註解或函式本身"
+behavior = "`ENOENT`、`ESRCH` 讀錯當作行程不在"
+verdict = "uncertain"
+why = "被驗的函式定義在 tests/supervisor.rs 裡，不在產品程式；照規定不能改測試，改產品的任何一處都不會改變它的結果"
+asserts = 1
+proved = "無：沒有產品改壞可以讓它紅"
+rows = 2
+
+[[proof]]
+id = "rs10-097"
+test = "rs:tests/supervisor.rs > a_stat_that_cannot_be_read_is_not_a_process_that_is_gone"
+origin = "harness/native/sandbox-spawner/tests/supervisor.rs:2680"
+origin_note = "文件沒寫：這條驗的是測試檔自己的輔助函式，出處只有測試裡的註解或函式本身"
+behavior = "stat 讀不了要 panic，不當成不在"
+verdict = "uncertain"
+why = "被驗的函式定義在 tests/supervisor.rs 裡，不在產品程式；照規定不能改測試，改產品的任何一處都不會改變它的結果"
+asserts = 0
+proved = "無：沒有產品改壞可以讓它紅"
+
+[[proof]]
+id = "rs10-098"
+test = "rs:tests/supervisor.rs > descendants_follow_the_parent_in_stat_not_the_children_file"
+origin = "harness/native/sandbox-spawner/tests/supervisor.rs:2689"
+origin_note = "文件沒寫：這條驗的是測試檔自己的輔助函式，出處只有測試裡的註解或函式本身"
+behavior = "子孫照 stat 的 ppid 找，不看 children 檔"
+verdict = "uncertain"
+why = "被驗的函式定義在 tests/supervisor.rs 裡，不在產品程式；照規定不能改測試，改產品的任何一處都不會改變它的結果"
+asserts = 1
+proved = "無：沒有產品改壞可以讓它紅"
+
+[[proof]]
+id = "rs10-099"
+test = "rs:tests/supervisor.rs > children_lists_zombies_and_processes_with_any_name"
+origin = "harness/native/sandbox-spawner/tests/supervisor.rs:2704"
+origin_note = "文件沒寫：這條驗的是測試檔自己的輔助函式，出處只有測試裡的註解或函式本身"
+behavior = "殭屍與怪名字的行程都列得到"
+verdict = "uncertain"
+why = "被驗的 `children`、`processes` 定義在 tests/supervisor.rs 裡；產品只出現在等殭屍的 `gone`（`sweep::read_member`），改它紅在等待那一行、不是要驗的斷言"
+asserts = 4
+proved = "無：沒有產品改壞可以讓它紅"
+
+[[proof]]
+id = "rs10-100"
+test = "rs:tests/supervisor.rs > children_never_misses_a_live_child_while_its_siblings_are_reaped"
+origin = "harness/native/sandbox-spawner/tests/supervisor.rs:2732"
+origin_note = "文件沒寫：這條驗的是測試檔自己的輔助函式，出處只有測試裡的註解或函式本身"
+behavior = "收屍中反覆列子行程，活著的每次都在"
+verdict = "uncertain"
+why = "被驗的函式定義在 tests/supervisor.rs 裡，不在產品程式；照規定不能改測試，改產品的任何一處都不會改變它的結果"
+asserts = 2
+proved = "無：沒有產品改壞可以讓它紅"
+
+[[proof]]
+id = "rs10-101"
+test = "rs:tests/supervisor.rs > a_conversation_whose_first_frame_is_not_a_matching_hello_is_down_protocol"
+origin = "harness/native/sandbox-spawner/README.md:64"
+behavior = "第一框不是版本相符、宣告 loop 的 hello：死因 protocol"
+mutation = "hello-mismatch-is-crash"
+why = "死因是 Crash"
+at = "tests/supervisor.rs:2840"
+asserts = 2
+proved = "第一組（版本 99）的死因是 Protocol"
+rows = 4
+
+[[proof]]
+id = "rs10-102"
+test = "rs:tests/supervisor.rs > a_front_whose_first_frame_is_not_a_matching_hello_stops_everything_with_3"
+origin = "harness/native/sandbox-spawner/README.md:64"
+behavior = "前台第一框不是對的 hello：整台停機、回 3"
+mutation = "front-mismatch-exit-0"
+why = "結束碼是 0"
+at = "tests/supervisor.rs:2867"
+asserts = 1
+proved = "第一組（版本加一）結束碼 3"
+rows = 3
+
+[[proof]]
+id = "rs10-103"
+test = "rs:tests/supervisor.rs > conversations_get_the_socket_the_host_binds_only_when_there_is_a_host"
+origin = "harness/native/sandbox-spawner/README.md:59"
+behavior = "只有給 --host 才帶 --host-socket"
+mutation = "host-socket-always"
+why = "沒宿主時假行程仍拿到 socket，記的不是 no-socket"
+at = "tests/supervisor.rs:2882"
+asserts = 1
+proved = "沒給 --host 時記 host no-socket"
+
+[[proof]]
+id = "rs10-104"
+test = "rs:tests/supervisor.rs > the_token_travels_only_on_the_control_channel"
+origin = "harness/native/sandbox-spawner/README.md:64"
+behavior = "token 只在 hello 框裡，不放 argv、env，也不出現在 stderr"
+mutation = "token-logged"
+why = "supervisor.err 裡有 token"
+at = "tests/supervisor.rs:2922"
+asserts = 8
+proved = "stderr 沒有 token"
+rows = 4
+
+[[proof]]
+id = "rs10-105"
+test = "rs:tests/supervisor.rs > conversations_reach_the_host_and_violations_are_audited_and_quarantined"
+origin = "harness/native/sandbox-spawner/README.md:69"
+behavior = "違規的連線寫稽核，role 記那個行程的角色"
+mutation = "violation-role-wrong"
+why = "role 是 composition"
+at = "tests/supervisor.rs:2949"
+asserts = 8
+proved = "稽核行是 protocol 事件、role conversation"
+
+[[proof]]
+id = "rs10-106"
+test = "rs:tests/supervisor.rs > a_quarantined_conversation_is_audited_once_however_often_it_comes_back"
+origin = "harness/native/sandbox-spawner/README.md:69"
+behavior = "隔離的行程只在剛隔離時寫一行稽核"
+mutation = "violation-always-audited"
+why = "每次再連都寫一行"
+at = "tests/supervisor.rs:3034"
+asserts = 8
+proved = "那個 pid 的稽核恰好一行"
+
+[[proof]]
+id = "rs10-107"
+test = "rs:tests/supervisor.rs > a_connection_from_a_pid_that_is_not_ours_is_audited_as_unknown"
+origin = "harness/native/sandbox-spawner/README.md:69"
+behavior = "不是我們起的 pid 也寫稽核，role 記 unknown"
+mutation = "unknown-violation-not-audited"
+why = "兩筆陌生連線沒有稽核，等不到 2 行"
+at = "tests/supervisor.rs:3083"
+asserts = 7
+proved = "稽核有兩行陌生 pid"
+
+[[proof]]
+id = "rs10-108"
+test = "rs:tests/supervisor.rs > shutdown_stops_admission_first_then_conversations_then_the_host_then_the_front"
+origin = "harness/native/sandbox-spawner/README.md:71"
+behavior = "停機順序：停准入、對話行程、宿主、前台"
+mutation = "ladder-host-first"
+why = "稽核裡宿主那行排在對話行程前面"
+at = "tests/supervisor.rs:3142"
+asserts = 12
+proved = "對話行程的紀錄在宿主之前"
+
+[[proof]]
+id = "rs10-109"
+test = "rs:tests/supervisor.rs > the_admission_wait_is_bounded"
+origin = "harness/native/sandbox-spawner/README.md:71"
+behavior = "等 admission-stopped 最多 --admission-timeout-ms"
+mutation = "admission-unbounded"
+why = "前台不回就一直等，down 不來。期限只能由收不收得到看出來"
+at = "tests/supervisor.rs:3165"
+asserts = 3
+proved = "期限後收到 down(shutdown)"
+top = "tests/supervisor.rs:417"
+at_note = "要看的就是期限內這則 down 有沒有來"
+
+[[proof]]
+id = "rs10-110"
+test = "rs:tests/supervisor.rs > a_host_that_keeps_failing_before_ready_stops_everything_with_4"
+origin = "harness/native/sandbox-spawner/README.md:69"
+behavior = "ready 之前連續失敗到上限就停機、回 4"
+mutation = "host-failures-one-more"
+why = "起了 4 次才停"
+at = "tests/supervisor.rs:3180"
+asserts = 3
+proved = "稽核恰好 3 行宿主"
+
+[[proof]]
+id = "rs10-111"
+test = "rs:tests/supervisor.rs > a_host_that_never_gets_ready_is_killed_and_counts_as_a_failure"
+origin = "harness/native/sandbox-spawner/README.md:69"
+behavior = "ready 逾時算一次 ready 之前的失敗"
+mutation = "host-timeout-counted-twice"
+why = "一次就滿上限 2，只起一次"
+at = "tests/supervisor.rs:3204"
+asserts = 3
+proved = "稽核恰好 2 行宿主"
+
+[[proof]]
+id = "rs10-112"
+test = "rs:tests/supervisor.rs > a_host_that_closes_its_stdout_while_winding_down_is_waited_for_not_killed"
+origin = "harness/native/sandbox-spawner/README.md:71"
+behavior = "停機時宿主關了 stdout 仍等它自己結束"
+mutation = "host-eof-kills"
+why = "宿主被 SIGKILL，稽核不是 exit_code 0"
+at = "tests/supervisor.rs:3244"
+asserts = 10
+proved = "宿主那行 exit_code 0、signal null"
+
+[[proof]]
+id = "rs10-113"
+test = "rs:tests/supervisor.rs > a_host_with_the_wrong_version_stops_everything_with_3"
+origin = "harness/native/sandbox-spawner/README.md:64"
+behavior = "宿主版本對不上停機、回 3"
+mutation = "host-mismatch-exits-4"
+why = "結束碼是 4"
+at = "tests/supervisor.rs:3265"
+asserts = 2
+proved = "版本 99 的結束碼 3"
+rows = 2
+
+[[proof]]
+id = "rs10-114"
+test = "rs:tests/supervisor.rs > a_host_with_a_broken_plugin_list_stops_everything_with_5_without_restarting_it"
+origin = "harness/native/sandbox-spawner/README.md:69"
+behavior = "沒 ready 過、清單壞了：直接停機回 5，不重起"
+mutation = "config-broken-is-ordinary"
+why = "照一般失敗重起 3 次後回 4"
+at = "tests/supervisor.rs:3284"
+asserts = 4
+proved = "結束碼是 5"
+
+[[proof]]
+id = "rs10-115"
+test = "rs:tests/supervisor.rs > a_list_that_breaks_after_ready_restarts_the_host_and_conversations_keep_running"
+origin = "harness/native/sandbox-spawner/README.md:69"
+behavior = "ready 過後清單壞了：重起宿主，對話行程照跑"
+mutation = "config-broken-kills-conversations"
+why = "對話行程被殺"
+at = "tests/supervisor.rs:3348"
+asserts = 7
+proved = "宿主不在時對話行程還活著"
+
 [[note]]
 run = "rs-10-0009"
 why = "紅在預期的那一行（728），只是跑之前寫的 top 抄錯行號：`wait_exit` 裡的斷言在第 490 行，不是 532。改 top 重跑"
@@ -1927,3 +2358,7 @@ why = "紅在 1880（b 的 capacity）不是 1873：漏拿掉排著的那筆時 
 [[note]]
 run = "rs-10-0095"
 why = "release 當場送 drain 仍綠：b 在 `wait-go` 時主迴圈停著，讀不到也記不到 drain，`還沒閒置不送 drain` 那個斷言看不到太早送的 drain。改成破壞「變閒置之後才送」那一半"
+
+[[note]]
+run = "rs-10-0092"
+why = "`read_only_is_evicted_before_a_longer_idle_run` 是示範批的測試（不在 rs-10 的 114 條裡），誤寫進這份規格；那次紀錄留著，證明已從規格拿掉"
