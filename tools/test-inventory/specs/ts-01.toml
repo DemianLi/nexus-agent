@@ -657,3 +657,11 @@ why = "原 handler 的停收沒被叫，drain 之後照收新的一輪"
 at = "src/conversation-control.test.ts:517"
 asserts = 2
 proved = "第 2 個：停收轉下去"
+
+[[note]]
+run = "ts-01-0007"
+why = "這次本來就紅在預期的行；之後規格補了 literal_note，改壞與預期的行不變，重跑是 ts-01-0036"
+
+[[note]]
+run = "ts-01-0028"
+why = "同上，重跑是 ts-01-0035"
