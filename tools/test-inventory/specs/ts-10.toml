@@ -284,3 +284,154 @@ why = "改壞放在 agent-factory，啟動試組也走這裡：row-late 在啟�
 [[note]]
 run = "ts-10-0015"
 why = "紅在 169 行，但錯是協定客戶端在 client.ts:881 拋的（對話被拒），規格沒寫 top。這條要驗的就是對話開得起來，補上 top 重跑"
+
+# ── per-thread.integration.optional-cycle.test.ts（3 條）──
+
+[[mutation]]
+id = "cuts-scan-backwards"
+how = "選配依賴照列的順序倒著放，切到的是前面那一列而不是後面那一列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/cuts.rs"
+old = "for (at, nth, providers) in optional {"
+new = "for (at, nth, providers) in optional.into_iter().rev() {"
+
+[[proof]]
+id = "oc-1"
+test = "ts:src/per-thread.integration.optional-cycle.test.ts > per-thread：選配依賴繞成一圈（#4699） > 互相選配：連開三條對話都答得出來，沒接上的那一條只講一次"
+origin = "docs/internals/plugin-contract.md:114"
+behavior = "選配依賴照列的順序接，接上會繞成圈的那一條不接，並講出是哪一條"
+feature = "互相選配：兩列互相選配，切後面那一列"
+mutation = "cuts-scan-backwards"
+why = "倒著放就切到 ring-a，日誌的圈從 ring-a 起，篩不到預期的那一行"
+at = "src/per-thread.integration.optional-cycle.test.ts:65"
+also_red = ["ts:src/per-thread.integration.optional-cycle.test.ts > per-thread：選配依賴繞成一圈（#4699） > 三列的圈：連開三條對話都答得出來，沒接上的那一條只講一次"]
+also_red_why = "三列全是選配，倒著放一樣換切別條。這一條自己的特徵就是兩條都選配時照順序切後面那條，紅的正是切錯了哪一條；一必要一選配只有一條可切，不受影響"
+asserts = 4
+rows = 3
+proved = "第 2 個：講出沒接上的那一條恰好一次"
+
+[[mutation]]
+id = "required-edges-in-list-order"
+how = "必要依賴的邊沒有全部先放進圖，而是排到選配之後才放"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/cuts.rs"
+old = "    let mut optional = Vec::new();\n"
+new = "    let mut optional = Vec::new();\n    let mut required = Vec::new();\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/cuts.rs"
+old = "                edges[at].extend(providers);\n            }\n        }\n    }\n"
+new = "                required.push((at, providers));\n            }\n        }\n    }\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/cuts.rs"
+old = "    let rows = if marks.is_empty() {"
+new = "    for (at, providers) in required {\n        edges[at].extend(providers);\n    }\n    let rows = if marks.is_empty() {"
+
+[[proof]]
+id = "oc-2"
+test = "ts:src/per-thread.integration.optional-cycle.test.ts > per-thread：選配依賴繞成一圈（#4699） > 一必要一選配：連開三條對話都答得出來，沒接上的那一條只講一次"
+origin = "docs/internals/plugin-contract.md:114"
+behavior = "必要依賴先全部接，圈上切的是選配的那一條"
+feature = "一必要一選配：必要的先接"
+mutation = "required-edges-in-list-order"
+why = "放 ring-a 的選配時 ring-b 的必要依賴還不在圖裡，看不出圈，就沒有切、也沒有那一行。全是選配的兩案沒有必要的邊，不受影響"
+at = "src/per-thread.integration.optional-cycle.test.ts:65"
+asserts = 4
+rows = 3
+proved = "第 2 個：講出沒接上的那一條恰好一次"
+
+[[mutation]]
+id = "cycle-only-direct"
+how = "找圈只看提供者是不是直接依賴回來，沒有往下一層層找"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/cuts.rs"
+old = "        for next in &edges[at] {\n            if came[*next].is_none() {"
+new = "        for next in edges[at].iter().take(0) {\n            if came[*next].is_none() {"
+
+[[proof]]
+id = "oc-3"
+test = "ts:src/per-thread.integration.optional-cycle.test.ts > per-thread：選配依賴繞成一圈（#4699） > 三列的圈：連開三條對話都答得出來，沒接上的那一條只講一次"
+origin = "docs/internals/plugin-contract.md:114"
+behavior = "繞過三列的圈也認得出來，切一條並講出整個圈"
+feature = "三列的圈：要隔一層才走得回來"
+mutation = "cycle-only-direct"
+why = "三列的圈要從 ring-a 經 ring-b 才回到 ring-c，只看一層就找不到，沒有那一行。兩列的圈一層就回得來"
+at = "src/per-thread.integration.optional-cycle.test.ts:65"
+asserts = 4
+rows = 3
+proved = "第 2 個：講出沒接上的那一條恰好一次"
+
+# ── per-thread.integration.plugin-tree-new-failure.test.ts（1 條）──
+
+[[mutation]]
+id = "trial-rejection-only-warns"
+how = "試掛算出新冒出的失敗，寫入口只當警告、照寫"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-change.ts"
+old = "if (verdict.rejection !== undefined) return reject(verdict.rejection);"
+new = "if (verdict.rejection !== undefined) warnings.push(verdict.rejection);"
+
+[[proof]]
+id = "tn-1"
+test = "ts:src/per-thread.integration.plugin-tree-new-failure.test.ts > serve：樹上那一列在 apply 掉 > 寫入口當場拒收：紀錄裡沒有被接受的那一筆，thread 照常"
+origin = "docs/internals/plugin-list.md:80"
+behavior = "寫下去之後有列新掉（apply 拋），寫入口當場拒收"
+mutation = "trial-rejection-only-warns"
+why = "照寫就不拋 PluginChangeRejected，拿到的是成功的結果"
+at = "src/per-thread.integration.plugin-tree-new-failure.test.ts:86"
+asserts = 7
+rows = 2
+proved = "第 2 個：拋 PluginChangeRejected"
+
+# ── per-thread.integration.shipped-serve.test.ts（3 條）──
+
+[[mutation]]
+id = "no-refill-after-bind"
+how = "新對話用掉預熱的行程之後沒有補"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if self.take_warm(&thread, open) {\n            self.fill_warm();\n"
+new = "        if self.take_warm(&thread, open) {\n"
+
+[[proof]]
+id = "ss-1"
+test = "ts:src/per-thread.integration.shipped-serve.test.ts > startShippedServe > 起來的有組合行程與對話行程；對話與歷史的下行框都驗到；預熱的行程跟著補"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:34"
+behavior = "預熱池用掉之後補到 --warm 個"
+mutation = "no-refill-after-bind"
+why = "開了一條對話之後沒有序號更大的行程，warmed(1) 等不到而拋"
+at = "src/per-thread.integration.shipped-serve.test.ts:53"
+at_note = "53 行是等預熱行程補上的那一步，等不到就拋；它驗的就是名稱裡的「預熱的行程跟著補」，前面的斷言都要先過"
+asserts = 10
+proved = "預熱的行程跟著補（warmed(1)）"
+
+[[mutation]]
+id = "composition-defaults-on"
+how = "process-model 的 composition 預設值寫反成開"
+[[mutation.edits]]
+path = "harness/apps/harness/src/settings/process-model.ts"
+old = "composition: z.boolean().default(false),"
+new = "composition: z.boolean().default(true),"
+
+[[proof]]
+id = "ss-2"
+test = "ts:src/per-thread.integration.shipped-serve.test.ts > startShippedServe > 沒有組合行程：拋，說少了哪一個"
+origin = "harness/apps/harness/src/shipped-serve.fixture.ts:127"
+origin_note = "守的是測試工具自己的檢查，文件沒寫"
+behavior = "起來的沒有組合行程時，工具要拋並說少了 nexus-composition"
+mutation = "composition-defaults-on"
+verdict = "uncertain"
+at = "src/per-thread.integration.shipped-serve.test.ts:59"
+why = "拋錯與訊息都在測試工具 shipped-serve.fixture.ts 裡，不准改。產品這一側只能讓「沒寫 composition 時仍起組合行程」，這證明得到的是工具看得出有沒有，證明不到它拋的訊息這半"
+asserts = 1
+proved = "唯一的斷言（只證明到產品沒寫時不起組合行程這一側）"
+
+[[proof]]
+id = "ss-3"
+test = "ts:src/per-thread.integration.shipped-serve.test.ts > startShippedServe > 監督行程沒有接手：拋，不當成起好了，起來的那個收掉"
+origin = "harness/apps/harness/src/shipped-serve.fixture.ts:127"
+origin_note = "守的是測試工具自己，文件沒寫"
+behavior = "監督行程沒接手時工具要拋，並收掉起來的行程"
+verdict = "uncertain"
+why = "起的是假腳本，沒有產品程式在這條路上：拋錯在 shipped-serve.fixture.ts，收掉走 serve-under-test.fixture.ts，兩個都是測試程式，不准改。看守程式 serve-leash.mjs 改成不收也看不出來：close() 要等子行程的管道關掉才回來，那時假腳本已經自己結束"
+asserts = 2
+proved = "無：沒有可以改壞的產品程式"
