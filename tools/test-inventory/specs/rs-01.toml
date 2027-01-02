@@ -1350,3 +1350,358 @@ why = "改壞編不過（`seen.min(found)` 推不出型別），改寫成 `u64::
 [[note]]
 run = "rs-01-0065"
 why = "跑之前的規格少寫 `literal_note`（check.py 指出改壞裡的 `data`、`id` 也出現在測試裡）。補上後重跑"
+
+# ── composition/host_link.rs ──
+
+[[mutation]]
+id = "hl-1-m"
+how = "連出去的 fd 忘了設 close-on-exec"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "    fcntl_setfd(&fd, FdFlags::CLOEXEC)?;\n    set_nonblocking(&fd)?;\n    rustix::net::connect"
+new = "    set_nonblocking(&fd)?;\n    rustix::net::connect"
+
+[[proof]]
+id = "hl-1"
+test = "rs:host/src/lib.rs > composition::host_link::tests::the_connected_fd_is_nonblocking_and_close_on_exec"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:440"
+behavior = "連宿主的 fd 是非阻塞、close-on-exec"
+mutation = "hl-1-m"
+why = "`FD_CLOEXEC` 沒設上"
+at = "host/src/composition/host_link.rs:452"
+asserts = 2
+proved = "第 2 個：有 FD_CLOEXEC"
+origin_note = "close-on-exec 只寫在這條測試自己的註解，檔頭與 docs/ 沒寫"
+
+[[mutation]]
+id = "hl-2-m"
+how = "連之前沒檢查路徑長度，交給 rustix"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "    if std::os::unix::net::SocketAddr::from_pathname(path).is_err() {"
+new = "    if std::os::unix::net::SocketAddr::from_pathname(path).is_err() && path.as_os_str().len() > 200 {"
+
+[[proof]]
+id = "hl-2"
+test = "rs:host/src/lib.rs > composition::host_link::tests::a_path_that_does_not_fit_a_socket_address_is_invalid_input"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:115"
+behavior = "塞不進 socket 位址的路徑回 InvalidInput"
+mutation = "hl-2-m"
+why = "剛好填滿的路徑被收下，變成 NotFound"
+at = "host/src/composition/host_link.rs:472"
+asserts = 1
+proved = "迴圈第 2 筆"
+rows = 3
+
+[[mutation]]
+id = "hl-3-m"
+how = "連宿主的 socket 沒設成非阻塞"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "    set_nonblocking(&fd)?;\n    rustix::net::connect(&fd, &addr)?;"
+new = "    rustix::net::connect(&fd, &addr)?;"
+
+[[proof]]
+id = "hl-3"
+test = "rs:host/src/lib.rs > composition::host_link::tests::connect_never_blocks_even_when_the_listener_backlog_is_full"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:378"
+behavior = "連不上馬上回錯，不擋住迴圈"
+mutation = "hl-3-m"
+why = "backlog 滿了之後 `connect` 一直等"
+at = "host/src/composition/host_link.rs:500"
+asserts = 3
+proved = "connect 不擋住"
+at_note = "`recv_timeout(…).expect(\"connect 擋住了…\")` 就是驗「不擋」"
+
+[[mutation]]
+id = "hl-4-m"
+how = "交出塊事件時 payload 丟掉了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "self.events.push(HostEvent::Chunk { id, payload });"
+new = "let _ = payload;\n                    self.events.push(HostEvent::Chunk { id, payload: Value::Null });"
+
+[[proof]]
+id = "hl-4"
+test = "rs:host/src/lib.rs > composition::host_link::tests::a_call_needs_the_link_up_and_its_chunks_and_result_come_back_as_events"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:2"
+behavior = "宿主的塊與結果原樣交成事件"
+mutation = "hl-4-m"
+why = "第一筆事件的 payload 是 null"
+at = "host/src/composition/host_link.rs:568"
+asserts = 6
+proved = "第 4 個：塊事件帶原本的 payload"
+
+[[mutation]]
+id = "hl-5-m"
+how = "斷線時漏了作廢在跑的呼叫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "            self.in_flight.clear();\n            self.events.push(HostEvent::Down);\n        }\n        self.retry_later"
+new = "            self.events.push(HostEvent::Down);\n        }\n        self.retry_later"
+
+[[proof]]
+id = "hl-5"
+test = "rs:host/src/lib.rs > composition::host_link::tests::a_dropped_link_loses_the_calls_in_flight_and_says_so_once"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:3"
+behavior = "連線斷了，在跑的呼叫一併作廢"
+mutation = "hl-5-m"
+why = "在跑的數字還是 1"
+at = "host/src/composition/host_link.rs:594"
+asserts = 5
+proved = "第 3 個：在跑的呼叫歸零"
+
+[[mutation]]
+id = "hl-6-m"
+how = "漏了檢查編出來超過一框"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "if bytes.len() > MAX_FRAME {"
+new = "if bytes.len() > MAX_FRAME * 2 {"
+
+[[proof]]
+id = "hl-6"
+test = "rs:host/src/lib.rs > composition::host_link::tests::a_call_too_big_for_one_frame_is_refused_and_a_host_that_stops_reading_pauses_the_sender"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:59"
+behavior = "編出來超過一框回 TooLarge"
+mutation = "hl-6-m"
+why = "超過一框的呼叫被排進去，回 Ok"
+at = "host/src/composition/host_link.rs:606"
+asserts = 4
+proved = "第 1 個：太大的被拒"
+
+[[mutation]]
+id = "hl-7-m"
+how = "上限比較差一格"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "if self.in_flight.len() >= MAX_IN_FLIGHT {"
+new = "if self.in_flight.len() > MAX_IN_FLIGHT {"
+
+[[proof]]
+id = "hl-7"
+test = "rs:host/src/lib.rs > composition::host_link::tests::the_sixty_fifth_call_in_flight_is_refused_as_busy"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:31"
+behavior = "同時最多 64 個在跑的呼叫"
+mutation = "hl-7-m"
+why = "第 65 個回 Ok"
+at = "host/src/composition/host_link.rs:630"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "hl-8-m"
+how = "沒有 token 也連，拿空字串當 token"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "if self.token.is_some() && *at <= now {"
+new = "if *at <= now {"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "        let Some(token) = self.token.clone() else {\n            return;\n        };\n"
+new = "        let token = self.token.clone().unwrap_or_default();\n"
+
+[[proof]]
+id = "hl-8"
+test = "rs:host/src/lib.rs > composition::host_link::tests::does_not_connect_before_the_token_arrives"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:76"
+behavior = "收到 token 之前不連宿主"
+mutation = "hl-8-m"
+why = "沒有 token 就連上了 listener"
+at = "host/src/composition/host_link.rs:644"
+asserts = 2
+proved = "第 2 個：沒有連線進來"
+
+[[mutation]]
+id = "hl-9-m"
+how = "送出 hello 就當作連上了，沒等宿主回"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "        self.state = State::Greeting { chan, since: now };\n    }\n\n    fn read"
+new = "        let _ = now;\n        self.state = State::Up { chan };\n    }\n\n    fn read"
+
+[[proof]]
+id = "hl-9"
+test = "rs:host/src/lib.rs > composition::host_link::tests::says_hello_with_the_token_and_is_up_after_the_host_answers"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:1"
+behavior = "宿主回 `hello` 才算連上"
+mutation = "hl-9-m"
+why = "宿主還沒回就 `is_up`"
+at = "host/src/composition/host_link.rs:662"
+asserts = 3
+proved = "第 2 個：回 hello 之前不算連上"
+
+[[mutation]]
+id = "hl-10-m"
+how = "退避不加倍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "self.backoff = (self.backoff * 2).min(BACKOFF_MAX);"
+new = "self.backoff = self.backoff.min(BACKOFF_MAX);"
+
+[[proof]]
+id = "hl-10"
+test = "rs:host/src/lib.rs > composition::host_link::tests::retries_with_backoff_when_the_host_is_absent_and_connects_when_it_appears"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:6"
+behavior = "退避之後每次加倍"
+mutation = "hl-10-m"
+why = "第二次仍等 200 ms"
+at = "host/src/composition/host_link.rs:680"
+asserts = 2
+proved = "第 2 個：第二次的重連時刻"
+
+[[mutation]]
+id = "hl-11-m"
+how = "收到宿主 hello 之後沒把退避歸回起點"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "                self.backoff = BACKOFF_START;\n                self.ups"
+new = "                self.ups"
+
+[[proof]]
+id = "hl-11"
+test = "rs:host/src/lib.rs > composition::host_link::tests::a_rejection_or_a_hangup_schedules_another_try_and_a_later_hello_resets_the_backoff"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:6"
+behavior = "收到宿主的 `hello` 之後退避回到起點"
+mutation = "hl-11-m"
+why = "連上之後退避還是 400 ms"
+at = "host/src/composition/host_link.rs:715"
+asserts = 3
+proved = "第 2 個：hello 之後退避歸零"
+
+[[mutation]]
+id = "hl-13-m"
+how = "收到 rejected 之後沒停下來，同一批後面的框照處理"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "                    self.on_rejected(code, &reason, now);\n                    return;\n"
+new = "                    self.on_rejected(code, &reason, now);\n"
+
+[[proof]]
+id = "hl-13"
+test = "rs:host/src/lib.rs > composition::host_link::tests::frames_after_a_quarantine_in_the_same_batch_do_not_bring_the_link_back"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:7"
+behavior = "隔離之後不再連，同一批後面解不開的框也不會讓它重連"
+mutation = "hl-13-m"
+why = "解不開的框走斷線重連，排了下一次"
+at = "host/src/composition/host_link.rs:843"
+asserts = 2
+proved = "迴圈第 2 筆（連上之後）：沒有要醒來的時刻"
+rows = 2
+
+[[mutation]]
+id = "hl-15-m"
+how = "取消時沒看這個編號是否還在跑"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "        if !self.in_flight.contains(&id) {\n            return;\n        }\n"
+new = ""
+
+[[proof]]
+id = "hl-15"
+test = "rs:host/src/lib.rs > composition::host_link::tests::cancel_reaches_the_host_only_for_a_call_still_in_flight"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:138"
+behavior = "已經結束或不認得的編號不送取消"
+mutation = "hl-15-m"
+why = "不認得的編號也送給宿主"
+at = "host/src/composition/host_link.rs:933"
+asserts = 4
+proved = "第 1 個：不認得的編號不送"
+
+[[mutation]]
+id = "hl-16-m"
+how = "收到結果時沒把編號從在跑的清單拿掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "}) if self.in_flight.remove(&id) => {"
+new = "}) if self.in_flight.contains(&id) => {"
+
+[[proof]]
+id = "hl-16"
+test = "rs:host/src/lib.rs > composition::host_link::tests::host_frames_only_count_for_the_clients_own_calls_in_flight_and_a_result_counts_once"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:46"
+behavior = "一個呼叫的結果只算一次，之後的框不再成事件"
+mutation = "hl-16-m"
+why = "第二份結果與之後的塊也交成事件"
+at = "host/src/composition/host_link.rs:976"
+asserts = 6
+proved = "第 3 個：只有兩筆事件"
+
+[[mutation]]
+id = "hl-17-m"
+how = "連上之後解不開的訊息只略過，沒有斷線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "                Err(err) => {\n                    self.drop_link(format!(\"宿主送來解不開的訊息：{}\", err.0), now);\n                    return;\n                }\n"
+new = "                Err(err) => say!(\"略過解不開的訊息：{}\", err.0),\n"
+
+[[proof]]
+id = "hl-17"
+test = "rs:host/src/lib.rs > composition::host_link::tests::a_rejection_or_garbage_while_up_drops_the_link_once_with_down"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:5"
+behavior = "連上之後送來解不開的框就斷線重連"
+mutation = "hl-17-m"
+why = "解不開的訊息沒有讓它斷線，沒有 Down"
+at = "host/src/composition/host_link.rs:999"
+asserts = 3
+proved = "迴圈第 2 筆（up-bad）"
+rows = 2
+
+[[mutation]]
+id = "hl-18-m"
+how = "暫停讀取在問候階段也生效"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "!(self.read_paused && self.is_up())"
+new = "!self.read_paused"
+
+[[proof]]
+id = "hl-18"
+test = "rs:host/src/lib.rs > composition::host_link::tests::a_failed_greeting_drops_without_down_and_a_pause_only_stops_reading_while_up"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:86"
+behavior = "暫停只停讀連上之後的資料"
+mutation = "hl-18-m"
+why = "問候時暫停，讀端沒有進 poll"
+at = "host/src/composition/host_link.rs:1026"
+asserts = 6
+proved = "迴圈第 1 筆：問候中暫停不影響讀端"
+rows = 2
+
+[[mutation]]
+id = "hl-12-m"
+how = "被隔離之後當成一般拒絕，照樣重連"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "            RejectCode::Quarantined => {\n                if self.is_up() {"
+new = "            RejectCode::Quarantined => {\n                self.drop_link(reason.to_string(), now);\n                return;\n                #[allow(unreachable_code)]\n                if self.is_up() {"
+
+[[proof]]
+id = "hl-12"
+test = "rs:host/src/lib.rs > composition::host_link::tests::a_quarantine_before_or_after_the_hello_stops_the_link_for_good"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:7"
+behavior = "被隔離之後不再連"
+mutation = "hl-12-m"
+why = "隔離後照樣排下一次重連"
+at = "host/src/composition/host_link.rs:822"
+asserts = 0
+proved = "無：斷言全在 `quarantine_stops` 裡"
+at_note = "這條自己沒有斷言"
+
+[[mutation]]
+id = "hl-14-m"
+how = "`retry_later` 被當成隔離，不再重連"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "RejectCode::RetryLater => self.drop_link(format!(\"宿主拒絕這條連線：{reason}\"), now),"
+new = "RejectCode::RetryLater => { say!(\"{reason}\"); self.state = State::Quarantined; }"
+
+[[proof]]
+id = "hl-14"
+test = "rs:host/src/lib.rs > composition::host_link::tests::a_retry_later_keeps_reconnecting_until_the_identity_arrives"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:5"
+behavior = "一般拒絕只退避重連"
+mutation = "hl-14-m"
+why = "拒絕後不再連，等不到下一次問候"
+at = "host/src/composition/host_link.rs:882"
+asserts = 1
+proved = "唯一的斷言"
