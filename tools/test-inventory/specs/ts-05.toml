@@ -465,7 +465,7 @@ test = "ts:src/kernel-leaf-host.test.ts > 接手只照 tree 的回覆 > 回覆�
 origin = "harness/apps/harness/src/kernel-leaf-host.ts:117"
 behavior = "回覆沒有名單時講明白是沒有名單，不接手"
 mutation = "missing-list-treated-as-empty"
-why = "訊息變成「內核的名單上沒有 probe」，沒有講回覆沒有名單"
+why = "回覆沒有名單的錯被吞掉，接著查 cuts 才拋「cuts 看不懂」，訊息沒講回覆沒有名單"
 at = "src/kernel-leaf-host.test.ts:183"
 asserts = 2
 proved = "第 1 個：訊息含「沒有列的名單」"
@@ -689,3 +689,7 @@ why = "dropped 變成空的"
 at = "src/kernel-leaf-host.test.ts:245"
 asserts = 2
 proved = "第 1 個：dropped 有 probe"
+
+[[note]]
+run = "ts-05-0022"
+why = "紅在預期的行，但 why 寫的實得訊息不對：實得是接著查 cuts 拋的「cuts 看不懂：undefined」，不是「名單上沒有 probe」。改正 why 後重跑"
