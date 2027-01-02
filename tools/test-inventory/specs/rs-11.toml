@@ -58,23 +58,27 @@ asserts = 3
 proved = "第 2 個：第二個宿主收得到 synced"
 
 [[mutation]]
-id = "ready-failures-also-counted"
-how = "宿主結束一律算進連續失敗次數，沒看 ready 過沒有"
+id = "table-only-sent-to-first-host"
+how = "身分表只送給第一個 ready 的宿主，重起的宿主沒有 grant"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
-old = "self.host_failed(!host.ready, host.started.elapsed());"
-new = "self.host_failed(true, host.started.elapsed());"
+old = "self.host_ever_ready = true;\n"
+new = "let restarted = std::mem::replace(&mut self.host_ever_ready, true);\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".filter_map(|pid| self.grant_of(pid))"
+new = ".filter_map(|pid| self.grant_of(pid).filter(|_| !restarted))"
 
 [[proof]]
 id = "rs11-004"
 test = "rs:tests/supervisor.rs > a_host_that_dies_after_ready_restarts_with_the_whole_table_and_never_stops_everything"
 origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:69"
 behavior = "ready 之後宿主死了只退避重起，不算進停機的失敗次數；新宿主拿到整張表"
-mutation = "ready-failures-also-counted"
-why = "上限是 1，ready 之後的第一次死掉就整台停機，第二個宿主不會起，等不到它收到前台的 grant"
+mutation = "table-only-sent-to-first-host"
+why = "第二個宿主 ready 時只收到 synced、沒有任何 grant，等不到它收到前台的 grant；上限 1 的那一半另由整台沒停下來看得出，這次證明的是整張表重送"
 at = "tests/supervisor.rs:3476"
 asserts = 8
-proved = "第 1 個：宿主重起並收到整張表"
+proved = "第 1 個：重起的宿主收到整張表（前台的 grant）"
 
 [[mutation]]
 id = "new-host-restarts-conversations"
@@ -148,10 +152,10 @@ test = "rs:tests/supervisor.rs > an_unregistered_report_for_a_live_conversation_
 origin = "harness/native/sandbox-spawner/README.md:185"
 behavior = "活著、沒被隔離的對話行程被回報 unregistered：不隔離、不寫稽核，只記警告"
 mutation = "live-unregistered-also-violation"
-why = "警告照印，但接著又照違規寫一筆 protocol 稽核"
-at = "tests/supervisor.rs:3667"
+why = "回報被當成違規，監督行程隔離了 a：重起的宿主拿到的是 quarantine、不是 grant，在第一個驗「下一個宿主照樣拿到它」的斷言就紅"
+at = "tests/supervisor.rs:3647"
 asserts = 3
-proved = "第 3 個：protocol 稽核 0 筆"
+proved = "第 1 個：下一個宿主照樣拿到 a 的 grant（沒被隔離）"
 
 [[mutation]]
 id = "quarantine-only-sent-for-front"
@@ -383,8 +387,20 @@ test = "rs:tests/supervisor.rs > after_a_host_restart_conversations_reconnect_wi
 origin = "harness/native/sandbox-spawner/README.md:69"
 behavior = "宿主重起後對話行程用原本的 token 重連得上，因為監督行程把同一份身分重送"
 mutation = "host-exit-rotates-tokens"
-why = "新宿主拿到的是新 token，對話行程手上是舊的，hello 被拒、連不上"
+why = "新宿主拿到的是新 token，對話行程手上是舊的：第一次 hello 被判 token 不對而隔離，之後一直被拒，日誌最後一次是 rejected 沒有登記（quarantined）"
 at = "tests/supervisor.rs:4097"
 at_note = "wait_host_hello 標了 track_caller，裡面的 assert 記在呼叫它的這一行：驗的就是新宿主回了 hello"
 asserts = 2
 proved = "輔助函式：等到宿主回 hello（重連成功）"
+
+[[note]]
+run = "rs-11-0003"
+why = "原本的改壞（ready 之後的失敗也算進上限）讓整台在 Harness::start 送前台訊息時就停了，紅在準備資料（Broken pipe 的 unwrap），不算。換成只把身分表送給第一個宿主，弄壞「重起後拿到整張表」那一半"
+
+[[note]]
+run = "rs-11-0016"
+why = "紅在預期的那一行，但 why 沒寫實得的 rejected 理由（quarantined）：宿主對第一次的舊 token 判違規並隔離，fake_conversation 的 host-retry 繼續重試、只記最後一次。改 why 重跑"
+
+[[note]]
+run = "rs-11-0017"
+why = "預期紅在 protocol 稽核 0 筆那一行，實際先紅在 3647：重起的宿主沒拿到 a 的 grant（拿到 quarantine 9326）。那一行驗的正是「不隔離、下一個宿主照樣拿到它」，是名稱的 neither quarantines，改 at"
