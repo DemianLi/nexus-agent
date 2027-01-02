@@ -1880,3 +1880,353 @@ asserts = 2
 proved = "多欄位那一筆要被拒"
 rows = 8
 
+
+# ── kernel_event.rs ──
+
+[[mutation]]
+id = "notify-stops-at-failure"
+how = "一個 listener 回錯就停掉後面的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "self.call_listener(&picked, callback, E::NAME, |f, cx| f(cx, event));"
+new = "if let Called::Failed = self.call_listener(&picked, callback, E::NAME, |f, cx| f(cx, event)) {\n                    break;\n                }"
+
+[[proof]]
+id = "ev-1"
+test = "rs:host/tests/kernel_event.rs > serial_runs_the_rest_after_one_listener_fails"
+origin = "docs/internals/kernel-semantics.md:128"
+behavior = "serial 一個 listener 回錯，其他照跑"
+mutation = "notify-stops-at-failure"
+why = "b 失敗後 c 沒被呼叫"
+at = "host/tests/kernel_event.rs:287"
+asserts = 2
+proved = "第 1 個：三個都跑"
+
+[[mutation]]
+id = "waterfall-counts-failed"
+how = "停下時把失敗那一個也算成做完"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "                        completed,\n                        output"
+new = "                        completed: completed + 1,\n                        output"
+
+[[proof]]
+id = "ev-2"
+test = "rs:host/tests/kernel_event.rs > waterfall_stops_at_the_failure_and_records_the_previous_output"
+origin = "docs/internals/kernel-semantics.md:129"
+behavior = "waterfall 停在失敗處，紀錄帶做完幾個與停下前的值"
+mutation = "waterfall-counts-failed"
+why = "紀錄的 completed 變成 2"
+at = "host/tests/kernel_event.rs:320"
+asserts = 4
+proved = "第 4 個：WaterfallStopped 的內容"
+
+[[mutation]]
+id = "empty-waterfall-is-stopped"
+how = "一個 listener 都沒做完就當成停下"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "        Flow::Completed(value)\n    }"
+new = "        if completed == 0 {\n            Flow::Stopped(value)\n        } else {\n            Flow::Completed(value)\n        }\n    }"
+
+[[proof]]
+id = "ev-3"
+test = "rs:host/tests/kernel_event.rs > a_waterfall_with_no_listener_returns_the_input"
+origin = "harness/native/sandbox-spawner/host/src/kernel/event.rs:104"
+behavior = "沒有 listener 時 waterfall 以送進去的值完成"
+mutation = "empty-waterfall-is-stopped"
+why = "回的是 Stopped"
+at = "host/tests/kernel_event.rs:332"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "reentry-treated-as-spent"
+how = "重入時當成已用掉的 once 跳過，不算失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "                error: \"listener 在派發途中被重入，這一次不呼叫\".to_string(),\n            });\n            return Called::Failed;"
+new = "                error: \"listener 在派發途中被重入，這一次不呼叫\".to_string(),\n            });\n            return Called::Spent;"
+
+[[proof]]
+id = "ev-4"
+test = "rs:host/tests/kernel_event.rs > a_reentrant_waterfall_listener_stops_the_nested_chain"
+origin = "docs/internals/kernel-semantics.md:130"
+behavior = "重入的 waterfall listener 不呼叫，巢狀那一次停下"
+mutation = "reentry-treated-as-spent"
+why = "巢狀那一次回 Completed 而不是 Stopped"
+at = "host/tests/kernel_event.rs:363"
+asserts = 3
+proved = "第 2 個：巢狀結果是 Stopped"
+
+[[mutation]]
+id = "listeners-in-registration-order"
+how = "照登記先後呼叫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "picked.sort_by_cached_key(|l| (self.tree_position(l.owner), l.id));"
+new = "picked.sort_by_cached_key(|l| l.id);"
+
+[[proof]]
+id = "ev-5"
+test = "rs:host/tests/kernel_event.rs > listeners_run_in_tree_order_even_when_they_registered_in_reverse"
+origin = "docs/internals/kernel-semantics.md:127"
+behavior = "呼叫順序照期望樹，跟登記先後無關"
+mutation = "listeners-in-registration-order"
+why = "照 c、b、a 呼叫"
+at = "host/tests/kernel_event.rs:401"
+asserts = 4
+proved = "第 2 個：emit 的順序"
+
+[[mutation]]
+id = "restart-moves-to-end"
+how = "重起的 fiber 卸完後位置改到最後"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        f.loaded = None;\n        f.stale = false;"
+new = "        f.loaded = None;\n        if f.stale {\n            f.placement = Placement::Mounted(u32::MAX);\n        }\n        f.stale = false;"
+
+[[proof]]
+id = "ev-6"
+test = "rs:host/tests/kernel_event.rs > a_restarted_or_replaced_row_keeps_its_place"
+origin = "docs/internals/kernel-semantics.md:127"
+behavior = "重新 apply 或被提交換掉的列位置不變"
+mutation = "restart-moves-to-end"
+why = "重起的 a 排到最後"
+at = "host/tests/kernel_event.rs:424"
+asserts = 4
+proved = "第 2 個：重新 apply 之後的順序"
+
+[[mutation]]
+id = "kept-rows-keep-old-place"
+how = "切換時沒更新留下來的列的位置"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                f.placement = Placement::Row(row);"
+new = "                let _ = (f, row);"
+
+[[proof]]
+id = "ev-7"
+test = "rs:host/tests/kernel_event.rs > a_commit_that_inserts_or_moves_rows_reorders_the_listeners"
+origin = "docs/internals/kernel-semantics.md:127"
+behavior = "提交插列或換順序，切換時套上新順序"
+mutation = "kept-rows-keep-old-place"
+why = "插進來的 c 跟舊位置的 a 撞號，仍排 a 前面不了"
+at = "host/tests/kernel_event.rs:448"
+asserts = 2
+proved = "第 1 個：插列後的順序"
+
+[[mutation]]
+id = "mounted-sorts-before-rows"
+how = "位置的比較把直接掛的排在照列掛的前面"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "    Row(u32),\n    Mounted(u32),"
+new = "    Mounted(u32),\n    Row(u32),"
+
+[[proof]]
+id = "ev-8"
+test = "rs:host/tests/kernel_event.rs > a_parent_runs_before_its_children_and_mounted_plugins_run_after_rows"
+origin = "docs/internals/kernel-semantics.md:127"
+behavior = "父在子前面；不是照列掛的排在列後面"
+mutation = "mounted-sorts-before-rows"
+why = "mounted 跑在 first、second 前面"
+at = "host/tests/kernel_event.rs:486"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "next-row-ignores-candidates"
+how = "算下一個列號時只看正式的子 fiber"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = ".filter(|c| c.alive && c.candidate == p.candidate)"
+new = ".filter(|c| c.alive && c.candidate.is_none())"
+
+[[proof]]
+id = "ev-9"
+test = "rs:host/tests/kernel_event.rs > a_candidate_that_loads_twice_keeps_the_second_batch_after_the_first"
+origin = "docs/internals/kernel-semantics.md:127"
+behavior = "候選分兩次 load，第二批排在第一批後面"
+mutation = "next-row-ignores-candidates"
+why = "兩批都從 0 編號，照登記先後變成 second 在前"
+at = "host/tests/kernel_event.rs:513"
+asserts = 2
+proved = "第 2 個：first 在前"
+
+[[mutation]]
+id = "candidate-not-ranked-last"
+how = "排序不分候選與現行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "candidate: f.candidate.is_some(),"
+new = "candidate: false,"
+
+[[proof]]
+id = "ev-10"
+test = "rs:host/tests/kernel_event.rs > a_candidate_runs_after_the_current_rows_until_the_commit_switches"
+origin = "docs/internals/kernel-semantics.md:127"
+behavior = "切換之前候選排在現行 fiber 後面"
+mutation = "candidate-not-ranked-last"
+why = "新列切換前就排到最前"
+at = "host/tests/kernel_event.rs:549"
+asserts = 2
+proved = "第 1 個：切換前的順序"
+
+[[mutation]]
+id = "spent-edge-not-logged"
+how = "一次性 listener 用掉時只從表裡拿掉，不記紀錄"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "        self.remove_listener(picked.id);\n        if let"
+new = "        self.listeners.retain(|l| l.id != picked.id);\n        if let"
+
+[[proof]]
+id = "ev-11"
+test = "rs:host/tests/kernel_event.rs > a_once_listener_runs_once_and_its_subscription_edge_goes_away"
+origin = "docs/internals/kernel-semantics.md:63"
+behavior = "一次性訂閱觸發時刪邊並記一筆"
+mutation = "spent-edge-not-logged"
+why = "重放出來還有三條訂閱"
+at = "host/tests/kernel_event.rs:567"
+asserts = 7
+proved = "第 5 個：重放等於當下的圖"
+
+[[mutation]]
+id = "spend-does-not-check"
+how = "用掉前不查它是不是已經註銷"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "        if !self.listeners.iter().any(|l| l.id == picked.id) {\n            return false;\n        }\n"
+new = ""
+
+[[proof]]
+id = "ev-12"
+test = "rs:host/tests/kernel_event.rs > a_nested_dispatch_spends_a_once_listener_for_the_outer_one_too"
+origin = "docs/internals/kernel-semantics.md:131"
+behavior = "`once` 在第一次呼叫前註銷，巢狀派發用掉後外層不再叫"
+mutation = "spend-does-not-check"
+why = "外層的快照又呼叫了一次"
+at = "host/tests/kernel_event.rs:612"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "filtered-once-is-spent"
+how = "主體前綴不符的 once 訂閱在派發時一樣被用掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "        for picked in self.snapshot_listeners::<E>(source) {\n            if let Callback::Notify"
+new = "        let gone: Vec<u64> = self\n            .listeners\n            .iter()\n            .filter(|l| l.name == E::NAME && l.options.once)\n            .filter(|l| l.options.from.as_ref().is_some_and(|p| !source.starts_with(p)))\n            .map(|l| l.id)\n            .collect();\n        for id in gone {\n            self.remove_listener(id);\n        }\n        for picked in self.snapshot_listeners::<E>(source) {\n            if let Callback::Notify"
+
+[[proof]]
+id = "ev-13"
+test = "rs:host/tests/kernel_event.rs > the_subject_prefix_filter_runs_before_the_listener_and_does_not_spend_once"
+origin = "docs/internals/kernel-semantics.md:131"
+behavior = "`from` 在呼叫前比主體，被篩掉的不消耗 once"
+mutation = "filtered-once-is-spent"
+why = "先前不符的事件已把訂閱用掉"
+at = "host/tests/kernel_event.rs:669"
+asserts = 4
+proved = "第 4 個：符合時還叫得到"
+
+[[mutation]]
+id = "serial-accepts-emit"
+how = "宿主的 serial 入口也收 emit 事件"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "self.check_event::<E>(None, |m| m == Mode::Serial)?;"
+new = "self.check_event::<E>(None, |m| m != Mode::Waterfall)?;"
+
+[[proof]]
+id = "ev-14"
+test = "rs:host/tests/kernel_event.rs > each_entry_point_only_takes_its_own_mode"
+origin = "docs/internals/kernel-semantics.md:124"
+behavior = "每個入口只收自己的模式，用錯回 `WrongMode`"
+mutation = "serial-accepts-emit"
+why = "serial(&Note) 回 Ok"
+at = "host/tests/kernel_event.rs:681"
+asserts = 4
+proved = "第 2 個"
+
+[[mutation]]
+id = "event-key-mode-only"
+how = "比對宣告時只比模式，不比 schema 雜湊"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "Some(declared) if *declared != actual =>"
+new = "Some(declared) if declared.mode != actual.mode =>"
+
+[[proof]]
+id = "ev-15"
+test = "rs:host/tests/kernel_event.rs > a_declared_event_must_match_the_type_it_is_used_with"
+origin = "docs/internals/kernel-semantics.md:124"
+behavior = "manifest 宣告的事件鍵（含 schema 雜湊與模式）跟型別不同就拒絕"
+mutation = "event-key-mode-only"
+why = "雜湊不同的 waterfall 登記成功"
+at = "host/tests/kernel_event.rs:779"
+asserts = 4
+proved = "第 2 個：三次 mismatch 一次 ok"
+
+[[mutation]]
+id = "events-unknown-fields-ignored"
+how = "events 項裡不認得的欄位靜靜略過"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        f.finish().map_err(at)?;\n        events.push(EventKey {"
+new = "        events.push(EventKey {"
+
+[[proof]]
+id = "ev-16"
+test = "rs:host/tests/kernel_event.rs > a_manifest_event_declaration_is_parsed_strictly"
+origin = "docs/internals/kernel-semantics.md:41"
+behavior = "`events` 宣告嚴格解析，不合法整份拒絕"
+mutation = "events-unknown-fields-ignored"
+why = "帶 extra 欄位的被收下"
+at = "host/tests/kernel_event.rs:822"
+asserts = 2
+proved = "多欄位那一筆要被拒"
+rows = 8
+
+[[proof]]
+id = "ev-17-1"
+test = "rs:host/tests/kernel_event.rs > simulated_trees_dispatch_in_tree_order_across_restarts_and_commits"
+origin = "docs/internals/kernel-semantics.md:127"
+behavior = "隨機的樹經重起與提交，派發仍照樹的順序"
+mutation = "listeners-in-registration-order"
+why = "check_dispatch 裡比對呼叫順序時紅"
+at = "host/tests/kernel_event.rs:995"
+asserts = 1
+proved = "check_dispatch 裡的順序比對"
+top = "host/tests/kernel_event.rs:953"
+at_note = "順序比對寫在輔助函式 check_dispatch 第 953 行，由這一行呼叫"
+rows = 300
+
+[[proof]]
+id = "ev-17-2"
+test = "rs:host/tests/kernel_event.rs > simulated_trees_dispatch_in_tree_order_across_restarts_and_commits"
+origin = "docs/internals/kernel-semantics.md:127"
+behavior = "隨機的樹經重起與提交，派發仍照樹的順序"
+mutation = "kept-rows-keep-old-place"
+why = "check_dispatch 裡比對呼叫順序時紅"
+at = "host/tests/kernel_event.rs:995"
+asserts = 1
+proved = "check_dispatch 裡的順序比對"
+top = "host/tests/kernel_event.rs:953"
+at_note = "順序比對寫在輔助函式 check_dispatch 第 953 行，由這一行呼叫"
+rows = 300
+
+[[proof]]
+id = "ev-17-3"
+test = "rs:host/tests/kernel_event.rs > simulated_trees_dispatch_in_tree_order_across_restarts_and_commits"
+origin = "docs/internals/kernel-semantics.md:127"
+behavior = "隨機的樹經重起與提交，派發仍照樹的順序"
+mutation = "restart-moves-to-end"
+why = "check_dispatch 裡比對呼叫順序時紅"
+at = "host/tests/kernel_event.rs:995"
+asserts = 1
+proved = "check_dispatch 裡的順序比對"
+top = "host/tests/kernel_event.rs:953"
+at_note = "順序比對寫在輔助函式 check_dispatch 第 953 行，由這一行呼叫"
+rows = 300
+
