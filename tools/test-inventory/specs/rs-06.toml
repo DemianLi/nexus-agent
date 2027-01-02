@@ -70,7 +70,7 @@ new = "            .filter(|m| !down.contains_key(m))"
 [[proof]]
 id = "sk-manifest-closure-commit"
 test = "rs:host/tests/kernel_service_key.rs > a_manifest_spec_can_carry_a_closure_and_go_through_commit"
-origin = "docs/internals/kernel-semantics.md:41"
+origin = "docs/internals/kernel-semantics.md:106"
 behavior = "用閉包建插件的 manifest Spec 可以走 commit，提交完它依賴同一次提交的服務、停在 Active"
 mutation = "sk-commit-health-inverted"
 why = "兩列都起得來卻整次提交失敗、候選收掉，報告裡沒有 Active 的 dyn"
@@ -458,7 +458,7 @@ mutation = 'tls-roots-accumulate'
 why = '隧道那一端的伺服器憑證由先前讀過的 CA a 驗過了，CA b 的客戶端照樣連得上'
 at = 'host/tests/tls.rs:150'
 at_note = '`expect_err("CA b 不該驗過")` 就是驗「隧道裡照樣只信設定的根」'
-asserts = 6
+asserts = 7
 proved = 'expect_err：隧道裡換根就不信'
 
 [[mutation]]
@@ -725,6 +725,7 @@ at = "host/tests/session_log.rs:263"
 asserts = 0
 proved = "unwrap：收下了"
 at_note = "這條沒有 assert，`append(..).unwrap()` 就是它驗的「不拒收」"
+literal_note = "改壞裡的 \"type\" 是信封的欄位名，不是這個案例的值"
 
 [[mutation]]
 id = "lg-scan-depth-limit"
@@ -815,7 +816,7 @@ new = "        let _ = bad;"
 [[proof]]
 id = "lg-header-checked"
 test = "rs:host/tests/session_log.rs > the_header_line_is_checked_before_anything_is_written"
-origin = "harness/native/sandbox-spawner/host/src/session_log/writer.rs:98"
+origin = "none"
 behavior = "不合的 header 行在建寫入器時就拒絕，磁碟上什麼都沒有"
 mutation = "lg-header-extra-keys"
 why = "帶多餘鍵的 header 被收下"
@@ -823,6 +824,7 @@ at = "host/tests/session_log.rs:414"
 asserts = 2
 proved = "迴圈裡的斷言：第 3 筆，多了一個鍵"
 rows = 5
+origin_note = "文件與註解沒寫「header 先驗過才寫」；writer.rs 只寫第一次 append 或 flush 才在磁碟上留東西，README 只寫 header 各格的形狀留在 TS"
 
 [[mutation]]
 id = "lg-closer-results-swapped"
@@ -948,7 +950,7 @@ new = "            (Some(_), None) if expired => Verdict::Gone,"
 [[proof]]
 id = "pl-early"
 test = "rs:host/tests/pair_leaf.rs > 葉子比_pid_早到_被要求稍後再試_pid_到了就進去"
-origin = "harness/native/sandbox-spawner/README.md:270"
+origin = "harness/native/sandbox-spawner/README.md:269"
 behavior = "比葉子 pid 早到的連線等不到 pid 就回 retry_later，葉子退避重連"
 mutation = "pl-pid-timeout-silent-close"
 why = "葉子看到的是沒收到任何框就斷（dropped），不是 retry_later"
@@ -1024,7 +1026,7 @@ new = "        closing.flush();\n        if closing.open() {\n            return
 [[proof]]
 id = "pl-reject-race"
 test = "rs:host/tests/pair_leaf.rs > 收下就拒絕_葉子不讀就寫_hello_每一條都讀得到_rejected"
-origin = "harness/native/sandbox-spawner/host/src/pair.rs:16"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:17"
 behavior = "收下連線就拒絕時，葉子不讀就寫也每一條都讀得到 rejected"
 mutation = "pl-reject-closes-at-once"
 why = "葉子寫 hello 時連線已關，讀不到 rejected"
@@ -1069,12 +1071,12 @@ why = "改壞確實紅了（200 條裡 166 條拿到 EPIPE、讀不到 rejected�
 # ── pair.rs（51 條）──
 
 [[mutation]]
-id = "pr-connected-inverted"
-how = "connected() 的判斷寫反"
+id = "pr-accepted-not-stored"
+how = "驗過了、回了 hello 也報了 Connected，卻漏了把連線存起來"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/pair.rs"
-old = "self.conn.is_some()\n    }"
-new = "self.conn.is_none()\n    }"
+old = "self.conn = Some(Conn {"
+new = "drop(Conn {"
 
 [[mutation]]
 id = "pr-newer-version-accepted"
@@ -1437,8 +1439,8 @@ id = "pr-the-leaf-pid-with-the-right-version-is-accepted"
 test = "rs:host/tests/pair.rs > the_leaf_pid_with_the_right_version_is_accepted"
 origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:8"
 behavior = "pid 與版本都對就收下，組合行程看到它是連著的"
-mutation = "pr-connected-inverted"
-why = "驗過了卻回報沒連線"
+mutation = "pr-accepted-not-stored"
+why = "連線沒存起來，組合行程這端不算連著"
 at = "host/tests/pair.rs:229"
 asserts = 4
 proved = "第 1 個：connected()"
@@ -1687,7 +1689,7 @@ why = "壞訊息沒斷線"
 at = "host/tests/pair.rs:790"
 asserts = 2
 proved = "迴圈裡第 1 個：第 1 筆向量"
-rows = 41
+rows = 60
 
 [[proof]]
 id = "pr-a-frame-exactly-at-the-limit-is-taken"
@@ -1896,7 +1898,7 @@ behavior = "一步一條最多讀 READ_BUDGET"
 mutation = "pr-discard-unbounded"
 why = "一步讀走整個 socket"
 at = "host/tests/pair.rs:1340"
-asserts = 2
+asserts = 3
 proved = "第 2 個：第二次寫入量"
 
 [[proof]]
@@ -2027,3 +2029,27 @@ why = "改壞確實紅了（最舊那條被擠掉，寫入拿到 BrokenPipe）�
 [[note]]
 run = "rs-06-0075"
 why = "改壞確實紅了（最舊那條被擠掉，寫入拿到 BrokenPipe），但斷言在輔助函式 assert_the_oldest_is_still_read 裡，prove.py 從回溯拿到的路徑少了 host/ 前綴、認不出呼叫行，at 是空的。這條自己那幾行沒有針對這個行為的斷言，換改壞也一樣。算未證明，交覆核"
+
+[[note]]
+run = "rs-06-0034"
+why = "規格補了 literal_note（改壞裡的 \"type\" 是欄位名，測試原始碼裡也有），改了證明欄位要重跑；那次的結果本身照預期"
+
+[[note]]
+run = "rs-06-0048"
+why = "出處原本指到講背壓的那一行（pair.rs:16），改成講拒絕後留著讓對方讀的 pair.rs:17 重跑"
+
+[[note]]
+run = "rs-06-0051"
+why = "出處改指到講 retry_later 含「pid 逾時還沒到」的那一行，重跑"
+
+[[note]]
+run = "rs-06-0044"
+why = "原本的出處行沒講 header 要先驗，改成 none 並說明，重跑"
+
+[[note]]
+run = "rs-06-0007"
+why = "出處改指到講提交中候選怎麼 apply、服務暫存的那一行，重跑"
+
+[[note]]
+run = "rs-06-0100"
+why = "原本的改壞是把 connected() 寫反，只弄壞查詢、沒弄壞「收下」；換成收下後沒存連線，重跑"
