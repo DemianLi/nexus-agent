@@ -1575,3 +1575,357 @@ why = "同上，at 該是 216，第一版寫 217"
 [[note]]
 run = "ts-07-0100"
 why = "改壞是把 PairConnectError 往外拋，紅在建立錯誤物件的第 281 行（不是斷言），看不出結束碼的差別。換成改結束碼，讓它紅在斷言"
+
+# ── kernel-tree.test.ts ──
+
+[[mutation]]
+id = "kt-range-star"
+how = "範圍沒照搬，寫成 *"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "      range: consume.range,\n"
+new = "      range: '*',\n"
+
+[[proof]]
+id = "p-kt-consumes"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 列的依賴逐項取自插件 manifest 的 consumes，不另寫第二份"
+origin = "harness/apps/harness/src/kernel-tree.ts:136"
+behavior = "依賴逐項照搬 manifest 的 consumes"
+mutation = "kt-range-star"
+why = "inject 的 range 跟 manifest 的對不上"
+at = "src/kernel-tree.test.ts:20"
+asserts = 2
+proved = "第 1 個：整份 manifest"
+
+[[mutation]]
+id = "kt-config-empty"
+how = "config 寫死成 {}"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "config: config ?? {},"
+new = "config: {},"
+
+[[proof]]
+id = "p-kt-config"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 列的 config 照清單帶進去，不是寫死的 {}；清單沒寫設定才是 {}"
+origin = "harness/apps/harness/src/kernel-tree.ts:110"
+behavior = "config 是清單上這一列的設定，原樣帶進去"
+mutation = "kt-config-empty"
+why = "清單給的 prefix 不見"
+at = "src/kernel-tree.test.ts:37"
+asserts = 2
+proved = "第 1 個：有寫設定時帶進去"
+
+[[mutation]]
+id = "kt-plugin-id"
+how = "忘了把列 id 傳下去，用插件 id"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "manifest: kernelManifestOf(manifest, rowId),"
+new = "manifest: kernelManifestOf(manifest),"
+
+[[proof]]
+id = "p-kt-rowid"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 內核裡的名字是列 id：同一個插件的第二列不跟第一列同名（#3891）"
+origin = "harness/apps/harness/src/kernel-tree.ts:138"
+behavior = "內核裡列的名字是清單的列 id"
+mutation = "kt-plugin-id"
+why = "名字是插件 id 而不是 echo-2"
+at = "src/kernel-tree.test.ts:44"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "kt-first-consume"
+how = "只轉第一項依賴"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "inject: manifest.consumes.map((consume) => ({"
+new = "inject: manifest.consumes.slice(0, 1).map((consume) => ({"
+
+[[proof]]
+id = "p-kt-extra"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > manifest 多了一項依賴，期望樹就跟著多一項（對不上會紅）"
+origin = "harness/apps/harness/src/kernel-tree.ts:6"
+behavior = "期望樹由 manifest 轉出，manifest 多一項依賴就多一項"
+mutation = "kt-first-consume"
+why = "clock 那一項不見"
+at = "src/kernel-tree.test.ts:52"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "kt-optional-always"
+how = "必填的也帶 optional: false"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "...(consume.optional === true && { optional: true as const }),"
+new = "optional: consume.optional === true,"
+
+[[proof]]
+id = "p-kt-optional"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 選配的依賴帶 optional: true 進 inject，必填的不帶那一欄"
+origin = "harness/apps/harness/src/kernel-tree.ts:136"
+behavior = "只有選配的依賴帶 optional: true"
+mutation = "kt-optional-always"
+why = "必填那一項也有 optional 欄，帶欄的變成兩項"
+at = "src/kernel-tree.test.ts:75"
+asserts = 2
+proved = "第 2 個：只有一項帶 optional"
+
+[[mutation]]
+id = "kt-unreadable-empty"
+how = "讀不懂的範圍當成空區間"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "const intervals = versionIntervals(range);"
+new = "const intervals = versionIntervals(range) ?? [];"
+
+[[proof]]
+id = "p-kt-unreadable"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 什麼版本都不收的範圍送空的區間清單；讀不懂的範圍拋，不當成沒寫"
+origin = "docs/internals/kernel-semantics.md:26"
+behavior = "讀不懂的範圍拋錯，不當成什麼都不收或沒寫"
+mutation = "kt-unreadable-empty"
+why = "latest 不再拋"
+at = "src/kernel-tree.test.ts:82"
+asserts = 2
+proved = "第 2 個：讀不懂要拋"
+
+[[mutation]]
+id = "kt-provides-always"
+how = "沒提供的也帶空的 provides"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "...(manifest.provides.length > 0 && {"
+new = "...({"
+
+[[proof]]
+id = "p-kt-provides"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 提供的服務逐項取自 manifest 的 provides；沒提供的列不帶那一欄"
+origin = "harness/apps/harness/src/kernel-tree.ts:136"
+behavior = "沒提供服務的列不帶 provides 欄"
+mutation = "kt-provides-always"
+why = "echo 沒提供服務，卻有 provides: []"
+at = "src/kernel-tree.test.ts:90"
+asserts = 2
+proved = "第 2 個：不帶那一欄"
+
+[[mutation]]
+id = "kt-depth-off-by-one"
+how = "深度上限多放了一層"
+[[mutation.edits]]
+path = "harness/packages/nexus-host-bridge/src/protocol.ts"
+old = "if (outerDepth >= MAX_DEPTH) return here"
+new = "if (outerDepth > MAX_DEPTH) return here"
+
+[[proof]]
+id = "p-kt-deep"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 設定送不過橋，指名是哪一欄：28 層陣列"
+origin = "docs/internals/plugin-contract.md:101"
+feature = "疊太深（28 層陣列）"
+behavior = "設定疊超過 27 層送不過橋，指名那一欄"
+mutation = "kt-depth-off-by-one"
+why = "28 層變成送得過，field 是 undefined"
+at = "src/kernel-tree.test.ts:111"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "kt-only-nan"
+how = "只擋 NaN，漏了無限大"
+[[mutation.edits]]
+path = "harness/packages/nexus-host-bridge/src/protocol.ts"
+old = "return Number.isFinite(value) ? undefined"
+new = "return !Number.isNaN(value) ? undefined"
+
+[[proof]]
+id = "p-kt-inf"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 設定送不過橋，指名是哪一欄：無限大"
+origin = "docs/internals/plugin-contract.md:101"
+feature = "數字不是有限值（無限大）"
+behavior = "非有限的數字送不過橋，指名那一欄"
+mutation = "kt-only-nan"
+why = "無限大送得過"
+at = "src/kernel-tree.test.ts:111"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "kt-surrogate-value"
+how = "字串值漏了代理對檢查"
+[[mutation.edits]]
+path = "harness/packages/nexus-host-bridge/src/protocol.ts"
+old = "return LONE_SURROGATE.test(value) ? here('字串有落單的代理對') : undefined;"
+new = "return undefined;"
+
+[[proof]]
+id = "p-kt-surrogate"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 設定送不過橋，指名是哪一欄：落單的代理對"
+origin = "docs/internals/plugin-contract.md:101"
+feature = "字串值有落單的代理對"
+behavior = "落單的代理對送不過橋，指名那一欄"
+mutation = "kt-surrogate-value"
+why = "field 是 undefined"
+at = "src/kernel-tree.test.ts:111"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "kt-name-unanchored"
+how = "改寫 manifest.name 的規則沒錨定開頭"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "^manifest\\.name$"
+new = "manifest\\.name$"
+
+[[proof]]
+id = "p-kt-name"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 設定送不過橋，指名是哪一欄：跟內核的列欄位同名的鍵"
+origin = "harness/apps/harness/src/kernel-tree.ts:177"
+feature = "設定裡的鍵叫 manifest.name"
+behavior = "設定裡跟內核列欄位同名的鍵不被改寫成清單欄位名"
+mutation = "kt-name-unanchored"
+why = "config.manifest.name 被改成 config.id"
+at = "src/kernel-tree.test.ts:111"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "kt-inject-unanchored"
+how = "改寫 inject 路徑的規則沒錨定開頭"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "^manifest\\.inject\\."
+new = "manifest\\.inject\\."
+
+[[proof]]
+id = "p-kt-inject"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 設定送不過橋，指名是哪一欄：同名的鍵，inject"
+origin = "harness/apps/harness/src/kernel-tree.ts:177"
+feature = "設定裡的鍵叫 manifest.inject.N.service"
+behavior = "設定裡像 inject 路徑的鍵不被改寫"
+mutation = "kt-inject-unanchored"
+why = "被改寫成 config.consumes.0.token"
+at = "src/kernel-tree.test.ts:111"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "kt-provides-unanchored"
+how = "改寫 provides 路徑的規則沒錨定開頭"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "^manifest\\.provides\\."
+new = "manifest\\.provides\\."
+
+[[proof]]
+id = "p-kt-prov"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 設定送不過橋，指名是哪一欄：同名的鍵，provides"
+origin = "harness/apps/harness/src/kernel-tree.ts:177"
+feature = "設定裡的鍵叫 manifest.provides.N.name"
+behavior = "設定裡像 provides 路徑的鍵不被改寫"
+mutation = "kt-provides-unanchored"
+why = "被改寫成 config.provides.0.token"
+at = "src/kernel-tree.test.ts:111"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "kt-toobig-field"
+how = "沒路徑時指名成整列的 payload"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "?? 'config';"
+new = "?? 'payload';"
+
+[[proof]]
+id = "p-kt-big"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 設定送不過橋，指名是哪一欄：編出來比一框大"
+origin = "harness/apps/harness/src/kernel-tree.ts:202"
+feature = "整列超過一框（沒有路徑）"
+behavior = "整框太大沒有路徑時指名 config"
+mutation = "kt-toobig-field"
+why = "field 是 payload"
+at = "src/kernel-tree.test.ts:111"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "kt-swallow-all"
+how = "任何錯都當成設定送不過"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "    if (!(error instanceof PairProtocolError)) throw error;\n"
+new = ""
+
+[[proof]]
+id = "p-kt-typeerror"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 編碼時丟的不是橋的協定錯誤：照原樣拋，不當成設定的錯"
+origin = "none"
+origin_note = "沒有註解或文件寫非協定錯誤要照原樣拋"
+behavior = "編碼時丟的不是協定錯誤就照原樣拋"
+mutation = "kt-swallow-all"
+why = "回了一個欄位物件，沒拋 TypeError"
+at = "src/kernel-tree.test.ts:120"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "kt-depth-too-strict"
+how = "深度上限少放一層"
+[[mutation.edits]]
+path = "harness/packages/nexus-host-bridge/src/protocol.ts"
+old = "if (outerDepth >= MAX_DEPTH) return here"
+new = "if (outerDepth >= MAX_DEPTH - 1) return here"
+
+[[proof]]
+id = "p-kt-pass"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 27 層陣列、成對的代理對、清單沒寫設定：都送得過"
+origin = "docs/internals/plugin-contract.md:101"
+behavior = "27 層、成對的代理對、沒寫設定都送得過"
+mutation = "kt-depth-too-strict"
+why = "27 層被擋"
+at = "src/kernel-tree.test.ts:125"
+rows = 3
+asserts = 1
+proved = "迴圈裡第 1 筆（27 層）"
+
+[[mutation]]
+id = "kt-file-durable"
+how = "把隨清單有無的落盤服務也寫進檔"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "return { host: KERNEL_HOST_SERVICES, rows: [] };"
+new = "return { host: [...KERNEL_HOST_SERVICES, ...KERNEL_DURABLE_HOST_SERVICES], rows: [] };"
+
+[[proof]]
+id = "p-kt-filehost"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 檔裡只有宿主提供的服務（名字加版本），列在起來之後由葉子送"
+origin = "harness/apps/harness/src/kernel-tree.ts:208"
+behavior = "期望樹檔只有宿主提供的服務，列是空的"
+mutation = "kt-file-durable"
+why = "多一個 sessionDurability"
+at = "src/kernel-tree.test.ts:131"
+asserts = 3
+proved = "第 1 個：host 清單"
+
+[[mutation]]
+id = "kt-mode-default"
+how = "寫檔沒指定權限"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "`${JSON.stringify(kernelTreeDocument(), null, 2)}\\n`, { mode: 0o600 }"
+new = "`${JSON.stringify(kernelTreeDocument(), null, 2)}\\n`"
+
+[[proof]]
+id = "p-kt-file"
+test = "ts:src/kernel-tree.test.ts > 組合行程的期望樹 > 寫成檔：內容就是文件本身，權限只有擁有者"
+origin = "none"
+origin_note = "writeKernelTreeFile 沒有註解，docs/ 也沒寫這個檔的權限"
+behavior = "寫出的期望樹檔只有擁有者讀寫"
+mutation = "kt-mode-default"
+why = "權限是預設的 0644"
+at = "src/kernel-tree.test.ts:142"
+asserts = 2
+proved = "第 2 個：權限 0600"
