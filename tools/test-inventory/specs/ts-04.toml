@@ -1811,12 +1811,12 @@ old = "subscribes: module.subscribes ?? [],"
 new = "subscribes: { includes: () => true } as never,"
 
 [[mutation]]
-id = "workspace-changes-diff-empty"
-how = "逐檔比較的讀取沒接到記錄器，一律回沒有"
+id = "workspace-changes-diff-same-side"
+how = "逐檔比較拿改前的內容跟它自己比，沒比改後的"
 [[mutation.edits]]
-path = "harness/packages/nexus-plugin-workspace-changes/src/index.ts"
-old = "recorders.get(log.sessionId)?.diff(seq, index, abort) ?? Promise.resolve(undefined),"
-new = "Promise.resolve(undefined),"
+path = "harness/packages/nexus-plugin-workspace-changes/src/recorder.ts"
+old = "compareText(before, after, this.env.diffTimeoutMs)"
+new = "compareText(before, before, this.env.diffTimeoutMs)"
 
 [[proof]]
 id = "b5b-1"
@@ -1845,11 +1845,11 @@ id = "b5b-3"
 test = "ts:src/kernel-conformance.integration.batch5b.test.ts > 批 5b 在組合模式的 serve（真的組合行程加真的對話行程） > 掛上、跑一輪改檔、兩條路由讀得到那一輪的摘要與比較"
 origin = "harness/packages/nexus-plugin-workspace-changes/src/index.ts:9"
 behavior = "那一輪的逐檔比較讀得到"
-mutation = "workspace-changes-diff-empty"
-why = "比較路由回不出比較"
-at = "src/kernel-conformance.integration.batch5b.test.ts:244"
+mutation = "workspace-changes-diff-same-side"
+why = "比較回得出來、形狀對，但裡面沒有改後的 `hi`"
+at = "src/kernel-conformance.integration.batch5b.test.ts:245"
 asserts = 6
-proved = "第四個：比較的形狀"
+proved = "第五個：比較裡有改的內容"
 
 [[proof]]
 id = "b5b-4"
@@ -2017,3 +2017,7 @@ why = "沒交出服務也照掛，`failures` 是空的"
 at = "src/kernel-conformance.integration.batch7.test.ts:61"
 asserts = 2
 proved = "第二個：有不合格"
+
+[[note]]
+run = "ts-04-0105"
+why = "讀取一律回沒有時路由回的是一段文字而不是 JSON，紅在取回應那一行（243），沒走到斷言。換成比較內容錯、形狀照舊的改壞"
