@@ -1284,7 +1284,7 @@ origin_note = "沒有註解或文件寫這一種拋錯；只有錯誤訊息與�
 behavior = "要問核准而連線叫不了時拋錯，不靜默改在葉子判"
 mutation = "pl-approval-silent"
 why = "不拋了，rejects 拿到值"
-at = "src/pair-leaf.test.ts:217"
+at = "src/pair-leaf.test.ts:216"
 asserts = 2
 proved = "第 1 個：拋出「不能問核准」"
 
@@ -1323,7 +1323,7 @@ origin_note = "沒有註解或文件寫這一種拋錯；只有錯誤訊息與�
 behavior = "要叫 MCP 而連線叫不了時拋錯，不靜默改由葉子直連"
 mutation = "pl-mcp-silent"
 why = "不拋了，rejects 拿到值"
-at = "src/pair-leaf.test.ts:258"
+at = "src/pair-leaf.test.ts:257"
 asserts = 2
 proved = "第 1 個：拋出「不能叫 MCP」"
 
@@ -1366,25 +1366,23 @@ asserts = 4
 proved = "第 1 個：結束碼"
 
 [[mutation]]
-id = "pl-rethrow-pairerr"
-how = "PairConnectError 被當成程式錯誤往外拋，沒走結束碼"
+id = "pl-pairerr-wrong-exit"
+how = "PairConnectError（對方不在）被當成橋斷，用了橋斷的結束碼"
 [[mutation.edits]]
 path = "harness/apps/harness/src/pair-leaf.ts"
-old = "  } catch (error: unknown) {\n    const detail ="
-new = "  } catch (error: unknown) {\n    if (error instanceof PairConnectError) throw error;\n    const detail ="
+old = "await exit(BRIDGE_UNREACHABLE_EXIT_CODE);"
+new = "await exit(error instanceof PairConnectError ? BRIDGE_LOST_EXIT_CODE : BRIDGE_UNREACHABLE_EXIT_CODE);"
 
 [[proof]]
 id = "p-pl-pairerr"
 test = "ts:src/pair-leaf.test.ts > 連線與登記 > PairConnectError 也走同一條"
 origin = "docs/internals/process-model.md:187"
 behavior = "連線錯誤是 PairConnectError（對方不在）時也照連不上處理"
-mutation = "pl-rethrow-pairerr"
-why = "startPairLeaf 直接拋，rig 在第 291 行失敗，沒有以結束碼結束"
-at = "src/pair-leaf.test.ts:291"
-top = "src/pair-leaf.ts:178"
-at_note = "紅在呼叫本身：被守的就是「不拋、照連不上的路結束」"
+mutation = "pl-pairerr-wrong-exit"
+why = "結束碼是 70 不是 71；一般 Error 的那條不受影響"
+at = "src/pair-leaf.test.ts:292"
 asserts = 1
-proved = "結束本身（rig 不拋）"
+proved = "唯一的斷言"
 
 [[mutation]]
 id = "pl-bound-shape"
@@ -1565,3 +1563,15 @@ why = "被當橋斷，過了上限強制結束"
 at = "src/pair-leaf.test.ts:379"
 asserts = 2
 proved = "第 1 個：沒結束"
+
+[[note]]
+run = "ts-07-0089"
+why = "多行 expect 的 at 該寫 toThrow 那一行（257），第一版寫 258"
+
+[[note]]
+run = "ts-07-0090"
+why = "同上，at 該是 216，第一版寫 217"
+
+[[note]]
+run = "ts-07-0100"
+why = "改壞是把 PairConnectError 往外拋，紅在建立錯誤物件的第 281 行（不是斷言），看不出結束碼的差別。換成改結束碼，讓它紅在斷言"
