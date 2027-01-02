@@ -510,12 +510,12 @@ id = "hp-10"
 test = "rs:host/src/lib.rs > host_protocol::tests::every_truncation_and_bit_flip_decodes_without_panicking"
 origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:246"
 behavior = "外來輸入解不開回錯，不 panic"
-mutation = "hp-token-unwrap"
-why = "字串欄位是別的型別時解碼 panic"
-at = "host/src/host_protocol.rs:608"
+mutation = "hp-frame-header-short"
+why = "不到 4 位元組的緩衝區取長度時索引越界"
+at = "host/src/host_protocol.rs:622"
 asserts = 3
 proved = "「解碼不 panic」（第一個走到的解碼呼叫）"
-top = "host/src/host_protocol.rs:204"
+top = "src/protocol.rs:352"
 at_note = "這條測的就是不 panic：紅在呼叫解碼的那一行，panic 在產品裡"
 
 # ── host/src/json.rs（7 條）──
@@ -686,3 +686,23 @@ new = """    Ok(value.as_str().map(str::to_string).unwrap())"""
 [[note]]
 run = "rs-02-0018"
 why = "紅了（產品裡 panic，回溯走到測試的第 608 行），但工具把 host 套件回溯裡的路徑記成 `src/…`，少了 `host/`，對不回測試的行，`at` 是空的"
+
+[[mutation]]
+id = "hp-frame-header-short"
+how = "長度欄位不到 4 位元組的檢查寫成 2"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/protocol.rs"
+old = """    if buf.len() < 4 {
+        return Ok(None);
+    }
+    let len = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
+    if len > max {"""
+new = """    if buf.len() < 2 {
+        return Ok(None);
+    }
+    let len = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
+    if len > max {"""
+
+[[note]]
+run = "rs-02-0032"
+why = "第 2 種改壞：一樣紅在產品 panic、回溯走到測試那一行，工具一樣對不回（`src/…` 少了 `host/`）"
