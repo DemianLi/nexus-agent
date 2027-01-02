@@ -1,0 +1,308 @@
+# rs-02：sandbox-spawner/host 的 117 條。格式見 ../README.md。
+
+# ── host/src/host/mod.rs（9 條）──
+
+[[mutation]]
+id = "mod-default-stop-grace"
+how = "`parse` 給 MCP 停止寬限期塞了預設值，沒帶旗標也是 Some"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "    let mut mcp_stop_grace = None;"
+new = "    let mut mcp_stop_grace = Some(Duration::from_secs(5));"
+
+[[proof]]
+id = "mod-1"
+test = "rs:host/src/lib.rs > host::tests::without_the_macos_flags_the_mcp_stop_settings_are_absent"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:9"
+behavior = "沒帶 `--mcp-groups-file` 與 `--mcp-stop-grace-ms` 時兩個設定都是 None"
+mutation = "mod-default-stop-grace"
+why = "解出來的 Args 多了寬限期，跟預期的整個結構不等"
+at = "host/src/host/mod.rs:895"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "mod-grace-read-as-seconds"
+how = "`--mcp-stop-grace-ms` 的數字當成秒"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "mcp_stop_grace = Some(Duration::from_millis(ms));"
+new = "mcp_stop_grace = Some(Duration::from_secs(ms));"
+
+[[proof]]
+id = "mod-2"
+test = "rs:host/src/lib.rs > host::tests::the_macos_flags_are_parsed"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:9"
+behavior = "`--mcp-groups-file` 的值是路徑，`--mcp-stop-grace-ms` 的值是毫秒數"
+mutation = "mod-grace-read-as-seconds"
+why = "500 變成 500 秒，跟 500 毫秒不等"
+at = "host/src/host/mod.rs:925"
+asserts = 2
+proved = "第 2 個斷言（寬限期是 500 毫秒）"
+
+[[mutation]]
+id = "mod-grace-nonnumber-is-zero"
+how = "`--mcp-stop-grace-ms` 的值解不成數字時當成 0，不拒收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = """                    .and_then(|text| text.parse::<u64>().ok())
+                    .ok_or("--mcp-stop-grace-ms 要一個毫秒數")?;"""
+new = """                    .and_then(|text| text.parse::<u64>().ok())
+                    .unwrap_or(0);"""
+
+[[proof]]
+id = "mod-3"
+test = "rs:host/src/lib.rs > host::tests::a_grace_that_is_not_a_number_is_refused"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:260"
+behavior = "寬限期不是數字是參數錯誤"
+mutation = "mod-grace-nonnumber-is-zero"
+why = "`soon` 被當成 0，`parse` 成功，`is_err` 不成立"
+at = "host/src/host/mod.rs:930"
+asserts = 2
+proved = "第 1 個斷言（值是 soon）"
+
+[[mutation]]
+id = "mod-raise-only-when-smaller"
+how = "`raised` 改用大小比較，沒想到 None（無限）在 Option 的順序裡最小"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "(limit.current != limit.maximum).then_some"
+new = "(limit.current < limit.maximum).then_some"
+
+[[proof]]
+id = "mod-4"
+test = "rs:host/src/lib.rs > host::tests::the_soft_limit_is_raised_to_the_hard_limit_even_when_that_is_unlimited"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:369"
+behavior = "硬上限是無限時，有限的軟上限也要拉上去"
+mutation = "mod-raise-only-when-smaller"
+why = "`Some(64) < None` 不成立，第 2 筆得到 None 而不是拉到無限"
+at = "host/src/host/mod.rs:946"
+asserts = 1
+rows = 4
+proved = "第 2 筆（硬上限無限）"
+
+[[mutation]]
+id = "mod-peer-uid-inverted"
+how = "uid 的比對寫反：相同的被拒"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "    if rc != 0 || peer_uid != my_uid {"
+new = "    if rc != 0 || peer_uid == my_uid {"
+
+[[proof]]
+id = "mod-5"
+test = "rs:host/src/lib.rs > host::tests::a_readable_peer_of_the_same_user_is_its_pid"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:399"
+behavior = "讀得到、同一個使用者、pid 是正的，身分就是那個 pid"
+mutation = "mod-peer-uid-inverted"
+why = "同 uid 被拒，得到 None"
+at = "host/src/host/mod.rs:952"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "mod-peer-rc-only-positive"
+how = "系統呼叫的失敗只認大於 0 的回傳值，漏了 -1"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "    if rc != 0 || peer_uid != my_uid {"
+new = "    if rc > 0 || peer_uid != my_uid {"
+
+[[proof]]
+id = "mod-6"
+test = "rs:host/src/lib.rs > host::tests::a_failed_getsockopt_is_unreadable"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:399"
+behavior = "讀取失敗時沒有身分"
+mutation = "mod-peer-rc-only-positive"
+why = "rc 是 -1 被放行，得到 Some(4242)"
+at = "host/src/host/mod.rs:957"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "mod-peer-uid-unchecked"
+how = "漏了比 uid"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "    if rc != 0 || peer_uid != my_uid {"
+new = "    let _ = (peer_uid, my_uid);\n    if rc != 0 {"
+
+[[proof]]
+id = "mod-7"
+test = "rs:host/src/lib.rs > host::tests::another_uid_is_unreadable"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:399"
+behavior = "uid 跟自己不同時沒有身分"
+mutation = "mod-peer-uid-unchecked"
+why = "uid 0 的對端被收下，得到 Some(4242)"
+at = "host/src/host/mod.rs:962"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "mod-peer-zero-pid-accepted"
+how = "漏了「pid 要是正的」這一關"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "    u32::try_from(peer_pid).ok().filter(|&pid| pid > 0)"
+new = "    u32::try_from(peer_pid).ok()"
+
+[[proof]]
+id = "mod-8"
+test = "rs:host/src/lib.rs > host::tests::pid_0_is_unreadable"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:399"
+behavior = "pid 0（對端在別的 pid namespace）不是身分"
+mutation = "mod-peer-zero-pid-accepted"
+why = "得到 Some(0)"
+at = "host/src/host/mod.rs:968"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "mod-peer-pid-cast"
+how = "有號的 pid 用 `as` 轉型，負數繞成很大的正數"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "    u32::try_from(peer_pid).ok().filter(|&pid| pid > 0)"
+new = "    Some(peer_pid as u32).filter(|&pid| pid > 0)"
+
+[[proof]]
+id = "mod-9"
+test = "rs:host/src/lib.rs > host::tests::a_negative_pid_is_unreadable"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:399"
+behavior = "負的 pid 不是身分"
+mutation = "mod-peer-pid-cast"
+why = "-1 轉成 4294967295，得到 Some"
+at = "host/src/host/mod.rs:974"
+asserts = 1
+proved = "唯一的斷言"
+
+# ── host/src/host/plugins.rs（6 條）──
+# asserts 的數法（整份規格一樣）：測試自己那幾行裡的 assert 類巨集、當斷言用的 panic!，與用來要求失敗的 unwrap_err／err().expect。
+
+[[mutation]]
+id = "plugins-notfound-is-error"
+how = "讀檔失敗一律當壞檔，漏了「檔案不存在是空樹」那一支"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/plugins.rs"
+old = "        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Loaded::Missing),\n"
+new = ""
+
+[[proof]]
+id = "plug-1"
+test = "rs:host/src/lib.rs > host::plugins::tests::a_missing_file_is_an_empty_tree_and_an_unreadable_one_is_refused"
+origin = "harness/native/sandbox-spawner/host/src/host/plugins.rs:14"
+behavior = "檔案不存在是空樹；讀不了的整份拒絕"
+mutation = "plugins-notfound-is-error"
+why = "不存在的檔回 Err，不是 `Loaded::Missing`"
+at = "host/src/host/plugins.rs:219"
+asserts = 5
+proved = "第 1 個斷言（不存在的檔是 Missing）"
+
+[[mutation]]
+id = "plugins-config-is-whole-row"
+how = "交給插件的 config 是整列，不是那一列的 `config` 欄位"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/plugins.rs"
+old = """        spec: std::sync::Arc::new((*spec).clone()),
+        config,"""
+new = """        spec: std::sync::Arc::new((*spec).clone()),
+        config: { let _ = config; item.clone() },"""
+
+[[proof]]
+id = "plug-2"
+test = "rs:host/src/lib.rs > host::plugins::tests::harness_generated_lists_are_accepted"
+origin = "harness/native/sandbox-spawner/host/src/host/plugins.rs:10"
+behavior = "TS 產生的清單整份收下，每一列的 config 原封不動交給 mcp 插件，`build` 收得下"
+mutation = "plugins-config-is-whole-row"
+why = "mcp 插件拿到帶 `name` 鍵的整列，`build` 拒收"
+at = "host/src/host/plugins.rs:176"
+at_note = "測試用 `panic!` 當「build 要收下」的斷言"
+asserts = 6
+proved = "第 1 個案例第 1 列的「mcp 插件收這份設定」"
+
+[[mutation]]
+id = "plugins-intercept-not-special"
+how = "漏了 `intercept` 專屬的拒絕，落到一般的不認得的鍵"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/plugins.rs"
+old = "    if item.get(INTERCEPT_KEY).is_some() {"
+new = "    if item.get(INTERCEPT_KEY).is_some() && false {"
+
+[[proof]]
+id = "plug-3"
+test = "rs:host/src/lib.rs > host::plugins::tests::intercept_is_refused_and_points_to_binding_params"
+origin = "harness/native/sandbox-spawner/host/src/host/plugins.rs:12"
+behavior = "寫了 `intercept` 整份拒絕，訊息指到內核的綁定參數（卡 #3407）"
+mutation = "plugins-intercept-not-special"
+why = "仍被拒，但訊息是不認得的鍵，沒有「intercept 不做」與卡號"
+at = "host/src/host/plugins.rs:186"
+asserts = 3
+proved = "第 3 個斷言（訊息指到哪裡）"
+
+[[mutation]]
+id = "plugins-not-array-is-empty"
+how = "最外層不是陣列時當成空清單"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/plugins.rs"
+old = """    let Value::Array(items) = value else {
+        return Err("最外層必須是陣列".to_string());
+    };"""
+new = """    let Value::Array(items) = value else {
+        return Ok(Vec::new());
+    };"""
+
+[[proof]]
+id = "plug-4"
+test = "rs:host/src/lib.rs > host::plugins::tests::malformed_lists_are_refused"
+origin = "harness/native/sandbox-spawner/host/src/host/plugins.rs:14"
+behavior = "不合規則的清單整份拒絕"
+mutation = "plugins-not-array-is-empty"
+why = "`{}` 被收成空清單，`unwrap_err` 拿到 Ok"
+at = "host/src/host/plugins.rs:210"
+at_note = "`unwrap_err` 就是「要拒絕」的那個檢查"
+asserts = 2
+rows = 8
+proved = "第 2 筆（`{}`）要被拒絕"
+
+[[mutation]]
+id = "plugins-disabled-dropped"
+how = "`disabled` 解出來了卻沒放進列裡"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/plugins.rs"
+old = """        config,
+        disabled,
+    })"""
+new = """        config,
+        disabled: disabled && false,
+    })"""
+
+[[proof]]
+id = "plug-5"
+test = "rs:host/src/lib.rs > host::plugins::tests::rows_keep_their_config_and_disabled"
+origin = "harness/native/sandbox-spawner/host/src/host/plugins.rs:11"
+behavior = "列保留自己的 config 與 disabled"
+mutation = "plugins-disabled-dropped"
+why = "第 2 列寫了 `disabled: true`，解出來是 false"
+at = "host/src/host/plugins.rs:150"
+asserts = 6
+proved = "第 5 個斷言（第 2 列是 disabled）"
+
+[[mutation]]
+id = "plugins-unknown-keys-ignored"
+how = "讀完認得的鍵之後漏了 `finish`，多的鍵不管"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/plugins.rs"
+old = "    fields.finish().map_err(|err| err.0)?;"
+new = "    drop(fields);"
+
+[[proof]]
+id = "plug-6"
+test = "rs:host/src/lib.rs > host::plugins::tests::unknown_row_keys_are_refused"
+origin = "harness/native/sandbox-spawner/host/src/host/plugins.rs:12"
+behavior = "不認得的鍵整份拒絕"
+mutation = "plugins-unknown-keys-ignored"
+why = "打錯的 `confg` 被收下，`unwrap_err` 拿到 Ok"
+at = "host/src/host/plugins.rs:194"
+at_note = "`unwrap_err` 就是「要拒絕」的那個檢查"
+asserts = 2
+proved = "第 1 個斷言（要拒絕）"
