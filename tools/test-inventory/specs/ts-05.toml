@@ -1559,3 +1559,226 @@ why = "紅在等稽核的那一行（訊息是等不到），但拋的位置在 
 
 # 取宿主服務那五條（hi-2～hi-6）：試了三種改壞（不問授權、不送稽核、漏 denied: 前綴），五個服務走同一段程式，每次都五個一起紅。
 # 名稱講的特徵是「哪一個服務」，沒找到不在改壞裡點名服務、又只弄壞單一服務的改法，所以停在「只證明共同行為」，交給覆核的人。
+
+# ── kernel-leaf.integration.approval.test.ts ──
+
+[[mutation]]
+id = "bridge-sends-default-policy"
+how = "送判斷時沒帶這一刻的核准政策，一律送 ask"
+[[mutation.edits]]
+path = "harness/apps/harness/src/composition-approval.ts"
+old = "const policy = channel === 'human' && !humanUnavailable ? around.policy() : 'ask';"
+new = "const policy = 'ask';"
+
+[[proof]]
+id = "ap-1"
+test = "ts:src/kernel-leaf.integration.approval.test.ts > 核准的判斷經橋交給組合行程（#2572 Q2a） > 每一筆共用向量：經橋問到的跟在這個行程裡判的相同"
+origin = "harness/apps/harness/src/composition-approval.ts:2"
+behavior = "經橋交給組合行程判的結果跟本行程判的一樣"
+mutation = "bridge-sends-default-policy"
+why = "政策不是 ask 的向量，組合行程照 ask 判，結果不同"
+at = "src/kernel-leaf.integration.approval.test.ts:96"
+asserts = 2
+rows = 1
+proved = "第 1 個（迴圈裡，每一筆向量）：第一筆不同的那一筆"
+
+[[mutation]]
+id = "bridge-forgets-human-unavailable"
+how = "這一顆呼叫問不到人的事沒傳過去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/composition-approval.ts"
+old = "const humanUnavailable = channel === 'human' && around.humanUnavailable();"
+new = "const humanUnavailable = false;"
+
+[[proof]]
+id = "ap-2"
+test = "ts:src/kernel-leaf.integration.approval.test.ts > 核准的判斷經橋交給組合行程（#2572 Q2a） > 這一顆呼叫問不到人：經橋收成沒有管道，不問"
+origin = "harness/packages/nexus-core/src/approval.ts:365"
+behavior = "這一顆呼叫問不到人時收成沒有管道的拒絕，不問"
+mutation = "bridge-forgets-human-unavailable"
+why = "組合行程以為問得到，回 ask 而不是 refuse/no-channel"
+at = "src/kernel-leaf.integration.approval.test.ts:123"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "judge-failure-runs"
+how = "問組合行程失敗時當成放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/composition-approval.ts"
+old = "    ask().catch(() => {\n      chains.delete(gates);\n      return ask();\n    });"
+new = "    ask().catch(() => ({ kind: 'run' }) as Json);"
+
+[[proof]]
+id = "ap-3"
+test = "ts:src/kernel-leaf.integration.approval.test.ts > 核准的判斷經橋交給組合行程（#2572 Q2a） > 送過的鏈超過組合行程留得下的：最早那條被丟掉、重送一次後照樣判得出來"
+origin = "harness/apps/harness/src/composition-approval.ts:82"
+behavior = "組合行程丟掉舊鏈之後，葉子換號重送一次，照樣判得出原本的結果"
+mutation = "judge-failure-runs"
+literal_note = "`run` 是產品自己的判斷種類，改壞是失敗時放行，不是認這個案例"
+why = "沒有重送，直接回放行，不是第 0 條的拒絕"
+at = "src/kernel-leaf.integration.approval.test.ts:150"
+asserts = 2
+proved = "第 1 個：第 0 條照樣拒絕"
+
+[[mutation]]
+id = "native-approval-not-bridged"
+how = "serve 沒有把核准判斷接到組合行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "      : createCompositionApprovalJudge(openApprovalLink(), warn);"
+new = "      : undefined;"
+
+[[proof]]
+id = "ap-4"
+test = "ts:src/kernel-leaf.integration.approval.test.ts > 核准的判斷經橋交給組合行程（#2572 Q2a） > 'native' 一輪停下來問人、核准後跑完；閘門鏈送到組合行程＝true"
+origin = "none"
+origin_note = "核准判斷只有 native 迴圈接組合行程這件事沒有文件寫，只有測試名稱與 serve-run.ts 的條件式"
+behavior = "native 迴圈的閘門鏈送到組合行程"
+feature = "native，鏈有送"
+mutation = "native-approval-not-bridged"
+why = "鏈在葉子判，組合行程一直沒收到"
+at = "src/kernel-leaf.integration.approval.test.ts:187"
+at_note = "「送到了」這一項就是用 until 驗的，等不到就拋"
+asserts = 5
+proved = "第 2 個：組合行程收到鏈"
+
+[[mutation]]
+id = "every-loop-bridged"
+how = "不分迴圈一律接到組合行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "openApprovalLink === undefined || invocation.agentLoop !== 'native'"
+new = "openApprovalLink === undefined"
+
+[[proof]]
+id = "ap-5"
+test = "ts:src/kernel-leaf.integration.approval.test.ts > 核准的判斷經橋交給組合行程（#2572 Q2a） > 'langgraph' 一輪停下來問人、核准後跑完；閘門鏈送到組合行程＝false"
+origin = "none"
+origin_note = "同 ap-4"
+behavior = "langgraph 迴圈的閘門鏈不送組合行程"
+feature = "langgraph，鏈不送"
+mutation = "every-loop-bridged"
+why = "langgraph 也把鏈送過去了"
+at = "src/kernel-leaf.integration.approval.test.ts:192"
+asserts = 5
+proved = "第 3 個：組合行程沒收到鏈"
+
+[[mutation]]
+id = "copied-question-not-compared"
+how = "分叉照抄的核准只查問過沒有，不比問的是什麼"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "if recorded != Some(&question(&event)) {"
+new = "if recorded.is_none() {"
+
+[[proof]]
+id = "ap-6"
+test = "ts:src/kernel-leaf.integration.approval.test.ts > 組合行程拒收沒核准的 allowed-once（#2572 Q2b-2b） > 分叉的子日誌照抄來源裡核准過的那一顆寫得進去；換掉問的工具或來源裡沒有的寫不進去"
+origin = "none"
+origin_note = "沒有文件寫分叉照抄的 approval/asked 要跟來源一樣，只有測試與產品裡的訊息字串"
+behavior = "照抄的 approval/asked 要跟來源記的一樣，換掉工具的寫不進去"
+mutation = "copied-question-not-compared"
+why = "換成 other 的那一批被收下，flush 沒有拒絕"
+at = "src/kernel-leaf.integration.approval.test.ts:266"
+asserts = 7
+proved = "第 3 個：換掉工具的被拒"
+
+# ── kernel-leaf.integration.model-rows.test.ts ──
+
+[[mutation]]
+id = "script-provider-drops-content"
+how = "腳本供應端建模型時漏帶每一輪的文字"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-model-script/src/index.ts"
+old = "return { create: (options) => options.build(turns) };"
+new = "return { create: (options) => options.build(turns.map((turn) => ({ ...turn, content: '' }))) };"
+
+[[proof]]
+id = "mr-1"
+test = "ts:src/kernel-leaf.integration.model-rows.test.ts > 組合模式的模型供應端 > 腳本：覆寫 cli-script 的 config.turns，跑完一輪，回的是覆寫的腳本"
+origin = "harness/apps/harness/src/model-provider.ts:69"
+behavior = "覆寫 cli-script 的 config.turns 就回覆寫的腳本"
+mutation = "script-provider-drops-content"
+why = "回覆沒有覆寫的那段文字"
+at = "src/kernel-leaf.integration.model-rows.test.ts:112"
+asserts = 2
+proved = "第 2 個：回覆是覆寫的腳本"
+
+[[mutation]]
+id = "live-request-sent-twice"
+how = "live 模型的請求成功了還多送一次"
+[[mutation.edits]]
+path = "harness/apps/harness/src/live-model.ts"
+old = "    const response = await baseFetch(input, init);\n    const contentType = response.headers.get('content-type') ?? '';\n    if (!response.ok || response.body === null || !contentType.includes('text/event-stream')) {\n      return response;\n    }\n\n    // **當場鎖住 reader。**"
+new = "    await (await baseFetch(input, init)).arrayBuffer();\n    const response = await baseFetch(input, init);\n    const contentType = response.headers.get('content-type') ?? '';\n    if (!response.ok || response.body === null || !contentType.includes('text/event-stream')) {\n      return response;\n    }\n\n    // **當場鎖住 reader。**"
+
+[[proof]]
+id = "mr-2"
+test = "ts:src/kernel-leaf.integration.model-rows.test.ts > 組合模式的模型供應端 > --live：live-model 那一列建的模型打到端點，跑完一輪"
+origin = "none"
+origin_note = "沒有文件寫一輪一句話只打端點一次，只有測試自己寫"
+behavior = "一輪純文字回覆只對端點發一次主呼叫"
+mutation = "live-request-sent-twice"
+why = "端點收到兩次主呼叫"
+at = "src/kernel-leaf.integration.model-rows.test.ts:120"
+asserts = 3
+proved = "第 3 個：端點只收到一次"
+
+[[mutation]]
+id = "disabled-provider-accepted"
+how = "選擇列指到停用的供應端也照用"
+[[mutation.edits]]
+path = "harness/apps/harness/src/model-provider.ts"
+old = "if (entry === undefined || entry.disabled === true) {"
+new = "if (entry === undefined) {"
+
+[[proof]]
+id = "mr-3"
+test = "ts:src/kernel-leaf.integration.model-rows.test.ts > 組合模式的模型供應端 > 另插一列 id 不同的腳本列、選擇列指過去：組合模式下那一列掉了，對話行程起不來，訊息指名選擇列與那個 id"
+origin = "harness/apps/harness/src/model-provider.ts:61"
+behavior = "選擇列指到停用的列時起不來，訊息指名選擇列與那個 id"
+mutation = "disabled-provider-accepted"
+why = "沒有照預期的訊息拒絕"
+at = "src/kernel-leaf.integration.model-rows.test.ts:136"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "user-stop-recorded-as-timeout"
+how = "人按停記成一輪逾時"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-pump.ts"
+old = "return { kind: 'aborted', cause: current.cause ?? USER_CAUSE };"
+new = "return { kind: 'aborted', cause: current.cause ?? TURN_TIMEOUT_CAUSE };"
+
+[[proof]]
+id = "mr-4"
+test = "ts:src/kernel-leaf.integration.model-rows.test.ts > 組合模式的模型供應端 > 取消：模型請求進行中按停，single 與組合模式都是已停止、不帶碼"
+origin = "harness/apps/harness/src/thread-pump.ts:884"
+behavior = "人按停的那一輪是已停止、不帶錯誤碼"
+mutation = "user-stop-recorded-as-timeout"
+why = "被記成逾時，狀態或錯誤碼不同"
+at = "src/kernel-leaf.integration.model-rows.test.ts:153"
+asserts = 2
+proved = "第 1 個：已停止、不帶碼"
+
+[[mutation]]
+id = "upstream-failure-recorded-as-stop"
+how = "上游出錯的那一輪記成人按停"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-pump.ts"
+old = "this.#reportTurnFailed(log.append('turn/failed', this.#turnFailureNoted(error)));"
+new = "log.append('turn/end', { reason: { kind: 'aborted', cause: USER_CAUSE } });"
+
+[[proof]]
+id = "mr-5"
+test = "ts:src/kernel-leaf.integration.model-rows.test.ts > 組合模式的模型供應端 > 斷線：模型請求進行中端點斷開，single 與組合模式同一個結果"
+origin = "none"
+origin_note = "沒有文件寫端點斷線時的狀態，只有測試自己寫"
+behavior = "模型請求進行中端點斷開，那一輪是失敗"
+mutation = "upstream-failure-recorded-as-stop"
+why = "狀態不是 failed"
+at = "src/kernel-leaf.integration.model-rows.test.ts:169"
+asserts = 2
+proved = "第 1 個：狀態是 failed"
