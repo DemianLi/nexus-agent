@@ -1,0 +1,105 @@
+# rs-03（#4848）：sandbox-spawner/host 的四個整合測試檔。格式見 ../README.md。
+
+# ── composition_host.rs ──
+
+[[mutation]]
+id = "host-token-hex-again"
+how = "token 本來就是十六進位的文字，收下時又把它的位元組轉一次十六進位"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "                self.token = Some(text.to_string());"
+new = "                self.token = Some(text.bytes().map(|b| format!(\"{b:02x}\")).collect());"
+
+[[proof]]
+id = "ch-1"
+test = "rs:host/tests/composition_host.rs > it_says_hello_to_the_host_with_the_token_the_supervisor_gave"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:1"
+behavior = "連上宿主後送的 `hello` 帶協定版本與監督行程交的那個 token，原樣"
+mutation = "host-token-hex-again"
+why = "送出去的 token 是 64 個字元的十六進位，跟監督行程給的 32 個字元不同，收到的第一框對不上預期"
+at = "host/tests/composition_host.rs:114"
+asserts = 2
+proved = "第一個：收到的 hello 跟預期相等"
+
+[[mutation]]
+id = "host-connect-failure-is-final"
+how = "connect 失敗當成終局：記一行之後不排重連"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "                self.retry_later(format!(\"連不上宿主：{err}\"), now);\n                return;"
+new = "                say!(\"連不上宿主：{err}\");\n                self.state = State::Quarantined;\n                return;"
+
+[[proof]]
+id = "ch-2"
+test = "rs:host/tests/composition_host.rs > it_keeps_serving_while_the_host_is_absent_and_connects_when_it_appears"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:5"
+behavior = "宿主不在只記一行、退避重連；宿主出現後連得上"
+mutation = "host-connect-failure-is-final"
+why = "第一次連不上之後不再連，宿主後來 listen 了也等不到連線；前面的記一行、照常服務、行程還在都不受影響"
+at = "host/tests/composition_host.rs:132"
+top = "host/tests/composition_host.rs:59"
+at_note = "這一行叫 accept_hello，裡面的斷言就是「宿主出現後組合行程要連上來」，是這條名稱的後半"
+asserts = 4
+proved = "accept_hello 裡的斷言（宿主出現後要連上來）"
+
+[[mutation]]
+id = "host-hangup-is-final"
+how = "連上過的線斷掉時把作廢呼叫做完就停了，漏了排重連，當成終局"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "            self.events.push(HostEvent::Down);\n        }\n        self.retry_later(why, now);"
+new = "            self.events.push(HostEvent::Down);\n            say!(\"{why}\");\n            self.state = State::Quarantined;\n            return;\n        }\n        self.retry_later(why, now);"
+
+[[proof]]
+id = "ch-3"
+test = "rs:host/tests/composition_host.rs > it_reconnects_after_the_host_hangs_up_and_after_a_rejection"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:5"
+behavior = "宿主斷線或拒絕這條連線，都退避重連"
+mutation = "host-hangup-is-final"
+why = "被拒之後照樣重連並連上（第 1 次），連上後宿主掛斷就不再連，等第三條連線等不到"
+at = "host/tests/composition_host.rs:170"
+top = "host/tests/composition_host.rs:59"
+at_note = "這一行叫 accept_hello，裡面的斷言就是「掛斷之後要再連上來」"
+asserts = 6
+proved = "第三條連線的 accept_hello（掛斷後重連）"
+
+[[mutation]]
+id = "host-quarantine-retries"
+how = "收到 quarantined 只記那一行，之後照一般斷線排重連，沒有進入不再連的狀態"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
+old = "                say!(\"這個行程被隔離，不再連宿主（{reason}）\");\n                self.state = State::Quarantined;"
+new = "                say!(\"這個行程被隔離，不再連宿主（{reason}）\");\n                self.retry_later(reason.to_string(), now);"
+
+[[proof]]
+id = "ch-4"
+test = "rs:host/tests/composition_host.rs > it_says_once_that_it_stops_connecting_after_a_quarantine"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:6"
+behavior = "收到帶 `quarantined` 的拒絕（連上之前或之後）就記一行、不再連"
+mutation = "host-quarantine-retries"
+why = "記了那一行之後照樣重連，等一秒後 listener 上又有一條連線；六種情形走同一條分支"
+at = "host/tests/composition_host.rs:260"
+top = "host/tests/composition_host.rs:241"
+at_note = "這一行是在各執行緒裡叫 stops_once 的地方，斷言都在那個輔助函式裡"
+asserts = 0
+rows = 6
+proved = "stops_once 裡「停下之後又連了」那一個斷言"
+
+[[mutation]]
+id = "host-socket-defaults-to-sibling"
+how = "沒帶 --host-socket 時自己猜一個預設路徑：橋的 socket 同一層的 host.sock"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "        host: args.host_socket.clone().map(HostLink::new),"
+new = "        host: args\n            .host_socket\n            .clone()\n            .or_else(|| Some(args.socket.with_file_name(\"host.sock\")))\n            .map(HostLink::new),"
+
+[[proof]]
+id = "ch-5"
+test = "rs:host/tests/composition_host.rs > without_a_host_socket_it_never_connects"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:1"
+behavior = "帶 `--host-socket` 才有連宿主的那一條；沒帶就不連"
+mutation = "host-socket-defaults-to-sibling"
+why = "沒帶旗標也連到同一層的 host.sock，測試的 listener 接得到那條連線"
+at = "host/tests/composition_host.rs:273"
+asserts = 2
+proved = "第一個：沒有連線進來"
