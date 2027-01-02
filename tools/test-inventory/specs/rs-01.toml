@@ -548,3 +548,7 @@ why = "紅在輔助函式 `refused`（outcome_choice.rs:337）。工具的回溯
 [[note]]
 run = "rs-01-0028"
 why = "第二種改壞（`Receipts::disconnected` 空掉）一樣紅在輔助函式 `refused`（:337），這條自己沒有斷言行，工具取不到；試第三種"
+
+[[note]]
+run = "rs-01-0031"
+why = "第三種改壞也一樣紅在 `refused`（outcome_choice.rs:337）。三種都紅了、紅的也是它要驗的那一步，但 `host/` 套件的回溯路徑跟名單對不上，`at` 取不到測試自己的行（:576）。留著給覆核的人"
