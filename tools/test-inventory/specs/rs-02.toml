@@ -2961,3 +2961,39 @@ why = "c50b：這條測試沒有給過任何核准，清單是空的，「任何
 [[note]]
 run = "rs-02-0118"
 why = "紅在 594 行「管線非阻塞」那個斷言，就是要驗的那一個；規格寫成 597 是我把三個斷言的行號數錯一格"
+
+[[note]]
+run = "rs-02-0132"
+why = "紅在輔助函式 `assert_flags`（訊息對得上改壞的旗標），補了 at_note 重跑，工具一樣對不回測試的行"
+
+[[note]]
+run = "rs-02-0133"
+why = "紅在輔助函式 `assert_flags`（訊息對得上改壞的旗標），補了 at_note 重跑，工具一樣對不回測試的行"
+
+[[note]]
+run = "rs-02-0134"
+why = "紅在輔助函式 `assert_flags`（訊息對得上改壞的旗標），補了 at_note 重跑，工具一樣對不回測試的行"
+
+[[note]]
+run = "rs-02-0136"
+why = "紅在輔助函式 `refused_because`，補了 at_note 重跑，工具一樣對不回測試的行"
+
+[[note]]
+run = "rs-02-0137"
+why = "紅在輔助函式 `refused_because`，補了 at_note 重跑，工具一樣對不回測試的行"
+
+[[note]]
+run = "rs-02-0138"
+why = "紅在輔助函式 `refused_because`，補了 at_note 重跑，工具一樣對不回測試的行"
+
+[[note]]
+run = "rs-02-0139"
+why = "紅在輔助函式 `refused_because`，補了 at_note 重跑，工具一樣對不回測試的行"
+
+[[note]]
+run = "rs-02-0141"
+why = "紅在輔助函式 `refused_because`，補了 at_note 重跑，工具一樣對不回測試的行"
+
+[[note]]
+run = "rs-02-0140"
+why = "同 rs-02-0110：這條測試沒給過任何核准，所以綠"
