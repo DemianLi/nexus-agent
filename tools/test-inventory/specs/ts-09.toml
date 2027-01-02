@@ -421,6 +421,7 @@ behavior = "要問的工具在人按允許之前不送給 server"
 mutation = "mh-approval-rule-allows"
 why = "沒有問就一路跑完，畫面上沒有待核准的那一筆，取它的那一行拋"
 at = "src/per-thread.integration.mcp-host.test.ts:428"
+top = "src/fixtures.ts:676"
 at_note = "`approvalAt` 在沒有待核准時拋：測試寫明沒被問的走錯路由下面這裡指出，這就是「照樣先問」"
 asserts = 5
 proved = "有一筆待核准"
@@ -452,3 +453,7 @@ why = "「只記這一次才掉的列」仍綠：對話行程裡這一列在那�
 [[note]]
 run = "ts-09-0026"
 why = "出處行號寫錯（指到下一行），改正後重跑"
+
+[[note]]
+run = "ts-09-0027"
+why = "紅在預期的那一行；拋錯的位置在輔助函式 approvalAt 裡，規格漏寫 top，補上後重跑"
