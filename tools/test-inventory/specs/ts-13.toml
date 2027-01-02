@@ -329,3 +329,374 @@ why = "寫第一批就呼叫了容量函式，computed 是 1"
 at = "src/session-log-budget.test.ts:359"
 asserts = 4
 proved = "第 1 個：computed 是 0"
+
+# ── serve-composition.test.ts（20 條）──
+
+[[mutation]]
+id = "v-launch-over-env"
+how = "設定列有 supervisorBinary 時先用它，環境變數排後面"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "if (fromEnv !== undefined && fromEnv !== '') return fromEnv;"
+new = "if (launch.supervisorBinary === undefined && fromEnv !== undefined && fromEnv !== '') return fromEnv;"
+
+[[proof]]
+id = "v01"
+test = "ts:src/serve-composition.test.ts > compositionBinary > 環境變數有值就用它，不看設定列"
+origin = "harness/apps/harness/src/serve-composition.ts:66"
+behavior = "NEXUS_COMPOSITION_BIN 優先於設定列旁邊的那一支"
+mutation = "v-launch-over-env"
+why = "有設定列時回了它旁邊的 nexus-composition，不是環境變數指的那支"
+at = "src/serve-composition.test.ts:66"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "v-empty-env-used"
+how = "空字串的環境變數也當成有給"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "if (fromEnv !== undefined && fromEnv !== '') return fromEnv;"
+new = "if (fromEnv !== undefined) return fromEnv;"
+
+[[proof]]
+id = "v02"
+test = "ts:src/serve-composition.test.ts > compositionBinary > 環境變數沒設或是空字串：取設定列監督行程旁邊的 nexus-composition"
+origin = "harness/apps/harness/src/serve-composition.ts:66"
+behavior = "環境變數沒設或是空字串時取設定列監督行程旁邊的那一支"
+mutation = "v-empty-env-used"
+why = "空字串那次回了空字串"
+at = "src/serve-composition.test.ts:75"
+asserts = 2
+proved = "第 2 個：空字串"
+
+[[mutation]]
+id = "v-missing-launch-defaults-dot"
+how = "設定列沒有 supervisorBinary 時拿目前目錄湊路徑"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "  return launch.supervisorBinary === undefined\n    ? undefined\n    : join(dirname(launch.supervisorBinary), COMPOSITION_BINARY_NAME);"
+new = "  return join(dirname(launch.supervisorBinary ?? '.'), COMPOSITION_BINARY_NAME);"
+
+[[proof]]
+id = "v03"
+test = "ts:src/serve-composition.test.ts > compositionBinary > 兩者都沒有：回 undefined"
+origin = "harness/apps/harness/src/serve-composition.ts:67"
+behavior = "兩者都沒有就回 undefined，交給 startCliPair 往上找"
+mutation = "v-missing-launch-defaults-dot"
+why = "回了相對路徑 nexus-composition"
+at = "src/serve-composition.test.ts:79"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "v-composition-not-exclusive"
+how = "三種模式互斥的檢查漏掉 composition"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "[options.front, options.conversation, options.composition].filter"
+new = "[options.front, options.conversation].filter"
+
+[[proof]]
+id = "v04"
+test = "ts:src/serve-composition.test.ts > runServe 的模式 > composition 跟 front 或 conversation 一起給就拋"
+origin = "harness/apps/harness/src/serve-run.ts:772"
+behavior = "composition 跟 conversation、front 只能給一個，兩個都給就拋"
+mutation = "v-composition-not-exclusive"
+why = "跟 front 一起給時不再拋「只能給一個」"
+at = "src/serve-composition.test.ts:86"
+asserts = 2
+proved = "第 1 個：composition＋front"
+
+[[mutation]]
+id = "v-session-log-always"
+how = "日誌那一條不看有沒有要，一律建"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "sessionLog: sessionLog ? createSessionLogLink() : undefined,"
+new = "sessionLog: createSessionLogLink(),"
+
+[[proof]]
+id = "v05"
+test = "ts:src/serve-composition.test.ts > createCliPairLinks > 要日誌才建日誌那一條，MCP 那一條一律建"
+origin = "harness/apps/harness/src/cli-composition.ts:97"
+behavior = "要會話日誌才建日誌那一條出口"
+mutation = "v-session-log-always"
+why = "不要日誌時也拿到出口"
+at = "src/serve-composition.test.ts:98"
+asserts = 3
+proved = "第 1 個：不要日誌時沒有"
+
+[[mutation]]
+id = "v-drain-max-loose"
+how = "設定列的 drainMs 上限放寬到 5000，跟 serve 的預算脫節"
+[[mutation.edits]]
+path = "harness/apps/harness/src/settings/ops-endpoints.ts"
+old = "drainMs: z.number().int().min(0).max(2000).default(500),"
+new = "drainMs: z.number().int().min(0).max(5000).default(500),"
+
+[[proof]]
+id = "v06"
+test = "ts:src/serve-composition.test.ts > macOS 原生 serve 收尾的預算（#3958） > /readyz 時間窗的上限就是預算裡的那一段：設定列多 1 毫秒就被拒"
+origin = "harness/apps/harness/src/serve-composition.ts:32"
+behavior = "drainMs 的上限就是收尾預算裡 /readyz 的那一段"
+mutation = "v-drain-max-loose"
+why = "2001 毫秒也收了"
+at = "src/serve-composition.test.ts:109"
+asserts = 2
+proved = "第 2 個：多 1 毫秒被拒"
+
+[[mutation]]
+id = "v-pair-stop-like-cli"
+how = "serve 等組合行程的時間照抄 CLI 的 15 秒"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "export const SERVE_PAIR_STOP_MS = 1_000;"
+new = "export const SERVE_PAIR_STOP_MS = 15_000;"
+
+[[proof]]
+id = "v07"
+test = "ts:src/serve-composition.test.ts > macOS 原生 serve 收尾的預算（#3958） > serve 收自己、等一對（兩支同時）、強制收那一步，最壞加起來短於 serve 的收尾上限"
+origin = "harness/apps/harness/src/serve-composition.ts:7"
+behavior = "收 serve、等一對、強制收的最壞合計要短於 serve 的收尾上限"
+mutation = "v-pair-stop-like-cli"
+why = "合計超過 5 秒"
+at = "src/serve-composition.test.ts:115"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "v-grace-too-long"
+how = "給宿主的寬限加長，梯度超過等宿主的時間"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "export const SERVE_MCP_STOP_GRACE_MS = 500;"
+new = "export const SERVE_MCP_STOP_GRACE_MS = 750;"
+
+[[proof]]
+id = "v08"
+test = "ts:src/serve-composition.test.ts > macOS 原生 serve 收尾的預算（#3958） > 宿主收 MCP server 的梯度跑得完才輪到強制收"
+origin = "harness/apps/harness/src/serve-composition.ts:46"
+behavior = "等宿主的時間要長過它收 MCP server 的梯度"
+mutation = "v-grace-too-long"
+why = "2×750＋540 超過 2000"
+at = "src/serve-composition.test.ts:119"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "v-tail-forgets-polls"
+how = "梯度最後一段只算 KILL_WAIT，漏了兩個輪詢間隔"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "export const HOST_LADDER_TAIL_MS = 540;"
+new = "export const HOST_LADDER_TAIL_MS = 500;"
+
+[[proof]]
+id = "v09"
+test = "ts:src/serve-composition.test.ts > macOS 原生 serve 收尾的預算（#3958） > 梯度最後一段的數字跟宿主的原始碼一致（KILL_WAIT 0.5 秒、兩個 20 毫秒的 POLL）"
+origin = "harness/apps/harness/src/serve-composition.ts:43"
+behavior = "梯度最後一段是 KILL_WAIT 加兩個 POLL，跟宿主原始碼一致"
+mutation = "v-tail-forgets-polls"
+why = "常數 500，原始碼算出 540"
+at = "src/serve-composition.test.ts:135"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "v-pair-after-listen"
+how = "先開始聽，之後才起一對"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "    if (options.composition !== undefined) {\n      if (!(tree instanceof LeafTree)) {\n        throw new Error('serve 的根不是葉子的根，接不上組合行程');\n      }\n      await options.composition.beforeListen({ tree, warn });\n    }\n"
+new = ""
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "    server = started;\n"
+new = "    server = started;\n    if (options.composition !== undefined && tree instanceof LeafTree) {\n      await options.composition.beforeListen({ tree, warn });\n    }\n"
+
+[[proof]]
+id = "v10"
+test = "ts:src/serve-composition.test.ts > composition 模式：一對起好之後才開始聽（#4369） > beforeListen 回來之前沒在聽、沒印網址；回來之後兩樣都有"
+origin = "harness/apps/harness/src/serve-composition.ts:3"
+behavior = "一對起好之後 serve 才開始聽"
+mutation = "v-pair-after-listen"
+why = "beforeListen 進行中時埠已經在聽"
+at = "src/serve-composition.test.ts:168"
+asserts = 4
+proved = "第 1 個：之前沒在聽"
+
+[[mutation]]
+id = "v-startup-error-wrapped"
+how = "啟動失敗的收尾把原本的錯包成新的錯再拋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "    throw error;\n  }\n\n  log(\n    listening.kind === 'front'"
+new = "    throw new Error('serve 啟動失敗', { cause: error });\n  }\n\n  log(\n    listening.kind === 'front'"
+
+[[proof]]
+id = "v11"
+test = "ts:src/serve-composition.test.ts > composition 模式：一對起好之後才開始聽（#4369） > beforeListen 拋錯：啟動失敗拋原本那個錯、沒在聽、home 鎖放掉"
+origin = "harness/apps/harness/src/serve-run.ts:2864"
+behavior = "啟動失敗時先保住原本的錯，拋出去的就是它"
+mutation = "v-startup-error-wrapped"
+why = "拋出的是包過的新錯，不是原本那個"
+at = "src/serve-composition.test.ts:180"
+asserts = 3
+proved = "第 1 個：拋原本那個錯"
+
+[[mutation]]
+id = "v-no-awaiting-kernel-refusal"
+how = "建對話時漏了「橋還沒接上就拒絕」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "      if (tree.awaitingKernel) {\n        throw new Error('組合行程的橋還沒接上，現在不能建對話');\n      }\n"
+new = ""
+
+[[proof]]
+id = "v12"
+test = "ts:src/serve-composition.test.ts > composition 模式：一對起好之後才開始聽（#4369） > 橋沒接上就開對話：明確拒絕，不組出少掉 v2 列的對話"
+origin = "harness/apps/harness/src/serve-run.ts:2162"
+behavior = "橋接上之前不組對話"
+mutation = "v-no-awaiting-kernel-refusal"
+why = "runStart 沒回錯，組出了少掉 v2 列的對話"
+at = "src/serve-composition.test.ts:198"
+asserts = 2
+proved = "第 1 個：回 error"
+
+[[mutation]]
+id = "v-bridge-lost-no-close"
+how = "橋斷時不收 serve 就叫 exit"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "running.close({ drain: false }).catch(() => undefined),"
+new = "Promise.resolve(),"
+
+[[proof]]
+id = "v13"
+test = "ts:src/serve-composition.test.ts > startServeComposition：一對與 serve 的先後（#4369） > 橋在一對起好之前就斷：照樣聽，之後收 serve 再叫 exit"
+origin = "harness/apps/harness/src/serve-composition.ts:59"
+behavior = "橋斷了要先把 serve 收完才叫 exit"
+mutation = "v-bridge-lost-no-close"
+why = "exit 叫了，但 serve 還在聽"
+at = "src/serve-composition.test.ts:268"
+asserts = 3
+proved = "第 3 個：收完後沒在聽"
+
+[[proof]]
+id = "v14"
+test = "ts:src/serve-composition.test.ts > startServeComposition：一對與 serve 的先後（#4369） > 橋在一對起好之後、serve 交出之前斷：同樣收 serve 再叫 exit"
+origin = "harness/apps/harness/src/serve-composition.ts:59"
+behavior = "serve 交出之前橋斷，一樣收 serve 再叫 exit"
+mutation = "v-bridge-lost-no-close"
+why = "exit 叫了，但埠還在聽"
+at = "src/serve-composition.test.ts:277"
+asserts = 2
+proved = "第 2 個：沒在聽"
+
+[[mutation]]
+id = "v-start-failure-also-exits"
+how = "啟動失敗時橋斷的回呼照樣叫 exit"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "            // 啟動失敗由下面那條處理。\n            () => undefined,"
+new = "            () => input.exit(code),"
+
+[[proof]]
+id = "v15"
+test = "ts:src/serve-composition.test.ts > startServeComposition：一對與 serve 的先後（#4369） > 葉子等 exit 回來才放手（連不上橋）：回呼立刻返回，啟動失敗、不叫 exit"
+origin = "harness/apps/harness/src/serve-composition.ts:135"
+behavior = "啟動失敗時由拋出的錯處理，回呼不叫 exit"
+mutation = "v-start-failure-also-exits"
+why = "exit 被叫了一次"
+at = "src/serve-composition.test.ts:287"
+asserts = 3
+proved = "第 2 個：不叫 exit"
+
+[[proof]]
+id = "v16"
+test = "ts:src/serve-composition.test.ts > startServeComposition：一對與 serve 的先後（#4369） > serve 交出之後橋才斷：收 serve 之後叫 exit"
+origin = "harness/apps/harness/src/serve-composition.ts:59"
+behavior = "serve 交出之後橋斷，收 serve 之後叫 exit"
+mutation = "v-bridge-lost-no-close"
+why = "exit 叫了，但 serve 還在聽"
+at = "src/serve-composition.test.ts:298"
+asserts = 4
+proved = "第 4 個：沒在聽"
+
+[[mutation]]
+id = "v-serve-failure-leaks-pair"
+how = "serve 起不來時漏了收一對"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "  const served = await serving.catch(async (error: unknown) => {\n    await pair?.close();\n"
+new = "  const served = await serving.catch(async (error: unknown) => {\n"
+
+[[proof]]
+id = "v17"
+test = "ts:src/serve-composition.test.ts > startServeComposition：一對與 serve 的先後（#4369） > serve 起不來（埠被佔）：收一對，訊息不怪組合行程"
+origin = "harness/apps/harness/src/serve-composition.ts:84"
+behavior = "拋出時一對已經收掉"
+mutation = "v-serve-failure-leaks-pair"
+why = "埠被佔時一對的 close 沒被叫"
+at = "src/serve-composition.test.ts:315"
+asserts = 3
+proved = "第 3 個：close 叫一次"
+
+[[mutation]]
+id = "v-pair-started-eagerly"
+how = "不等 serve 決定要不要起，先起一對再起 serve"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "  const serving: Promise<RunningServe | undefined> = runServe({"
+new = "  await beforeListen({ tree: undefined as never, warn: () => {} });\n  const serving: Promise<RunningServe | undefined> = runServe({"
+
+[[proof]]
+id = "v18"
+test = "ts:src/serve-composition.test.ts > startServeComposition：一對與 serve 的先後（#4369） > 只問用法（--help）：不起一對"
+origin = "harness/apps/harness/src/serve-composition.ts:81"
+behavior = "--help 只印用法，不起一對"
+mutation = "v-pair-started-eagerly"
+why = "--help 時 start 也被叫了"
+at = "src/serve-composition.test.ts:336"
+asserts = 2
+proved = "第 2 個：start 沒被叫"
+
+[[mutation]]
+id = "v-binary-key-always"
+how = "沒有執行檔位置也帶 binary 這個鍵"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "...(binary !== undefined && { binary }),"
+new = "binary: binary as string,"
+
+[[proof]]
+id = "v19"
+test = "ts:src/serve-composition.test.ts > startServeComposition：一對與 serve 的先後（#4369） > 起一對帶的選項：有執行檔位置與日誌根才帶，沒有就不帶那兩個鍵"
+origin = "none"
+behavior = "解不出的執行檔位置不帶那個鍵，讓 startCliPair 自己往上找"
+mutation = "v-binary-key-always"
+why = "第二次起一對的選項有值是 undefined 的 binary 鍵"
+at = "src/serve-composition.test.ts:373"
+asserts = 6
+proved = "第 3 個：沒有 binary 鍵"
+origin_note = "文件與程式註解沒寫「沒有就不帶鍵」；serve-composition.ts:66 只寫兩者都沒有回 undefined"
+
+[[mutation]]
+id = "v-close-leaks-pair"
+how = "收尾只收 serve，漏了收一對"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-composition.ts"
+old = "      try {\n        await served.close(options);\n      } finally {\n        await pair?.close();\n      }"
+new = "      await served.close(options);"
+
+[[proof]]
+id = "v20"
+test = "ts:src/serve-composition.test.ts > startServeComposition：一對與 serve 的先後（#4369） > 正常收尾：收完 serve 收一對"
+origin = "harness/apps/harness/src/serve-composition.ts:4"
+behavior = "正常收尾收完 serve 要收一對"
+mutation = "v-close-leaks-pair"
+why = "serve 收了，一對的 close 沒被叫"
+at = "src/serve-composition.test.ts:383"
+asserts = 2
+proved = "第 2 個：close 叫一次"
