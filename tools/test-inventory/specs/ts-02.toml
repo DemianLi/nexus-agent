@@ -1321,3 +1321,604 @@ why = "結果照預期；後來只補了 literal_note，改壞不變，重跑"
 [[note]]
 run = "ts-02-0065"
 why = "結果照預期；後來只補了 literal_note，改壞不變，重跑"
+
+# ── front-wire-writer-exit.test.ts（31 條）──
+
+[[mutation]]
+id = "we-dead-socket-is-done"
+how = "連線一出錯就當行程收完了，不等 down"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    limit.start();\n    try {\n      await down;"
+new = "    if (socket !== '') return new Response(null, { status: 204 });\n    limit.start();\n    try {\n      await down;"
+
+[[proof]]
+id = "we-1"
+test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，行程正在收 > down 晚到：刪除等到它才搬，搬完成功"
+origin = "harness/apps/harness/src/front-wire.ts:892"
+behavior = "連線斷了要等監督行程的 down 才算行程沒了"
+mutation = "we-dead-socket-is-done"
+why = "沒等 down，release 立刻算成功，刪除直接搬"
+at = "src/front-wire-writer-exit.test.ts:173"
+asserts = 6
+proved = "第 1 個（stillPending）：down 之前刪除還沒結束"
+at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
+top = "src/front-wire-writer-exit.test.ts:109"
+
+[[mutation]]
+id = "we-activity-error-is-idle"
+how = "activity 問失敗當成閒著"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      const response = await call(threadId, 'activity');"
+new = "      const response = await call(threadId, 'activity').catch(() => undefined);"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    limit.start();\n    try {\n      await down;"
+new = "    if (action === 'activity') throw error;\n    limit.start();\n    try {\n      await down;"
+
+[[proof]]
+id = "we-2a"
+test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，行程正在收 > down 晚到：封存（stopActivity: false）等到它，成功"
+origin = "harness/apps/harness/src/front-wire.ts:892"
+behavior = "不帶 stopActivity 的封存，問在跑沒時連線斷了要等 down"
+mutation = "we-activity-error-is-idle"
+why = "不等 down 就當閒著寫入，封存提早結束；帶 stopActivity 的那條只叫 stop，不受影響"
+at = "src/front-wire-writer-exit.test.ts:195"
+asserts = 5
+proved = "第 1 個（stillPending）：down 之前還沒結束"
+feature = "stopActivity: false（先問在跑沒）"
+at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
+top = "src/front-wire-writer-exit.test.ts:109"
+
+[[mutation]]
+id = "we-stop-not-awaited"
+how = "stop 送出去就不等它"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    stop: async (threadId) => {\n      const response = await call(threadId, 'stop');\n      await response?.body?.cancel();"
+new = "    stop: async (threadId) => {\n      void call(threadId, 'stop').then((response) => response?.body?.cancel());"
+
+[[proof]]
+id = "we-2b"
+test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，行程正在收 > down 晚到：封存（stopActivity: true）等到它，成功"
+origin = "harness/apps/harness/src/thread-organization.ts:284"
+behavior = "帶 stopActivity 的封存要等停完（含連線斷時等 down）"
+mutation = "we-stop-not-awaited"
+why = "沒等 stop，封存提早結束；不帶 stopActivity 的那條不叫 stop，不受影響"
+at = "src/front-wire-writer-exit.test.ts:195"
+asserts = 5
+proved = "第 1 個（stillPending）：down 之前還沒結束"
+feature = "stopActivity: true（寫完再停）"
+at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
+top = "src/front-wire-writer-exit.test.ts:109"
+
+[[mutation]]
+id = "we-access-error-is-none"
+how = "問擁有者失敗當成沒有行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      'access',\n      new WriterExitLimit(),\n    );"
+new = "      'access',\n      new WriterExitLimit(),\n    ).catch(() => undefined);"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    limit.start();\n    try {\n      await down;"
+new = "    if (action === 'access') throw error;\n    limit.start();\n    try {\n      await down;"
+
+[[proof]]
+id = "we-3"
+test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，行程正在收 > down 晚到：問擁有者的也等到它，當成沒有行程"
+origin = "harness/apps/harness/src/front-wire.ts:892"
+behavior = "問擁有者時連線斷了也要等 down"
+mutation = "we-access-error-is-none"
+why = "不等 down 就回 undefined"
+at = "src/front-wire-writer-exit.test.ts:207"
+asserts = 2
+proved = "第 1 個（stillPending）：down 之前還沒答"
+at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
+top = "src/front-wire-writer-exit.test.ts:109"
+
+[[mutation]]
+id = "we-down-already-arrived-fails"
+how = "連線出錯時行程表上已經沒有它，就直接當失敗拋出"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    limit.start();\n    try {\n      await down;"
+new = "    if (supervisor.socketOf(threadId) === undefined) {\n      throw new Error(`thread \"${threadId}\" 的對話行程不在了（${action}）`);\n    }\n    limit.start();\n    try {\n      await down;"
+
+[[proof]]
+id = "we-4"
+test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，行程正在收 > down 在連線斷之前就到：不用再等"
+origin = "harness/apps/harness/src/supervisor-client.ts:278"
+behavior = "down 比連線斷先到時照樣算收完，不用再等"
+mutation = "we-down-already-arrived-fails"
+why = "down 先到、表上已空，被當成失敗，release 拒絕"
+at = "src/front-wire-writer-exit.test.ts:217"
+asserts = 0
+proved = "無斷言：release 兌現（不拋）"
+at_note = "這條沒有 expect；要驗的就是這一行的 release 順利兌現、不用再等，拒絕就是沒做到"
+
+[[mutation]]
+id = "we-no-reask-after-down"
+how = "等到 down 之後沒有再問新行程，直接當沒有行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    response = await askOrAwaitDown(supervisor, forwarder, threadId, action, socket, limit);\n"
+new = "    response = await askOrAwaitDown(supervisor, forwarder, threadId, action, socket, limit);\n    if (response === undefined) return undefined;\n"
+
+[[proof]]
+id = "we-5"
+test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，行程正在收 > down 與新行程的 up 同一批到、路徑相同：對新行程再問一次，回它的答案"
+origin = "harness/apps/harness/src/front-wire.ts:892"
+behavior = "表上又有新行程就再問它，回它的答案"
+mutation = "we-no-reask-after-down"
+why = "不再問，activity 回空陣列"
+at = "src/front-wire-writer-exit.test.ts:225"
+asserts = 3
+proved = "第 2 個：回新行程的答案"
+
+[[mutation]]
+id = "we-expiry-is-success"
+how = "到了時限當成行程收完了（回成功），不拋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "  } catch (error) {\n    limit.start();\n"
+new = "  } catch (error) {\n    if (limit.signal.aborted) return new Response(null, { status: 204 });\n    limit.start();\n"
+
+[[proof]]
+id = "we-6"
+test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，行程正在收 > 新行程不回：還是原本那個時限，到了就失敗"
+origin = "harness/apps/harness/src/front-wire.ts:893"
+behavior = "新行程不回，沿用原本時限，到了就失敗"
+mutation = "we-expiry-is-success"
+why = "到時限後 stop 算成功，ok 是 true"
+at = "src/front-wire-writer-exit.test.ts:235"
+asserts = 3
+proved = "第 3 個：失敗（只證明到了就失敗；沿用原本時限沒有單獨證明）"
+
+[[proof]]
+id = "we-7"
+test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，沒有等到行程收完 > 別條的 down 不算；到時限刪除失敗，對話還在、意圖撤掉"
+origin = "harness/apps/harness/src/front-wire.ts:893"
+behavior = "到 limit 沒等到 down 要拋，不當成行程沒了"
+mutation = "we-expiry-is-success"
+why = "到時限後 release 算成功，刪除照搬"
+at = "src/front-wire-writer-exit.test.ts:247"
+asserts = 4
+proved = "第 2 個：刪除失敗（到時限那一半）"
+
+[[proof]]
+id = "we-8"
+test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，沒有等到行程收完 > 封存不帶 stopActivity：到時限失敗，沒有封存"
+origin = "harness/apps/harness/src/thread-organization.ts:270"
+behavior = "問不到在跑沒就不封存"
+mutation = "we-activity-error-is-idle"
+why = "問失敗當閒著，封存寫下去"
+at = "src/front-wire-writer-exit.test.ts:261"
+asserts = 2
+proved = "第 1 個：封存失敗"
+
+[[mutation]]
+id = "we-channel-loss-is-down"
+how = "控制通道斷了把等著的都當收完"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (supervisor.gone) throw new SupervisorGoneError();\n      if (action"
+new = "      if (action"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = "    for (const waiter of [...this.#downWaiters]) waiter.reject(error);"
+new = "    for (const waiter of [...this.#downWaiters]) waiter.resolve();"
+
+[[proof]]
+id = "we-9"
+test = "ts:src/front-wire-writer-exit.test.ts > 連線斷了，沒有等到行程收完 > 等的時候控制通道斷了：不等到時限就失敗，不搬檔"
+origin = "harness/apps/harness/src/front-wire.ts:893"
+behavior = "控制通道斷了要拋，不當成行程沒了"
+mutation = "we-channel-loss-is-down"
+why = "通道斷被當成收完、空表當成沒有行程，刪除照搬"
+at = "src/front-wire-writer-exit.test.ts:271"
+asserts = 3
+proved = "第 2 個：刪除失敗"
+
+[[mutation]]
+id = "we-no-wait-for-starting"
+how = "沒有 socket 就當沒有行程，漏看還在載入的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (action !== 'release' || !supervisor.starting(threadId)) return undefined;"
+new = "      return undefined;"
+
+[[proof]]
+id = "we-10"
+test = "ts:src/front-wire-writer-exit.test.ts > 要了行程、還沒 up > 刪除等它起來、請它放手才搬，不另外要行程"
+origin = "harness/apps/harness/src/front-wire.ts:895"
+behavior = "release 碰到還在載入的行程要等它起來"
+mutation = "we-no-wait-for-starting"
+why = "不等就往下搬"
+at = "src/front-wire-writer-exit.test.ts:292"
+asserts = 6
+proved = "第 1 個（stillPending）：起來之前刪除沒結束"
+at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
+top = "src/front-wire-writer-exit.test.ts:109"
+
+[[mutation]]
+id = "we-failed-start-throws"
+how = "等的行程沒起來時當錯誤拋出"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      await supervisor.ensure(threadId, 'read-only', limit.signal);\n"
+new = "      const outcome = await supervisor.ensure(threadId, 'read-only', limit.signal);\n      if (outcome.type !== 'up') throw new Error(`thread \"${threadId}\" 的行程沒起來`);\n"
+
+[[proof]]
+id = "we-11"
+test = "ts:src/front-wire-writer-exit.test.ts > 要了行程、還沒 up > 沒起來：照沒有行程，刪得掉"
+origin = "harness/apps/harness/src/front-wire.ts:895"
+behavior = "行程沒起來照沒有行程，刪得掉"
+mutation = "we-failed-start-throws"
+why = "刪除被拒絕"
+at = "src/front-wire-writer-exit.test.ts:306"
+asserts = 2
+proved = "刪除兌現（不拋）"
+at_note = "這一行等刪除兌現，要驗的就是「刪得掉」，拒絕就是刪不掉"
+
+[[mutation]]
+id = "we-start-timeout-is-none"
+how = "等行程起來逾時當成沒有行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      await supervisor.ensure(threadId, 'read-only', limit.signal);\n"
+new = "      try {\n        await supervisor.ensure(threadId, 'read-only', limit.signal);\n      } catch {\n        return undefined;\n      }\n"
+
+[[proof]]
+id = "we-12"
+test = "ts:src/front-wire-writer-exit.test.ts > 要了行程、還沒 up > 一直沒起來：到時限失敗，不搬檔"
+origin = "harness/apps/harness/src/front-wire.ts:893"
+behavior = "一直沒起來到時限要失敗"
+mutation = "we-start-timeout-is-none"
+why = "逾時被當成沒有行程，刪除照搬"
+at = "src/front-wire-writer-exit.test.ts:314"
+asserts = 1
+proved = "第 1 個：刪除失敗"
+
+[[mutation]]
+id = "we-activity-rejects-starting"
+how = "問在跑沒碰到還在載入的行程時當錯誤"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (action !== 'release' || !supervisor.starting(threadId)) return undefined;"
+new = "      if (action !== 'release' && supervisor.starting(threadId)) throw new Error('行程還在載入');\n      if (!supervisor.starting(threadId)) return undefined;"
+
+[[proof]]
+id = "we-13"
+test = "ts:src/front-wire-writer-exit.test.ts > 要了行程、還沒 up > 封存問的照沒有行程，不等"
+origin = "harness/apps/harness/src/front-wire.ts:895"
+behavior = "其餘動作碰到載入中的照沒有行程算"
+mutation = "we-activity-rejects-starting"
+why = "activity 拋錯，拿不到空陣列"
+at = "src/front-wire-writer-exit.test.ts:320"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "we-14"
+test = "ts:src/front-wire-writer-exit.test.ts > 控制通道 > 先斷、連線後斷：不當成行程沒了，刪除失敗"
+origin = "harness/apps/harness/src/front-wire.ts:893"
+behavior = "控制通道先斷、連線後斷，不當成行程沒了"
+mutation = "we-channel-loss-is-down"
+why = "刪除照搬，ok 是 true"
+at = "src/front-wire-writer-exit.test.ts:331"
+asserts = 2
+proved = "第 1 個：刪除失敗"
+
+[[mutation]]
+id = "we-gone-table-is-empty"
+how = "行程表空的就當沒有行程，沒看控制通道斷了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "      if (supervisor.gone) throw new SupervisorGoneError();\n      if (action"
+new = "      if (action"
+
+[[proof]]
+id = "we-15"
+test = "ts:src/front-wire-writer-exit.test.ts > 控制通道 > 問之前就斷了：行程表是空的也不當成沒有行程"
+origin = "harness/apps/harness/src/front-wire.ts:893"
+behavior = "控制通道斷了，空的行程表不代表沒有行程"
+mutation = "we-gone-table-is-empty"
+why = "回空陣列而不是拋"
+at = "src/front-wire-writer-exit.test.ts:339"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "we-default-limit-9s"
+how = "預設時限寫成跟監督行程收行程一樣的 9 秒"
+[[mutation.edits]]
+path = "harness/apps/harness/src/writer-exit-limit.ts"
+old = "export const WRITER_EXIT_TIMEOUT_MS = 12_000;"
+new = "export const WRITER_EXIT_TIMEOUT_MS = 9_000;"
+
+[[proof]]
+id = "we-16"
+test = "ts:src/front-wire-writer-exit.test.ts > 時限與收尾 > 預設 12 秒，比監督行程收一個行程的 9 秒長"
+origin = "harness/apps/harness/src/writer-exit-limit.ts:8"
+behavior = "預設時限要比監督行程收行程的 9 秒長"
+mutation = "we-default-limit-9s"
+why = "常數不是 12000"
+at = "src/front-wire-writer-exit.test.ts:347"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "we-limit-starts-before-send"
+how = "送請求之前就開始計時"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "  const down = supervisor.nextDown(threadId, waiting.signal);"
+new = "  limit.start();\n  const down = supervisor.nextDown(threadId, waiting.signal);"
+
+[[proof]]
+id = "we-17"
+test = "ts:src/front-wire-writer-exit.test.ts > 時限與收尾 > 連得上、只是答得久：不算進時限"
+origin = "harness/apps/harness/src/writer-exit-limit.ts:13"
+behavior = "第一次要等的時候才開始計時"
+mutation = "we-limit-starts-before-send"
+why = "時限 100 毫秒、回答要 400 毫秒，被中止"
+at = "src/front-wire-writer-exit.test.ts:355"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "we-down-wait-not-cancelled"
+how = "問到答案之後漏了中止對 down 的等待"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "    waiting.abort();\n  }\n}"
+new = "  }\n}"
+
+[[proof]]
+id = "we-18"
+test = "ts:src/front-wire-writer-exit.test.ts > 時限與收尾 > 問到答案之後不再等 down"
+origin = "harness/apps/harness/src/front-wire.ts:937"
+behavior = "問到了就不再等 down"
+mutation = "we-down-wait-not-cancelled"
+why = "訊號沒中止"
+at = "src/front-wire-writer-exit.test.ts:362"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "we-nonstop-writes-stale-state"
+how = "不帶 stopActivity 的封存在問之前抓狀態，等完拿舊的寫回去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-organization.ts"
+old = "    if (deps.stopActivity !== true) {\n      const activity"
+new = "    let before: OrganizationState | undefined;\n    if (deps.stopActivity !== true) {\n      before = this.#state;\n      const activity"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-organization.ts"
+old = "      await this.#commit({\n        pinnedThreadIds: this.#state.pinnedThreadIds.filter((id) => id !== threadId),\n        archivedThreadIds: [...this.#state.archivedThreadIds, threadId],"
+new = "      const from = before ?? this.#state;\n      await this.#commit({\n        pinnedThreadIds: from.pinnedThreadIds.filter((id) => id !== threadId),\n        archivedThreadIds: [...from.archivedThreadIds, threadId],"
+
+[[proof]]
+id = "we-19a"
+test = "ts:src/front-wire-writer-exit.test.ts > 時限與收尾 > 一條封存（stopActivity: false）在等的時候，別條照樣釘選與封存"
+origin = "harness/apps/harness/src/thread-organization.ts:270"
+behavior = "等的時候別條的釘選與封存照做、不被蓋掉"
+mutation = "we-nonstop-writes-stale-state"
+why = "等完寫回問之前的狀態，b 的釘選與 c 的封存被蓋掉；stopActivity: true 不走這一支"
+at = "src/front-wire-writer-exit.test.ts:384"
+asserts = 4
+proved = "第 2 個：b 的釘選還在"
+feature = "stopActivity: false（先問後寫）"
+
+[[mutation]]
+id = "we-stop-path-rewrites-stale-state"
+how = "帶 stopActivity 的封存停完之後再把寫入時的狀態寫一次"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-organization.ts"
+old = "    try {\n      await deps.stop();\n"
+new = "    const after = this.#state;\n    try {\n      await deps.stop();\n      await this.#enqueue(() => this.#commit(after));\n"
+
+[[proof]]
+id = "we-19b"
+test = "ts:src/front-wire-writer-exit.test.ts > 時限與收尾 > 一條封存（stopActivity: true）在等的時候，別條照樣釘選與封存"
+origin = "harness/apps/harness/src/thread-organization.ts:270"
+behavior = "停的時候別條的釘選與封存照做、不被蓋掉"
+mutation = "we-stop-path-rewrites-stale-state"
+why = "停完寫回舊狀態，b 的釘選與 c 的封存被蓋掉；stopActivity: false 不走這一段"
+at = "src/front-wire-writer-exit.test.ts:384"
+asserts = 4
+proved = "第 2 個：b 的釘選還在"
+feature = "stopActivity: true（寫完再停）"
+
+[[mutation]]
+id = "we-lease-expiry-proceeds"
+how = "租約等到時限就照樣往下搬"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-deletion.ts"
+old = "        if (limit === undefined || limit.signal.aborted) throw error;"
+new = "        if (limit?.signal.aborted) return;\n        if (limit === undefined) throw error;"
+
+[[proof]]
+id = "we-20"
+test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 對話行程答了放手、租約一直不放：到時限失敗，不搬檔"
+origin = "harness/apps/harness/src/thread-deletion.ts:793"
+behavior = "到時限還有人握著就失敗"
+mutation = "we-lease-expiry-proceeds"
+why = "到時限放行，刪除成功，不是 SessionAlreadyOwnedError"
+at = "src/front-wire-writer-exit.test.ts:395"
+asserts = 2
+proved = "第 1 個：以 SessionAlreadyOwnedError 失敗"
+
+[[mutation]]
+id = "we-lease-one-retry"
+how = "租約重試一次還拿不到就放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-deletion.ts"
+old = "    for (;;) {\n      try {\n        const lease"
+new = "    let attempts = 0;\n    for (;;) {\n      try {\n        const lease"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-deletion.ts"
+old = "      limit.start();\n      await this.#options.releaseWriter?.(threadId, limit);\n      await new Promise"
+new = "      attempts += 1;\n      if (attempts > 1) return;\n      limit.start();\n      await this.#options.releaseWriter?.(threadId, limit);\n      await new Promise"
+
+[[proof]]
+id = "we-21"
+test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 不搬檔；放掉之後才搬"
+origin = "harness/apps/harness/src/thread-deletion.ts:793"
+behavior = "有人握著租約就一直不搬"
+mutation = "we-lease-one-retry"
+why = "第二次還握著就放行，握著的時候就搬了"
+at = "src/front-wire-writer-exit.test.ts:408"
+asserts = 6
+proved = "第 2 個（stillPending）：還握著時沒結束"
+at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
+top = "src/front-wire-writer-exit.test.ts:109"
+
+[[mutation]]
+id = "we-lease-held-ignored"
+how = "試拿到「有人握著」當成可以往下做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-deletion.ts"
+old = "        if (limit === undefined || limit.signal.aborted) throw error;"
+new = "        if (limit === undefined) throw error;\n        return;"
+
+[[proof]]
+id = "we-22"
+test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 對話行程還在載入：up 晚到，到了再請它放手，放了就搬"
+origin = "harness/apps/harness/src/thread-deletion.ts:793"
+behavior = "還握著就不搬，等行程起來放手"
+mutation = "we-lease-held-ignored"
+why = "握著也搬，沒等 up"
+at = "src/front-wire-writer-exit.test.ts:427"
+asserts = 3
+proved = "第 1 個（stillPending）：up 之前沒結束"
+at_note = "這一行呼叫 stillPending 輔助函式，裡面斷言「到現在還沒有結果」；紅在這裡就是沒等到就做完了"
+top = "src/front-wire-writer-exit.test.ts:109"
+
+[[mutation]]
+id = "we-child-lease-not-awaited"
+how = "子代理的租約沒等就往下搬"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-deletion.ts"
+old = "      if (id !== threadId) await this.#leaseReleased(projectDir, id, threadId, limit);"
+new = "      if (id !== threadId) void this.#leaseReleased(projectDir, id, threadId, limit).catch(() => {});"
+
+[[proof]]
+id = "we-23"
+test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 子代理那份還被握著：整條都不搬，放掉之後一起搬"
+origin = "harness/apps/harness/src/thread-deletion.ts:771"
+behavior = "子代理那份還被握著時整條都不搬"
+mutation = "we-child-lease-not-awaited"
+why = "子代理握著就搬了"
+at = "src/front-wire-writer-exit.test.ts:444"
+asserts = 6
+proved = "第 2 個：握著時三份都沒動"
+
+[[mutation]]
+id = "we-tree-listed-before-lease"
+how = "等主會話的租約之前就先列了子代理（順序寫反）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-deletion.ts"
+old = "    await this.#leaseReleased(projectDir, threadId, threadId, limit);\n    const ids = await sessionTree(projectDir, threadId);\n"
+new = "    const ids = await sessionTree(projectDir, threadId);\n    await this.#leaseReleased(projectDir, threadId, threadId, limit);\n"
+
+[[proof]]
+id = "we-24"
+test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 等租約的時候主對話又長出子代理：一起搬"
+origin = "harness/apps/harness/src/thread-deletion.ts:780"
+behavior = "主會話放了租約之後才列子代理"
+mutation = "we-tree-listed-before-lease"
+why = "等的時候長出來的子代理沒列到，留在原地"
+at = "src/front-wire-writer-exit.test.ts:464"
+asserts = 2
+proved = "第 2 個：子代理一起搬"
+
+[[mutation]]
+id = "we-lease-own-limit"
+how = "等租約另開一個時限，不跟等 down 共用"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-deletion.ts"
+old = "    await this.#leaseReleased(projectDir, threadId, threadId, limit);\n    const ids"
+new = "    await this.#leaseReleased(\n      projectDir,\n      threadId,\n      threadId,\n      limit && new WriterExitLimit(this.#options.writerExitMs),\n    );\n    const ids"
+
+[[proof]]
+id = "we-25"
+test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 一直不放：跟等 down 共用一個時限，到了失敗、不搬檔"
+origin = "harness/apps/harness/src/writer-exit-limit.ts:13"
+behavior = "每段等待共用同一個到期時刻"
+mutation = "we-lease-own-limit"
+why = "租約另算一秒，總共約 1.7 秒"
+at = "src/front-wire-writer-exit.test.ts:475"
+asserts = 3
+proved = "第 2 個：總時間小於 1.6 秒"
+
+[[proof]]
+id = "we-26"
+test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 對話行程答了放手、租約晚一點才放：也等"
+origin = "harness/apps/harness/src/thread-deletion.ts:793"
+behavior = "放手後租約晚一點才放也要等"
+mutation = "we-lease-one-retry"
+why = "第二次還握著就放行，只試兩次"
+at = "src/front-wire-writer-exit.test.ts:484"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "we-lock-error-ignored"
+how = "拿鎖出別的錯時當成可以往下做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-deletion.ts"
+old = "        if (!(error instanceof SessionAlreadyOwnedError)) throw error;"
+new = "        if (!(error instanceof SessionAlreadyOwnedError)) return;"
+
+[[proof]]
+id = "we-27"
+test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 拿鎖出別的錯：不重試，失敗、不搬檔"
+origin = "harness/apps/harness/src/thread-deletion.ts:793"
+behavior = "別的錯往外拋，不搬"
+mutation = "we-lock-error-ignored"
+why = "EIO 被吞掉，刪除成功"
+at = "src/front-wire-writer-exit.test.ts:496"
+asserts = 3
+proved = "第 1 個：以原錯失敗"
+
+[[mutation]]
+id = "we-no-lock-platform-fails"
+how = "拿不到鎖的平台當成失敗"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-deletion.ts"
+old = "        if (!('unavailable' in lease)) await lease.release();"
+new = "        if ('unavailable' in lease) throw new Error('拿不到寫租約');\n        await lease.release();"
+
+[[proof]]
+id = "we-28"
+test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 這個平台沒有鎖：只靠 down，照樣搬"
+origin = "harness/apps/harness/src/thread-deletion.ts:791"
+behavior = "沒有鎖的平台只靠 releaseWriter"
+mutation = "we-no-lock-platform-fails"
+why = "刪除被拒絕"
+at = "src/front-wire-writer-exit.test.ts:509"
+asserts = 2
+proved = "刪除兌現（不拋）"
+at_note = "這一行等刪除兌現，要驗的就是「照樣搬」，拒絕就是沒搬"
+
+[[mutation]]
+id = "we-lock-without-directory"
+how = "沒有會話目錄也去拿鎖"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-deletion.ts"
+old = "    if (!(await exists(sessionDirectory))) return;\n"
+new = ""
+
+[[proof]]
+id = "we-29"
+test = "ts:src/front-wire-writer-exit.test.ts > down 到了，寫租約還被握著 > 只剩舊路徑的檔、沒有會話目錄：不拿鎖，照樣搬"
+origin = "harness/apps/harness/src/thread-deletion.ts:771"
+behavior = "沒有會話目錄就不拿鎖"
+mutation = "we-lock-without-directory"
+why = "去拿鎖就拿不到，刪除失敗"
+at = "src/front-wire-writer-exit.test.ts:519"
+asserts = 1
+proved = "刪除兌現（不拋）"
+at_note = "這一行等刪除兌現，要驗的就是「照樣搬」"
