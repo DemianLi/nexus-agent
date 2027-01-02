@@ -1,0 +1,162 @@
+# rs-05：kernel_cycles／event／grant／graph_log／leaf／optional／permission_sim／policy_table／provides_cap／retry（129 條）。格式見 ../README.md。
+
+# ── kernel_provides_cap.rs ──
+
+[[mutation]]
+id = "declared-name-cap-off-by-one"
+how = "服務名上限比大小寫成大於，多收一個"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/service.rs"
+old = "if names.len() >= MAX_DECLARED_NAMES {"
+new = "if names.len() > MAX_DECLARED_NAMES {"
+
+[[proof]]
+id = "cap-1"
+test = "rs:host/tests/kernel_provides_cap.rs > only_1024_distinct_service_names_can_be_declared"
+origin = "docs/internals/kernel-semantics.md:41"
+behavior = "宣告過的不同服務名有上限 1024，第 1025 個名字的 manifest 被拒"
+mutation = "declared-name-cap-off-by-one"
+why = "滿 1024 個之後還收下第 1025 個，unwrap_err 拿到 Ok 而恐慌"
+at = "host/tests/kernel_provides_cap.rs:22"
+at_note = "`unwrap_err` 就是在驗第 1025 個名字要被拒，紅在這裡即行為本身"
+asserts = 1
+proved = "第 22 行的 unwrap_err（第 1025 個名字要被拒）"
+
+# ── kernel_optional.rs ──
+
+[[mutation]]
+id = "optional-treated-as-required"
+how = "解析不到時不分必填選配，一律算缺依賴"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "Resolve::Missing => missing |= required || self.awaits_candidate(id, &decl.0),"
+new = "Resolve::Missing => missing |= true,"
+
+[[proof]]
+id = "opt-1"
+test = "rs:host/tests/kernel_optional.rs > a_missing_optional_dependency_does_not_stop_the_row_and_a_later_provider_is_bound"
+origin = "docs/internals/kernel-semantics.md:45"
+behavior = "選配依賴綁不到不擋 apply"
+mutation = "optional-treated-as-required"
+why = "缺 counter 的列停在 Pending，第一個 Active 斷言紅"
+at = "host/tests/kernel_optional.rs:88"
+asserts = 7
+proved = "第 1 個：缺選配依賴照樣 Active"
+
+[[mutation]]
+id = "unbound-taken-by-position"
+how = "缺著的依賴名用位置算：以為前幾項就是綁到的那幾項"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "            .map(|(name, _)| name)\n            .filter(|name| !f.committed.iter().any(|(bound, _)| bound == *name))\n            .cloned()"
+new = "            .map(|(name, _)| name)\n            .skip(f.committed.len())\n            .cloned()"
+
+[[proof]]
+id = "opt-2"
+test = "rs:host/tests/kernel_optional.rs > a_missing_optional_before_a_bound_one_does_not_shift_the_names"
+origin = "docs/internals/kernel-semantics.md:45"
+behavior = "缺著的選配依賴排在綁到的前面時，`unbound` 列的還是缺的那個名字"
+mutation = "unbound-taken-by-position"
+why = "unbound 跳過第一項、報出 counter，而缺的是 other"
+at = "host/tests/kernel_optional.rs:114"
+asserts = 3
+proved = "第 2 個：apply 看到的缺名"
+
+[[mutation]]
+id = "waiting-reports-optional-too"
+how = "等待中的缺項清單沒有濾掉選配依賴"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                    .filter(|(name, _)| !f.optional(name))\n                    .filter(|decl|"
+new = "                    .filter(|decl|"
+
+[[proof]]
+id = "opt-3"
+test = "rs:host/tests/kernel_optional.rs > a_missing_required_dependency_still_waits_and_only_it_is_reported"
+origin = "docs/internals/kernel-semantics.md:45"
+behavior = "缺必填依賴時停在等待，回報的缺項只有必填的那個"
+mutation = "waiting-reports-optional-too"
+why = "缺項清單多了選配的 other"
+at = "host/tests/kernel_optional.rs:127"
+asserts = 2
+proved = "第 1 個：Waiting 只列 counter"
+
+[[mutation]]
+id = "published-names-not-notified"
+how = "提交切換發佈候選的服務之後忘了通知依賴這個名字的 fiber"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        for name in names {\n            self.notify_name(name);\n        }"
+new = "        let _ = names;"
+
+[[proof]]
+id = "opt-4"
+test = "rs:host/tests/kernel_optional.rs > an_optional_consumer_commits_without_its_provider_and_rebinds_when_one_is_committed"
+origin = "docs/internals/kernel-semantics.md:45"
+behavior = "選配消費者先不帶提供者提交，之後提交提供者時重載接上"
+mutation = "published-names-not-notified"
+why = "提供者切換後消費者沒被叫醒，一直沒重載，讀到的序列少了 Some(7)"
+at = "host/tests/kernel_optional.rs:155"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "optional-truthiness"
+how = "optional 不驗型別，只認 true，其他值一律當 false"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "let optional = f.opt_bool(\"optional\").map_err(at)?.unwrap_or(false);"
+new = "let optional = matches!(f.value(\"optional\"), Some(Value::Bool(true)));"
+
+[[proof]]
+id = "opt-5"
+test = "rs:host/tests/kernel_optional.rs > a_manifest_carries_optional_and_refuses_a_non_boolean"
+origin = "docs/internals/kernel-semantics.md:41"
+behavior = "manifest 的 inject 項 `optional` 必須是布林，其他型別整份拒絕"
+mutation = "optional-truthiness"
+why = "`optional: 1` 被收下當 false"
+origin_note = "第 41 行列的是 manifest 的拒收條件，沒逐一寫 optional 的型別；第 45 行寫 optional 是布林旗標"
+at = "host/tests/kernel_optional.rs:173"
+asserts = 2
+proved = "第 2 個：非布林要拒"
+
+# ── kernel_policy_table.rs ──
+
+[[mutation]]
+id = "policy-last-rule-wins"
+how = "政策表有多列符合時取最後一列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "            .rules\n            .iter()\n            .find(|rule| {"
+new = "            .rules\n            .iter()\n            .rev()\n            .find(|rule| {"
+
+[[proof]]
+id = "pt-1"
+test = "rs:host/tests/kernel_policy_table.rs > every_small_policy_table_answers_like_the_model"
+origin = "docs/internals/kernel-semantics.md:70"
+behavior = "小範圍內每一張政策表的答案都跟手寫模型一樣，含多列符合取第一列"
+mutation = "policy-last-rule-wins"
+why = "兩列都符合的表，准的方法反了，跟模型對不上的題數大於 0"
+at = "host/tests/kernel_policy_table.rs:483"
+asserts = 6
+rows = 5
+proved = "第 4 個：跟正確模型零差異"
+
+[[mutation]]
+id = "delegator-seal-ignored"
+how = "封住只查宿主組出來的列以外的 fiber，委派者自己被封住不查"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/grant.rs"
+old = "        if self.is_sealed(id) {\n            return Err(KernelError::Expired);\n        }\n        let not_granted"
+new = "        if self.is_sealed(id) && !self.host_authored(id) {\n            return Err(KernelError::Expired);\n        }\n        let not_granted"
+
+[[proof]]
+id = "pt-2"
+test = "rs:host/tests/kernel_policy_table.rs > sealing_only_the_delegator_expires_the_childs_grant_before_the_next_run"
+origin = "docs/internals/kernel-semantics.md:76"
+behavior = "只封住委派者的前綴，子的委派授權當下就回 Expired，不等下一次 run"
+mutation = "delegator-seal-ignored"
+why = "委派鏈往上查到父時不看父被封住，子仍拿到授權"
+at = "host/tests/kernel_policy_table.rs:526"
+asserts = 4
+proved = "第 4 個：子的 authorize 回 Expired"
