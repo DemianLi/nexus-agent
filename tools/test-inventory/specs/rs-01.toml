@@ -552,3 +552,239 @@ why = "第二種改壞（`Receipts::disconnected` 空掉）一樣紅在輔助函
 [[note]]
 run = "rs-01-0031"
 why = "第三種改壞也一樣紅在 `refused`（outcome_choice.rs:337）。三種都紅了、紅的也是它要驗的那一步，但 `host/` 套件的回溯路徑跟名單對不上，`at` 取不到測試自己的行（:576）。留著給覆核的人"
+
+# ── composition/questions.rs ──
+
+[[mutation]]
+id = "qs-1-m"
+how = "十六進位沒有補零到兩位"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "{byte:02x}"
+new = "{byte:x}"
+
+[[proof]]
+id = "qs-1"
+test = "rs:host/src/lib.rs > composition::questions::tests::the_question_id_is_the_random_bytes_in_lowercase_hex"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:69"
+behavior = "編號是 `random` 的 32 個小寫十六進位字元"
+mutation = "qs-1-m"
+why = "小於 0x10 的位元組只剩一個字元"
+at = "host/src/composition/questions.rs:255"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "qs-2-m"
+how = "後來不一樣的回答也回 Repeated，沒有告訴對方記下的是什麼"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "Some(first) if *first == choices => UnknownOutcome::Repeated,"
+new = "Some(first) if !first.is_empty() => UnknownOutcome::Repeated,"
+
+[[proof]]
+id = "qs-2"
+test = "rs:host/src/lib.rs > composition::questions::tests::the_first_answer_is_kept_and_later_ones_are_told_what_it_was"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:3"
+behavior = "第一份收得下的回答定案，之後不同的回答回 Answered 並帶記下的選擇"
+mutation = "qs-2-m"
+why = "不同的回答拿到 Repeated"
+at = "host/src/composition/questions.rs:270"
+asserts = 5
+proved = "迴圈第 1 筆：晚到的不同回答拿到記下的選擇"
+rows = 2
+
+[[mutation]]
+id = "qs-3-m"
+how = "只擋筆數不夠的，多出來的沒擋"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "if answers.len() != self.items.len() {"
+new = "if answers.len() < self.items.len() {"
+
+[[proof]]
+id = "qs-3"
+test = "rs:host/src/lib.rs > composition::questions::tests::a_list_that_is_not_exactly_the_question_is_stale_and_changes_nothing"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:4"
+behavior = "回答要剛好是那一題的清單，整份一起收或一起拒"
+mutation = "qs-3-m"
+why = "多一筆的那一份被收下"
+at = "host/src/composition/questions.rs:294"
+asserts = 6
+proved = "迴圈裡多一筆的那一份是 stale"
+rows = 7
+
+[[mutation]]
+id = "qs-4-m"
+how = "同一份回答第二次到時又回 Recorded"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "Some(first) if *first == choices => UnknownOutcome::Repeated,"
+new = "Some(first) if *first == choices => UnknownOutcome::Recorded,"
+
+[[proof]]
+id = "qs-4"
+test = "rs:host/src/lib.rs > composition::questions::tests::the_same_answer_from_another_interrupt_is_a_repeat"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:110"
+behavior = "不記中斷編號：從哪一顆中斷答都是同一題，同一份第二次是 Repeated"
+mutation = "qs-4-m"
+why = "第二顆中斷送同一份拿到 Recorded。回答裡本來就不比中斷編號，要分中斷的錯得另加紀錄，所以改壞落在「同一份是重複」這一半"
+at = "host/src/composition/questions.rs:324"
+asserts = 3
+proved = "第 2 個：另一顆中斷是 Repeated"
+
+[[mutation]]
+id = "qs-5-m"
+how = "只有同一個呼叫再來才回原題，別的呼叫不併進去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "question.items.len() == items.len() && items.iter().all"
+new = "question.currents.contains(&current) && question.items.len() == items.len() && items.iter().all"
+
+[[proof]]
+id = "qs-5"
+test = "rs:host/src/lib.rs > composition::questions::tests::two_calls_stopped_by_the_same_list_share_one_question"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:71"
+behavior = "清單相同的未答題，另一個呼叫併進同一題"
+mutation = "qs-5-m"
+why = "第二個呼叫拿不到原題編號，回 None"
+at = "host/src/composition/questions.rs:332"
+asserts = 4
+proved = "迴圈第 1 筆：另一個呼叫拿到同一題"
+rows = 3
+
+[[mutation]]
+id = "qs-6-m"
+how = "找可併的題時沒濾掉答過的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "let mut waiting = self.0.iter_mut().filter(|q| q.choices.is_none());"
+new = "let mut waiting = self.0.iter_mut();"
+
+[[proof]]
+id = "qs-6"
+test = "rs:host/src/lib.rs > composition::questions::tests::an_answered_question_is_not_reused_for_the_same_list"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:71"
+behavior = "只有還沒答的題可以併；答過的同清單開新題"
+mutation = "qs-6-m"
+why = "開出來回的是舊編號"
+at = "host/src/composition/questions.rs:360"
+asserts = 3
+proved = "第 1 個：新編號跟舊的不同"
+
+[[mutation]]
+id = "qs-7-m"
+how = "整份讀不到的那一筆不算跟同一份裡的呼叫重疊"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "log == other_log && (seq == other_seq || whole(self) || whole(other))"
+new = "log == other_log && seq == other_seq"
+
+[[proof]]
+id = "qs-7"
+test = "rs:host/src/lib.rs > composition::questions::tests::a_list_that_overlaps_a_waiting_question_does_not_open"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:71"
+behavior = "清單跟還沒答的題部分重疊就不開"
+mutation = "qs-7-m"
+why = "`unreadable(\"a\")` 開得出來"
+at = "host/src/composition/questions.rs:378"
+asserts = 7
+proved = "迴圈第 5 筆：整份讀不到的跟已問過的重疊"
+rows = 5
+
+[[mutation]]
+id = "qs-8-m"
+how = "查同鍵時比成整筆內容"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "items[..at].iter().any(|i| i.key() == item.key());"
+new = "items[..at].iter().any(|i| i == item);"
+
+[[proof]]
+id = "qs-8"
+test = "rs:host/src/lib.rs > composition::questions::tests::an_empty_or_ambiguous_list_does_not_open"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:72"
+behavior = "清單是空的或有兩筆同鍵就不開"
+mutation = "qs-8-m"
+why = "`unreadable(\"a\")` 和 `a` 第 0 行同鍵但內容不同，被開出來"
+at = "host/src/composition/questions.rs:404"
+asserts = 1
+proved = "迴圈第 3 筆"
+rows = 3
+
+[[mutation]]
+id = "qs-9-m"
+how = "漏了擋讀不到的日誌選「再做一次」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "(!redo_unread).then_some(answer.choice)"
+new = "Some(answer.choice).filter(|_| true || redo_unread)"
+
+[[proof]]
+id = "qs-9"
+test = "rs:host/src/lib.rs > composition::questions::tests::a_log_that_cannot_be_read_can_be_done_or_stopped_but_not_redone"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:26"
+behavior = "讀不到的那一筆不能選再做一次"
+mutation = "qs-9-m"
+why = "帶 Redo 的那一份被收下"
+at = "host/src/composition/questions.rs:415"
+asserts = 4
+proved = "迴圈第 1 筆的第 1 個：redo 是 stale"
+rows = 2
+
+[[mutation]]
+id = "qs-10-m"
+how = "回答對清單時只比日誌、沒比序號"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "answers.iter().find(|answer| key(answer) == item.key())?;"
+new = "answers.iter().find(|answer| key(answer).0 == item.key().0)?;"
+
+[[proof]]
+id = "qs-10"
+test = "rs:host/src/lib.rs > composition::questions::tests::the_same_call_id_in_two_questions_is_told_apart"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:30"
+behavior = "一筆用日誌與序號認，呼叫編號相同也分得開"
+mutation = "qs-10-m"
+why = "`a` 第 5 行的回答被第 1 題收下"
+at = "host/src/composition/questions.rs:435"
+asserts = 4
+proved = "第 1 個：別題的那一筆是 stale"
+
+[[mutation]]
+id = "qs-11-m"
+how = "清空時只清答過的，還沒答的留著"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "        self.0.clear();\n"
+new = "        self.0.retain(|q| q.choices.is_none());\n"
+
+[[proof]]
+id = "qs-11"
+test = "rs:host/src/lib.rs > composition::questions::tests::after_a_clear_the_old_id_is_stale_even_with_the_same_list_open_again"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:140"
+behavior = "clear 之後舊編號一律 stale"
+mutation = "qs-11-m"
+why = "舊題還在，拿舊編號答得到 Recorded"
+at = "host/src/composition/questions.rs:460"
+asserts = 2
+proved = "第 1 個：舊編號是 stale"
+
+[[mutation]]
+id = "qs-12-m"
+how = "滿了丟的是最晚開的那一題答過的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "self.0.iter().position(|q| q.choices.is_some())?;"
+new = "self.0.iter().rposition(|q| q.choices.is_some())?;"
+
+[[proof]]
+id = "qs-12"
+test = "rs:host/src/lib.rs > composition::questions::tests::a_full_book_drops_the_oldest_answered_question_and_never_a_waiting_one"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:73"
+behavior = "滿了丟最早開的那一題答過的"
+mutation = "qs-12-m"
+why = "丟掉的是第 7 題，第 3 題還在"
+at = "host/src/composition/questions.rs:487"
+asserts = 7
+proved = "最早開的答過題被丟掉"
