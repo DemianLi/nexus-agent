@@ -43,6 +43,80 @@ def reference_lines(text: str) -> int:
     return sum(1 for line in text.split('\n') if DSH.search(line))
 
 
+# 行程內起服務的測試：清單在這個檔，一檔一筆 `"路徑": "理由"`；改名（原檔不在了）寫成 `{"reason": 理由, "from": base 清單上已經拿掉的那一筆}`。
+SERVE_LIST = '.github/serve-in-process-tests.json'
+SERVE_DIR = 'apps/harness/'
+SERVE_ENTRY = re.compile(
+    r'\b(?:runServe|startServeUnderTest|startScriptedServe|runServePhases|runServeDriver|startReplayServe|refreshScenario'
+    r'|startBenchServe|startEmbedServe(?:From)?|startMeasuredServe(?:From)?|runEmbedEval'
+    r'|startServeComposition|serveMain|EMBED_SERVE_ENTRY|MEASURED_SERVE_ENTRY|serveEntryArgv)\b'
+)
+# `per-thread.fixture` 的 `start` 收 `single`：起行程內那一台。
+SERVE_SINGLE = re.compile(r'''\bsingle\b\s*[:,}]|['"]single['"]\s*:''')
+SERVE_SINGLE_OWNER = re.compile(r'per-thread\.fixture')
+# 起行程內那一台的子行程入口與 fixture，用檔名引用，寫在字串裡。
+SERVE_MODULE = re.compile(r'serve-in-process|checkpoint-depth-cold\.fixture|serve-composition\.fixture')
+# 入口自己、包一層的 fixture、產品與量測工具。不在這裡也不在清單上的檔用到入口就紅，所以新包一層的 fixture 也擋得住。
+SERVE_ENTRY_OWNERS = frozenset(f'{SERVE_DIR}{name}' for name in (
+    'bench/bench-serve.ts',
+    'src/checkpoint-depth-cold.fixture.ts',
+    'src/conversation-process.ts',
+    'src/eval/citation/citation-cli.ts',
+    'src/eval/embed-context/embed-context-cli.ts',
+    'src/eval/embed-serve.ts',
+    'src/eval/honesty/honesty-cli.ts',
+    'src/eval/host-tools/host-tools-cli.ts',
+    'src/front-process.ts',
+    'src/log-derived-history.fixture.ts',
+    'src/measure/mcp-pool-driver.ts',
+    'src/measure/switch-footprint-3980-driver.ts',
+    'src/measure/switch-footprint-3980.ts',
+    'src/measure/ws-deflate-cli.ts',
+    'src/measure/ws-deflate.ts',
+    'src/per-thread.fixture.ts',
+    'src/scripted-serve.ts',
+    'src/serve-composition.fixture.ts',
+    'src/serve-composition.ts',
+    'src/serve-in-process.ts',
+    'src/serve-run.ts',
+    'src/serve-spawn-lint.mjs',
+    'src/serve-under-test.fixture.ts',
+    'src/serve.ts',
+    'src/snapshot/harness.ts',
+    'src/snapshot/record.ts',
+    'src/snapshot/refresh.ts',
+))
+TOKEN = re.compile(
+    r'''(?P<quoted>'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*")|(?P<template>`(?:\\.|[^`\\])*`)|(?P<comment>/\*.*?\*/|//[^\n]*)''',
+    re.DOTALL,
+)
+
+
+def serves_in_process(text: str) -> bool:
+    code = TOKEN.sub(lambda m: m[0] if m['template'] else ' ', text)
+    uncommented = TOKEN.sub(lambda m: ' ' if m['comment'] else m[0], text)
+    return bool(
+        SERVE_ENTRY.search(code)
+        or SERVE_MODULE.search(uncommented)
+        or SERVE_SINGLE_OWNER.search(uncommented) and SERVE_SINGLE.search(uncommented)
+    )
+
+
+def serve_users(root: Path, files: list[str]) -> set[str]:
+    found = set()
+    for path in files:
+        name = canonical(path)
+        if not name.startswith(SERVE_DIR) or not name.endswith(SCRIPT_SOURCES) or name in SERVE_ENTRY_OWNERS:
+            continue
+        try:
+            text = (root / path).read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError):
+            continue
+        if serves_in_process(text):
+            found.add(path)
+    return found
+
+
 RULES = {
     'dsh': '程式碼裡的 dsh 引用',
     'narrative': '註解裡的變更敘事用語',
@@ -113,6 +187,71 @@ def compare(
         for key, b in sorted(want.items()):
             if b > before.get(key, 0):
                 errors.append(f'{label}：{key} 的基準從 {before.get(key, 0)} 調高到 {b}。基準只能降。')
+    return errors
+
+
+def unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    seen = dict(pairs)
+    if len(seen) != len(pairs):
+        raise BaselineError(f'{SERVE_LIST} 有重複的檔名。')
+    return seen
+
+
+def parse_serve_list(text: str, label: str) -> dict[str, str | None]:
+    """每一筆的檔名對它的 `from`；沒寫就是 None。"""
+    try:
+        data = json.loads(text, object_pairs_hook=unique_keys)
+    except json.JSONDecodeError as e:
+        raise BaselineError(f'{label} 不是合法的 JSON：{e}') from e
+    if not isinstance(data, dict):
+        raise BaselineError(f'{label} 要是檔名對理由的物件。')
+    origins: dict[str, str | None] = {}
+    for path, entry in data.items():
+        fields = entry if isinstance(entry, dict) else {'reason': entry}
+        reason, origin = fields.get('reason'), fields.get('from')
+        if not isinstance(reason, str) or not reason.strip():
+            raise BaselineError(f'{label} 的 {path} 沒寫理由。')
+        if not set(fields) <= {'reason', 'from'} or not isinstance(origin, str | None):
+            raise BaselineError(f'{label} 的 {path} 只收 reason 與 from，兩個都是字串。')
+        origins[path] = origin
+    return origins
+
+
+def read_serve_list(root: Path) -> dict[str, str | None]:
+    path = root / SERVE_LIST
+    if path.is_symlink() or not path.is_file():
+        raise BaselineError(f'{SERVE_LIST} 不在或不是一般檔。')
+    return parse_serve_list(path.read_text(encoding='utf-8'), SERVE_LIST)
+
+
+def serve_list_at(root: Path, rev: str) -> dict[str, str | None] | None:
+    entries = tree_entries(root, rev, SERVE_LIST)
+    if not entries:
+        print(f'{rev} 還沒有 {SERVE_LIST}，略過「清單只能變少」的比對。')
+        return None
+    return parse_serve_list(regular_blob(root, rev, entries[0]), f'{rev}:{SERVE_LIST}')
+
+
+def compare_serve_list(
+    users: set[str], listed: dict[str, str | None], base: dict[str, str | None] | None
+) -> list[str]:
+    errors = [
+        f'{path} 用了行程內起服務的入口。測試改用 `startShippedServe`（shipped-serve.fixture.ts）；'
+        f'產品或工具才加進 {SCRIPT} 的 SERVE_ENTRY_OWNERS。'
+        for path in sorted(users - set(listed))
+    ]
+    errors += [f'{path} 沒有用到行程內的入口，從 {SERVE_LIST} 拿掉。' for path in sorted(set(listed) - users)]
+    if base is None:
+        return errors
+    spent: set[str] = set()
+    for path in sorted(set(listed) - set(base)):
+        origin = listed[path]
+        if origin is None:
+            errors.append(f'{SERVE_LIST} 多了 {path}。清單只能變少；改名就寫 from，指向拿掉的那一筆。')
+        elif origin not in base or origin in listed or origin in spent:
+            errors.append(f'{SERVE_LIST} 的 {path}：from 的 {origin} 要在 base 的清單上、這一版已經拿掉，而且只能用一次。')
+        else:
+            spent.add(origin)
     return errors
 
 
@@ -259,7 +398,8 @@ def main() -> int:
     parser.add_argument('--base', help='基準不能比這一版高')
     args = parser.parse_args()
 
-    actual = measure(ROOT, tracked(ROOT))
+    files = tracked(ROOT)
+    actual = measure(ROOT, files)
     if args.write:
         changed = write_baseline(ROOT, actual)
         print(f'已更新 {len(changed)} 個基準檔。' + ''.join(f'\n  {c}' for c in changed))
@@ -267,21 +407,24 @@ def main() -> int:
 
     try:
         baseline = read_baseline(ROOT)
+        listed = read_serve_list(ROOT)
         base = None
+        base_list = None
         if args.base is not None:
             if not args.base.strip():
                 raise BaselineError('--base 是空字串，沒有可比的版本。')
             base = baseline_at(ROOT, args.base)
+            base_list = serve_list_at(ROOT, args.base)
     except BaselineError as e:
         print(f'::error::{e}')
         return 1
-    errors = compare(actual, baseline, base)
+    errors = compare(actual, baseline, base) + compare_serve_list(serve_users(ROOT, files), listed, base_list)
     for e in errors:
         print(f'::error::{e}')
     if errors:
         return 1
     totals = '、'.join(f'{label} {sum(actual[rule].values())} 處' for rule, label in RULES.items())
-    print(f'只降不升的計數通過：{totals}。')
+    print(f'只降不升的計數通過：{totals}、行程內起服務的測試 {len(listed)} 檔。')
     return 0
 
 

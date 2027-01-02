@@ -3,7 +3,7 @@
  * 上一次組裝或重讀還掛著、這一次掉了；起點是啟動那一份的結果。
  *
  * 這一檔量 `createThreadPluginList` 的記憶本身（不經 serve）：`noteDropped` 與 `noteAssemblyFailure`
- * 回傳的新掉的列 id、重讀交給記錄器的 `newlyDropped`。端到端的版本在 `serve-plugin-failed-record.test.ts`。
+ * 回傳的新掉的列 id、重讀交給記錄器的 `newlyDropped`。端到端的版本在 `per-thread.integration.serve-plugin-failed-record.test.ts`。
  */
 
 import { chmodSync } from 'node:fs';

@@ -22,7 +22,7 @@ import { foldTurn, serveClient } from './fixtures.js';
 import { freePort } from './free-port.fixture.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
-import { spawnServe, stopServe } from './spawn-serve.js';
+import { servePid, spawnServe, stopServe } from './spawn-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe, RunServeOptions } from './serve-run.js';
 
@@ -59,6 +59,11 @@ const PORTABLE = new Set(['argv', 'cwd', 'log', 'env']);
 /** per-thread 底下拿得到的那幾樣。 */
 export type ServeUnderTest = Pick<RunningServe, 'url' | 'home' | 'close'> & Partial<RunningServe>;
 
+/** per-thread 起的那一台，多一個 serve 的 pid：`execve` 換了程式不換 pid，所以也是監督行程的。 */
+export type PerThreadServe = ServeUnderTest & { readonly pid: number };
+
+const TSX_LOADER = ['--import', import.meta.resolve('tsx')];
+
 export function processModelPatch(
   supervisor: string,
   env: Readonly<Record<string, string | undefined>>,
@@ -83,8 +88,15 @@ function startPerThread(options: RunServeOptions): Promise<ServeUnderTest | unde
 /** per-thread 那一支；起哪支腳本、等多久由呼叫方給。 */
 export async function startPerThreadFrom(
   options: RunServeOptions,
-  entry: { readonly serve: string; readonly waitMs: number },
-): Promise<ServeUnderTest | undefined> {
+  entry: {
+    readonly serve: string;
+    readonly waitMs: number;
+    /** 接在 `node` 後面的旗標；省略是載入 `tsx`，跑原始碼用。 */
+    readonly nodeArgs?: readonly string[];
+    /** 組 `process-model` 那一列看的環境；省略是這個測試行程的。 */
+    readonly modelEnv?: Readonly<Record<string, string | undefined>>;
+  },
+): Promise<PerThreadServe | undefined> {
   const supervisor = process.env.NEXUS_SUPERVISOR_BIN;
   if (supervisor === undefined) throw new Error('per-thread 要設 NEXUS_SUPERVISOR_BIN');
   const seams = Object.keys(options).filter((key) => !PORTABLE.has(key));
@@ -93,10 +105,10 @@ export async function startPerThreadFrom(
   }
   const dir = await mkdtemp(join(tmpdir(), FIXTURE_PATCH_DIR_PREFIX));
   const patch = join(dir, 'process-model.patch.yml');
-  await writeFile(patch, processModelPatch(supervisor, process.env), 'utf8');
+  await writeFile(patch, processModelPatch(supervisor, entry.modelEnv ?? process.env), 'utf8');
   const port = await freePort();
   const argv = [...withPort(options.argv, port), '--patch', patch];
-  const child = spawnServe(['--import', import.meta.resolve('tsx'), entry.serve, ...argv], {
+  const child = spawnServe([...(entry.nodeArgs ?? TSX_LOADER), entry.serve, ...argv], {
     cwd: options.cwd ?? process.cwd(),
     env: {
       PATH: process.env.PATH ?? '',
@@ -108,10 +120,11 @@ export async function startPerThreadFrom(
       ...options.env,
     },
   });
+  const pid = servePid(child);
   const log = options.log ?? (() => undefined);
   let pending = '';
   let all = '';
-  const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+  const exited = new Promise<number | null>((resolve) => child.once('close', resolve));
   const listening = new Promise<string | undefined>((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new Error(`${String(entry.waitMs / 1000)} 秒內沒起好：\n${all}`));
@@ -144,6 +157,8 @@ export async function startPerThreadFrom(
     child.stderr.on('data', onData);
     void exited.then((code) => {
       clearTimeout(timer);
+      if (pending !== '') log(pending);
+      pending = '';
       // `--help`、`--dump-config` 這類印完就走的：同 `runServe` 回 undefined；起不來的同 `runServe` 拋。
       if (code === 0) resolve(undefined);
       else reject(new Error(`serve 起不來（exit ${String(code)}）：\n${all}`));
@@ -160,12 +175,13 @@ export async function startPerThreadFrom(
   }
   let closing: Promise<void> | undefined;
   return {
+    pid: await pid,
     url: listeningUrl,
     home: resolveHarnessHome({ HOME: process.env.HOME, ...options.env }),
     close: () =>
       (closing ??= (async () => {
         await stopServe(child);
-        if (pending !== '') log(pending);
+        await exited;
         await rm(dir, { recursive: true, force: true });
       })()),
   };

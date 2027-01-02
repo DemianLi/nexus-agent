@@ -69,6 +69,8 @@ issue 正文的格式由 [`check_issue.py`](../../.github/scripts/check_issue.py
 
 程式碼裡的 dsh 引用數、註解裡的變更敘事用語，與 `harness/` 下 import `@nexus/cordis*` 的 TS／JS 檔數（檔名結尾 `.test.<副檔名>`、`.fixture.<副檔名>` 的不算，`*.test.helper.ts` 照算；不含 vendor）只降不升，由 [`.github/scripts/check_ratchets.py`](../../.github/scripts/check_ratchets.py) 擋，基準在 [`.github/ratchets/`](../../.github/ratchets/)；清掉引用的 PR 要在同一張把基準調低（`python3 .github/scripts/check_ratchets.py --write`），基準不能調高。
 
+`harness/apps/harness` 的測試要起服務時用 `startShippedServe`（[`shipped-serve.fixture.ts`](../../harness/apps/harness/src/shipped-serve.fixture.ts)），它起的是出貨的行程模式。在測試行程裡起服務的檔列在 [`.github/serve-in-process-tests.json`](../../.github/serve-in-process-tests.json)，每一檔寫理由，只能變少，由同一支檢查擋。
+
 ## 文件放哪裡
 
 新增文件前看 [`layout.json`](../layout.json)：`places` 列每個位置的路徑樣式、種類與放什麼，`known` 是現在還沒符合的檔，只能少不能多。文件要能從根目錄的 `README.md` 沿著相對連結走到，新的操作步驟與查閱要列進[地圖](../README.md)。每種文件有行數上限，在 [`check_docs_layout.py`](../../.github/scripts/check_docs_layout.py) 的 `MAX_LINES`，超過就按主題拆成兩份。

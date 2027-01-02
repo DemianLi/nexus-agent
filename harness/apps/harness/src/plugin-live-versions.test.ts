@@ -2,7 +2,7 @@
  * 「活著的設定版本 → thread」那張表的單元測試。
  *
  * 清單不手搭：同 `plugin-snapshot.test.ts`，兩份清單都是 `loadDefaultPlugins` 真的讀出來的。產品路徑（serve 開兩條 thread、
- * 改設定、讀快照檔）在 `serve-live-versions.test.ts`。
+ * 改設定、讀快照檔）在 `per-thread.integration.serve-live-versions.test.ts`。
  */
 
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';

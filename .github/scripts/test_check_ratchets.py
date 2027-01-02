@@ -13,6 +13,8 @@ from check_ratchets import (
     BASELINE_DIR,
     LEGACY_BASELINE,
     SCRIPT,
+    SERVE_ENTRY_OWNERS,
+    SERVE_LIST,
     BaselineError,
     assemble,
     baseline_at,
@@ -21,8 +23,10 @@ from check_ratchets import (
     directory,
     key_of,
     measure,
+    parse_serve_list,
     scanned,
     read_baseline,
+    serves_in_process,
     write_baseline,
 )
 from testsupport import commit, git, write
@@ -321,7 +325,7 @@ class BaselineAtTest(RepoTest):
             baseline_at(self.root, 'no-such-rev')
 
 
-class MainEntryTest(RepoTest):
+class MainEntryRepo(RepoTest):
     def setUp(self) -> None:
         super().setUp()
         scripts = Path(__file__).resolve().parent
@@ -329,6 +333,8 @@ class MainEntryTest(RepoTest):
             f'.github/scripts/{name}': (scripts / name).read_text(encoding='utf-8')
             for name in ('check_ratchets.py', 'project_paths.py')
         }
+        # 每個 case 預設沒有行程內起服務的測試；要的自己蓋掉。
+        self.script[SERVE_LIST] = '{}'
 
     def run_main(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -339,6 +345,8 @@ class MainEntryTest(RepoTest):
     def land(self, files: dict[str, str | None]) -> str:
         return commit(self.root, {**self.script, **files})
 
+
+class MainEntryTest(MainEntryRepo):
     def test_equal_to_the_baseline_passes(self) -> None:
         self.land({'apps/web/a.ts': '// dsh\n', baseline_path('apps/web'): entry(1)})
         result = self.run_main()
@@ -450,6 +458,207 @@ class MainEntryTest(RepoTest):
         result = self.run_main()
         self.assertEqual(result.returncode, 1)
         self.assertIn(LEGACY_BASELINE, result.stdout)
+
+
+SRC = 'harness/apps/harness/src'
+OLD = f'{SRC}/old.test.ts'
+NEW = f'{SRC}/new.test.ts'
+CALLS = "import { runServe } from './serve-run.js';\nawait runServe({});\n"
+
+
+def serve_list(*paths: str, **extra: object) -> str:
+    return json.dumps({**{path: '理由' for path in paths}, **extra}, ensure_ascii=False)
+
+
+class ServeInProcessListTest(MainEntryRepo):
+    """行程內起服務的測試清單：經 CI 跑的那個入口判。"""
+
+    def assert_red(self, expected: str, *args: str) -> None:
+        result = self.run_main(*args)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn(expected, result.stdout)
+        self.assertNotIn('Traceback', result.stderr)
+
+    def assert_green(self, *args: str) -> None:
+        result = self.run_main(*args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def base(self) -> str:
+        rev = self.land({OLD: CALLS, SERVE_LIST: serve_list(OLD)})
+        self.assert_green('--base', rev)
+        return rev
+
+    def test_a_new_file_calling_run_serve_is_red(self) -> None:
+        self.base()
+        self.land({NEW: CALLS, SERVE_LIST: serve_list(OLD)})
+        self.assert_red(f'{NEW} 用了行程內起服務的入口')
+
+    def test_a_new_file_through_scripted_serve_is_red(self) -> None:
+        self.base()
+        self.land({
+            NEW: "import { startScriptedServe } from './scripted-serve.js';\nawait startScriptedServe([]);\n",
+            SERVE_LIST: serve_list(OLD),
+        })
+        self.assert_red(f'{NEW} 用了行程內起服務的入口')
+
+    def test_removing_one_and_adding_one_is_red(self) -> None:
+        rev = self.base()
+        self.land({OLD: None, NEW: CALLS, SERVE_LIST: serve_list(NEW)})
+        self.assert_green()
+        self.assert_red(f'多了 {NEW}', '--base', rev)
+
+    def test_a_blank_reason_is_red(self) -> None:
+        self.land({OLD: CALLS})
+        for blank in ('', '  ', None, {'from': NEW}, {'reason': ' '}):
+            self.land({SERVE_LIST: json.dumps({OLD: blank})})
+            self.assert_red(f'{OLD} 沒寫理由')
+
+    def test_a_listed_file_that_stopped_using_it_is_red(self) -> None:
+        self.land({OLD: '// 註解提到 runServe 不算\n', SERVE_LIST: serve_list(OLD)})
+        self.assert_red(f'{OLD} 沒有用到行程內的入口')
+
+    def test_shrinking_is_green(self) -> None:
+        rev = self.base()
+        self.land({OLD: None})
+        self.assert_green('--base', rev)
+
+    def test_a_rename_says_where_it_came_from(self) -> None:
+        rev = self.base()
+        renamed = {NEW: {'reason': '理由', 'from': OLD}}
+        self.land({OLD: None, NEW: CALLS, SERVE_LIST: serve_list(**renamed)})
+        self.assert_green('--base', rev)
+
+    def test_from_must_name_one_that_is_gone_and_only_once(self) -> None:
+        rev = self.base()
+        entry_from = {'reason': '理由', 'from': OLD}
+        # 原來的還在清單上。
+        self.land({NEW: CALLS, SERVE_LIST: serve_list(OLD, **{NEW: entry_from})})
+        self.assert_red(f'from 的 {OLD}', '--base', rev)
+        # 一筆換兩筆。
+        other = f'{SRC}/other.test.ts'
+        self.land({OLD: None, other: CALLS, SERVE_LIST: serve_list(**{NEW: entry_from, other: entry_from})})
+        self.assert_red(f'from 的 {OLD}', '--base', rev)
+        # base 清單上沒有的。
+        unknown = {'reason': '理由', 'from': f'{SRC}/nobody.test.ts'}
+        self.land({other: None, SERVE_LIST: serve_list(**{NEW: unknown})})
+        self.assert_red('nobody.test.ts 要在 base 的清單上', '--base', rev)
+
+    def test_an_old_from_is_ignored_once_it_is_on_the_base(self) -> None:
+        listed = serve_list(**{NEW: {'reason': '理由', 'from': OLD}})
+        rev = self.land({NEW: CALLS, SERVE_LIST: listed})
+        self.assert_green('--base', rev)
+
+    def test_a_new_fixture_wrapping_the_entry_is_red(self) -> None:
+        for name in ('start-mine.fixture.ts', 'start-mine.ts'):
+            self.land({f'{SRC}/{name}': CALLS})
+            self.assert_red(f'{name} 用了行程內起服務的入口')
+            self.land({f'{SRC}/{name}': None})
+
+    def test_owners_and_other_packages_are_not_users(self) -> None:
+        self.assertIn('apps/harness/src/scripted-serve.ts', SERVE_ENTRY_OWNERS)
+        self.land({f'{SRC}/scripted-serve.ts': CALLS, 'harness/packages/nexus-core/src/a.test.ts': CALLS, f'{SRC}/a.md': CALLS})
+        self.assert_green()
+
+    def test_a_missing_or_broken_list_is_red(self) -> None:
+        self.land({SERVE_LIST: '{'})
+        self.assert_red('不是合法的 JSON')
+        self.land({SERVE_LIST: '[]'})
+        self.assert_red('檔名對理由的物件')
+        self.land({SERVE_LIST: f'{{"{OLD}": "a", "{OLD}": "b"}}'})
+        self.assert_red('有重複的檔名')
+        self.land({SERVE_LIST: json.dumps({OLD: {'reason': 'a', 'form': NEW}})})
+        self.assert_red('只收 reason 與 from')
+        self.land({SERVE_LIST: json.dumps({OLD: {'reason': 'a', 'from': 1}})})
+        self.assert_red('只收 reason 與 from')
+        (self.root / SERVE_LIST).unlink()
+        self.assert_red(f'{SERVE_LIST} 不在')
+        (self.root / SERVE_LIST).symlink_to('elsewhere.json')
+        (self.root / '.github' / 'elsewhere.json').write_text('{}', encoding='utf-8')
+        self.assert_red(f'{SERVE_LIST} 不在或不是一般檔')
+
+    def test_a_linked_list_on_the_base_is_red(self) -> None:
+        self.land({OLD: CALLS, SERVE_LIST: serve_list(OLD)})
+        (self.root / SERVE_LIST).unlink()
+        (self.root / SERVE_LIST).symlink_to('elsewhere.json')
+        git(self.root, 'add', '-A')
+        git(self.root, 'commit', '-q', '-m', 'link')
+        linked = git(self.root, 'rev-parse', 'HEAD')
+        (self.root / SERVE_LIST).unlink()
+        self.land({})
+        self.land({SERVE_LIST: serve_list(OLD)})
+        self.assert_red('不是一般檔', '--base', linked)
+
+    def test_unreadable_files_are_not_users(self) -> None:
+        self.land({OLD: CALLS})
+        (self.root / OLD).unlink()
+        self.assert_green()
+        (self.root / OLD).write_bytes(b'runServe \xff')
+        self.assert_green()
+
+    def test_a_base_without_the_list_is_not_compared(self) -> None:
+        rev = self.land({OLD: CALLS, SERVE_LIST: serve_list(OLD)})
+        git(self.root, 'rm', '-q', SERVE_LIST)
+        git(self.root, 'commit', '-q', '-m', 'no list')
+        without = git(self.root, 'rev-parse', 'HEAD')
+        git(self.root, 'checkout', '-q', rev)
+        self.assert_green('--base', without)
+
+
+class ServesInProcessTest(unittest.TestCase):
+    def test_every_way_in_counts(self) -> None:
+        for text in (
+            'await runServe({});',
+            'const start = runServe;',
+            'await startServeUnderTest({});',
+            'await startScriptedServe([]);',
+            'await runServePhases([]);',
+            'await runServeDriver(d, s);',
+            'await startReplayServe(scenario);',
+            'await refreshScenario(scenario);',
+            "import { usePerThread } from './per-thread.fixture.js';\nawait start([], '', f, [], { single: true });",
+            "import { usePerThread } from './per-thread.fixture.js';\nawait start([], '', f, [], { single });",
+            "import { usePerThread } from './per-thread.fixture.js';\nawait start([], '', f, [], { single: !composition });",
+            "import { usePerThread } from './per-thread.fixture.js';\nawait start([], '', f, [], { 'single': true });",
+            'await startBenchServe({});',
+            'await startEmbedServe({});',
+            'await startEmbedServeFrom({});',
+            'await startMeasuredServe({});',
+            'await startMeasuredServeFrom({});',
+            'await runEmbedEval({});',
+            'await startServeComposition({});',
+            'await serveMain();',
+            'spawnServe([EMBED_SERVE_ENTRY], {});',
+            'spawnServe([MEASURED_SERVE_ENTRY], {});',
+            "spawnServe(serveEntryArgv('single'), {});",
+            "const entry = new URL('./serve-in-process.ts', import.meta.url);",
+            "fork('./checkpoint-depth-cold.fixture.ts');",
+            "spawnServe(['./serve-composition.fixture.ts']);",
+            "const url = 'http://x'; await runServe({});",
+            '`${await runServe({})}`;',
+        ):
+            self.assertTrue(serves_in_process(text), text)
+
+    def test_mentions_do_not_count(self) -> None:
+        for text in (
+            '// await runServe({});',
+            '/**\n * {@link startScriptedServe}、`serve-in-process.ts`\n */',
+            "it('真的 runServe 在別的檔', () => {});",
+            'import type { RunServeOptions } from "./serve-run.js";',
+            'await startShippedServe({});',
+            'it("真的 runServe 在別的檔", () => {});',
+            'it("a \\" runServe", () => {});',
+            "it('a \\' runServe', () => {});",
+            'await runServeLater(); await myrunServe();',
+            'options({ single: true });',
+            "// { single: true }\nimport { childrenRunning } from './per-thread.fixture.js';",
+            'await driveServes(start, drivers, script);',
+        ):
+            self.assertFalse(serves_in_process(text), text)
+
+    def test_the_origin_is_kept_per_file(self) -> None:
+        self.assertEqual(
+            parse_serve_list(serve_list(OLD, **{NEW: {'reason': '理由', 'from': OLD}}), 'x'), {OLD: None, NEW: OLD},
+        )
 
 
 class ParallelMergeTest(RepoTest):

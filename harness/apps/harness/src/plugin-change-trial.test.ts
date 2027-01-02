@@ -1,6 +1,6 @@
 /**
  * 寫入口在寫入前試掛：新冒出的 `apply`／`requires` 失敗當場拒收；
- * 原本就壞、這次仍然壞的列不擋無關的修改。樹上的列在 `apply` 掉那一條在 `plugin-tree-new-failure.test.ts`（要起 serve 對照）。
+ * 原本就壞、這次仍然壞的列不擋無關的修改。樹上的列在 `apply` 掉那一條在 `per-thread.integration.plugin-tree-new-failure.test.ts`（要起 serve 對照）。
  *
  * 量具：home 底下一顆相容層的插件 `probe`，設定的 `ok` 不是 `true` 就在 `apply` 拋；`ws-probe` 沒有 `--workspace` 就在 `apply` 拋；
  * 一顆樹上的插件 `waiting`，要一個沒人提供的服務，所以一直缺服務。試掛期間別人追加紀錄，用注入的 `trial` 在試掛裡追加，不靠計時。

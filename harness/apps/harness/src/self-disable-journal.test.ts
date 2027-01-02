@@ -12,10 +12,11 @@
  * | G 沒有紀錄檔 | serve：「沒有紀錄檔」 |
  * | H 只有插件自己 `ctx.fiber.dispose()` 才交給宿主 | 樹：「只有自己停用才有事件」＋serve：寫入口的 `disable` |
  *
+ * serve 的都在 `per-thread.integration.self-disable-journal.test.ts`；「自我停用只記一筆」那一條這裡也跑一次，因為出貨模式多一筆
+ * `failed`：插件在前台的樹上停用了自己，對話行程的葉子沒有那棵樹，把同一列判成掛不上。
+ *
  * 量具：一顆**遷出的函式插件**（有 `manifest` 匯出），`apply` 裡數一次、`ctx.fiber.dispose()`。出貨清單上沒有任何插件
  * 會這樣做，所以只能用夾具。
- *
- * 寫入口的試掛（#2073）在這裡換成不掛：正式環境的寫入口是另一個行程，同一個行程裡試掛的 `apply` 會算進同一個計數。
  */
 
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,8 +30,6 @@ import { createCordisRoot } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
 import { foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
-import { changePlugin } from './plugin-change.js';
-import type { PluginChange } from './plugin-change.js';
 import { loadPluginConfig } from './plugin-config.js';
 import { journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
@@ -75,13 +74,12 @@ interface Home {
   readonly module: string;
   /** `apply` 跑過幾次。 */
   applied(): number;
-  change(change: PluginChange): Promise<number | undefined>;
 }
 
 let counterSeed = 0;
 
-/** 一個 harness home，裡面有一顆自己停用自己的函式插件（`quitter`），可選地寫進紀錄當成 `insert` 的列。 */
-function home(options: { readonly seedInsert?: boolean; readonly apply?: string } = {}): Home {
+/** 一個 harness home，裡面有一顆自己停用自己的函式插件（`quitter`），寫進紀錄當成 `insert` 的列。 */
+function home(): Home {
   const dir = mkdtempSync(join(tmpdir(), 'nexus-self-disable-'));
   temporary.push(dir);
   chmodSync(dir, 0o700);
@@ -92,23 +90,18 @@ function home(options: { readonly seedInsert?: boolean; readonly apply?: string 
     module,
     functionPlugin(
       'quitter',
-      options.apply ??
-        `globalThis[${JSON.stringify(counter)}] = (globalThis[${JSON.stringify(counter)}] ?? 0) + 1; ctx.fiber.dispose()`,
+      `globalThis[${JSON.stringify(counter)}] = (globalThis[${JSON.stringify(counter)}] ?? 0) + 1; ctx.fiber.dispose()`,
     ),
     { mode: 0o600 },
   );
   chmodSync(module, 0o600);
   const env = { [HARNESS_HOME_ENV]: dir };
-  if (options.seedInsert !== false) {
-    seedHomePatch(dir, `- insert:\n    - id: quitter\n      name: 'file://${module}'\n`);
-  }
+  seedHomePatch(dir, `- insert:\n    - id: quitter\n      name: 'file://${module}'\n`);
   return {
     env,
     dir,
     module,
     applied: () => ((globalThis as Record<string, unknown>)[counter] as number | undefined) ?? 0,
-    change: async (change) =>
-      (await changePlugin(change, { env, trial: async () => [] })).record?.seq,
   };
 }
 
@@ -138,11 +131,6 @@ async function say(server: RunningServe, thread: string): Promise<string | undef
   } finally {
     await events.return?.(undefined);
   }
-}
-
-async function stop(): Promise<void> {
-  await running?.close();
-  running = undefined;
 }
 
 type SelfDisabled = Extract<JournalRecord, { op: 'self-disabled' }>;
@@ -200,65 +188,6 @@ describe('自我停用只記一筆、只掛一次（驗收 A、B、F）', () => 
   }, 120000);
 });
 
-describe('宣告改了才重試（驗收 C）', () => {
-  it('改它自己的設定：下一條 thread 重掛、又停用，再記一筆；改別的列不會讓它重試', async () => {
-    const h = home();
-    const server = await start(h.env);
-    expect(await say(server, 'warm')).toBeUndefined();
-    expect(h.applied()).toBe(1);
-    await waitFor(() => selfDisabledOf(h.dir).length === 1, '第一筆');
-
-    // 改**樹上別的列**（echo 是樹上的函式插件列，skills 不是）：Include 把整棵樹重疊、每一列的 options 整份換掉，
-    // 但它的宣告沒變，宿主替它推著 `disabled`，不重掛（#1424 補件）。
-    expect(
-      await h.change({ op: 'config-set', id: 'echo', config: { prefix: 'other' } }),
-    ).toBeGreaterThan(1);
-    expect(await say(server, 'other-row')).toBeUndefined();
-    expect(h.applied()).toBe(1);
-    expect(selfDisabledOf(h.dir)).toHaveLength(1);
-
-    // 改它自己的設定：宣告變了，重試一次。
-    await h.change({ op: 'config-set', id: 'quitter', config: { n: 1 } });
-    expect(await say(server, 'own-row')).toBeUndefined();
-    expect(h.applied()).toBe(2);
-    await waitFor(() => selfDisabledOf(h.dir).length === 2, '第二筆');
-    // 重試完又穩住了：再開不會再掛。
-    expect(await say(server, 'after-retry')).toBeUndefined();
-    expect(h.applied()).toBe(2);
-    expect(selfDisabledOf(h.dir)).toHaveLength(2);
-  }, 120000);
-});
-
-describe('重啟之後那一列重新試一次（驗收 D）', () => {
-  it('重啟：apply 又跑一次、又自己停用，記一筆新的', async () => {
-    const h = home();
-    const first = await start(h.env);
-    expect(await say(first, 'a')).toBeUndefined();
-    await waitFor(() => selfDisabledOf(h.dir).length === 1, '第一筆');
-    await stop();
-
-    const second = await start(h.env);
-    expect(h.applied()).toBe(2);
-    expect(await say(second, 'b')).toBeUndefined();
-    await waitFor(() => selfDisabledOf(h.dir).length === 2, '重啟後的那一筆');
-    expect(h.applied()).toBe(2);
-  }, 120000);
-});
-
-describe('關機不誤寫（驗收 E）', () => {
-  it('serve 正常關機：紀錄逐位元組不變', async () => {
-    const h = home({ seedInsert: true });
-    const server = await start(h.env);
-    expect(await say(server, 'a')).toBeUndefined();
-    await waitFor(() => selfDisabledOf(h.dir).length === 1, '那一筆');
-    // 別的列：出貨的列都是正常掛著的，關機時它們的 fiber 一起卸載，不能被當成自我停用。
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const before = readFileSync(journalPathOf(h.dir));
-    await stop();
-    expect(readFileSync(journalPathOf(h.dir)).equals(before)).toBe(true);
-  }, 120000);
-});
-
 describe('沒有紀錄檔（驗收 G）', () => {
   it('閃動照樣止住：記憶體那一頭不靠紀錄', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nexus-self-disable-nojournal-'));
@@ -306,28 +235,6 @@ describe('只有自己停用才有事件（驗收 H）', () => {
     roots.push(root);
     return { root, shipped };
   }
-
-  it('寫入口的 disable（樹上的 echo）：不產生 self-disabled；紀錄與快照的存檔那一側都是 disabled', async () => {
-    // 出貨清單上的 echo 是樹上的函式插件列：寫入口停用它走的是 Loader 的 `entry.update`，不是插件自己 `ctx.fiber.dispose()` 那一格。
-    const h = home({ seedInsert: false });
-    expect(await h.change({ op: 'enable', id: 'echo' })).toBeGreaterThan(0);
-    const server = await start(h.env);
-    expect(await say(server, 'a')).toBeUndefined();
-    const stateOf = (side: 'running' | 'saved'): string | undefined => {
-      const snapshot = JSON.parse(
-        readFileSync(pluginSnapshotPath(h.env), 'utf8'),
-      ) as PluginSnapshot;
-      return snapshot.rows.find((entry) => entry.id === 'echo')?.[side].state;
-    };
-    expect(stateOf('saved')).toBe('mounted');
-    await h.change({ op: 'disable', id: 'echo' });
-    expect(await say(server, 'b')).toBeUndefined();
-    // 動作真的生效：存檔那一側是 disabled（running 是啟動時試組的結果，重啟才換——快照語意）。
-    expect(stateOf('saved')).toBe('disabled');
-    expect(stateOf('running')).toBe('mounted');
-    await stop();
-    expect(selfDisabledOf(h.dir)).toEqual([]);
-  }, 120000);
 
   it('清單把樹上的 echo 停用：樹上那一列真的卸載，沒有 self-disable 事件', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nexus-self-disable-listoff-'));
