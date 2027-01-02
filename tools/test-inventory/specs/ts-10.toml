@@ -794,23 +794,23 @@ new = "return { kind: 'dropped', stage: 'requires', message: '契約不相容' }
 id = "ee-e"
 test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > E：寫入口停用 echo，serve 的下一條 thread 沒有它，啟用就回來 > 紀錄 +1 行、出貨檔位元組不變；寫入之後立刻開的 thread 就看到新狀態"
 origin = "docs/internals/plugin-contract.md:130"
-behavior = "寫入口停用之後立刻開的下一條 thread 就沒有那顆插件"
+behavior = "寫入口啟用回來之後，下一條 thread 就有那顆插件"
 mutation = "first-composed-list-reused"
-why = "b 的預熱行程啟動時 echo 還開著，停用之後沿用舊的疊合結果，echo 仍叫得到"
-at = "src/per-thread.integration.serve-echo-on-tree.test.ts:131"
+why = "c 的預熱行程是在停用期間讀的清單，沿用那一版，啟用了仍叫不到"
+at = "src/per-thread.integration.serve-echo-on-tree.test.ts:134"
 asserts = 8
-proved = "停用後下一條 thread 沒有 echo"
+proved = "啟用後下一條 thread 叫得到 echo"
 
 [[proof]]
 id = "ee-f"
 test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > F：改前綴，serve 的下一條 thread 是新值 > 改了就是新值、還原就回舊值；寫入之後立刻開的 thread 就看到"
 origin = "docs/internals/plugin-contract.md:130"
-behavior = "設定改了，下一條 thread 看到新值"
+behavior = "設定還原之後，下一條 thread 回到舊值"
 mutation = "first-composed-list-reused"
-why = "b 的預熱行程停在舊前綴，回的是舊值"
-at = "src/per-thread.integration.serve-echo-on-tree.test.ts:149"
+why = "c 的預熱行程是在改了前綴期間讀的清單，沿用那一版，還原了仍回新前綴"
+at = "src/per-thread.integration.serve-echo-on-tree.test.ts:151"
 asserts = 3
-proved = "第 2 個：b 看到新前綴"
+proved = "第 3 個：還原後回舊值"
 
 [[proof]]
 id = "ee-c1"
@@ -834,6 +834,7 @@ mutation = "config-reset-not-written"
 why = "紀錄裡壞的覆蓋沒被拿掉，b 仍然沒有 echo"
 at = "src/per-thread.integration.serve-echo-on-tree.test.ts:209"
 asserts = 2
+literal_note = "config-reset 是寫入口的操作名，改壞漏寫的是這整一種操作，不認這個案例的列或值"
 proved = "第 2 個：b 叫得到 echo"
 
 [[proof]]
@@ -907,3 +908,15 @@ why = "同 ts-10-0060：測試行程裡的寫入口也沿用舊的疊合結果�
 [[note]]
 run = "ts-10-0061"
 why = "結論同前；改壞縮小到只有對話行程快取，重跑"
+
+[[note]]
+run = "ts-10-0063"
+why = "預期紅在 131（停用後 b 沒有 echo），實際 b 是對的、紅在 134：b 的行程是停用之後才讀清單，c 的行程是停用期間讀的。134 是這條自己的斷言「啟用就回來」，是沿用舊清單這個錯會壞的事，改 at 為 134"
+
+[[note]]
+run = "ts-10-0065"
+why = "同 ts-10-0063：紅在 151「還原就回舊值」，是這條名稱裡的後半；改 at 為 151"
+
+[[note]]
+run = "ts-10-0059"
+why = "結論不變，改壞多了測試裡的字面值 config-reset 而沒寫 literal_note，補上重跑"
