@@ -63,3 +63,404 @@ why = "開檔上限 4 只 dup 得了一個，走到這一支；改壞後結束�
 at = "host/tests/host_control.rs:149"
 asserts = 2
 proved = "第 1 個：結束碼是 1"
+
+# ── kernel_binding.rs ──
+
+[[mutation]]
+id = "owner-not-checked"
+how = "擁有者檢查漏了比主體：只要提供者在就綁得到"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/binding.rs"
+old = "    provider == consumer || share.is_some_and(|prefix| consumer.starts_with(prefix))"
+new = "    let _ = (consumer, provider, share);\n    true"
+
+[[mutation]]
+id = "wired-not-rechecked"
+how = "照接線解析時漏了查消費者能不能綁（提供者晚一步才提供的就沒人查）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                if !self.may_bind_uid(id, uid) {\n                    return Resolve::Denied(uid);\n                }\n                uid"
+new = "                uid"
+
+[[mutation]]
+id = "unwire-not-redone"
+how = "拿掉接線後忘了把消費者排回待做"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "            self.dirty.push_back(consumer);\n        }\n        removed"
+new = "        }\n        removed"
+
+[[mutation]]
+id = "prefix-compared-as-string"
+how = "主體前綴拿接起來的字串比，不是逐段比"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/binding.rs"
+old = "        self.0.starts_with(&prefix.0)"
+new = "        self.0.join(\"/\").starts_with(&prefix.0.join(\"/\"))"
+
+[[mutation]]
+id = "first-of-many-taken"
+how = "看得到多個提供者時直接綁第一個"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                    [uid] => *uid,\n"
+new = "                    [uid, ..] => *uid,\n"
+
+[[mutation]]
+id = "binding-not-sticky"
+how = "解析時不沿用已綁定的實體，每次都重新挑"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        if let Some(uid) = self.sticky(id, decl) {\n            return Resolve::Found(uid);\n        }\n"
+new = "        let _ = Self::sticky;\n"
+
+[[mutation]]
+id = "sticky-ignores-leaving-provider"
+how = "沿用綁定時只看實體還在，沒看提供者是不是還 ACTIVE"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "let ok = self.serving(imp.owner) && wired.is_none_or(|w| w.provider == imp.owner);"
+new = "let ok = wired.is_none_or(|w| w.provider == imp.owner);"
+
+[[mutation]]
+id = "duplicate-name-accepted"
+how = "登記服務時漏了同名同主體的檢查，後登記的蓋掉前一個"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/service.rs"
+old = "        if let Some(&uid) = self.by_name.get(&(imp.name, imp.subject.clone())) {\n            return Err(uid);\n        }\n        self.next_uid += 1;\n        let uid = self.next_uid;\n        self.by_name"
+new = "        self.next_uid += 1;\n        let uid = self.next_uid;\n        self.by_name"
+
+[[mutation]]
+id = "provider-does-not-wait"
+how = "提供者收尾不等綁著它的消費者先離開"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "            if waiting {\n                return;\n            }\n            self.begin_disposing(id);"
+new = "            let _ = waiting;\n            self.begin_disposing(id);"
+
+[[mutation]]
+id = "wire-provider-not-checked"
+how = "接線時漏了查提供者那一列還在不在"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        self.fiber(provider).ok_or(KernelError::UnknownFiber)?;\n"
+new = ""
+
+[[mutation]]
+id = "wire-inject-not-checked"
+how = "接線時漏了查消費者有沒有宣告 inject 這個服務"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        if !c.inject.iter().any(|(n, _)| n == service) {\n            return Err(KernelError::NotInjected {\n                service: service.to_string(),\n            });\n        }\n        if let Some(uid)"
+new = "        let _ = c;\n        if let Some(uid)"
+
+[[mutation]]
+id = "unwire-always-true"
+how = "unwire 不管原本有沒有接線都回 true"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "            self.dirty.push_back(consumer);\n        }\n        removed"
+new = "            self.dirty.push_back(consumer);\n        }\n        true"
+
+[[mutation]]
+id = "sticky-ignores-wire"
+how = "沿用綁定時沒看接線是不是改指別列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "let ok = self.serving(imp.owner) && wired.is_none_or(|w| w.provider == imp.owner);"
+new = "let _ = wired;\n        let ok = self.serving(imp.owner);"
+
+[[mutation]]
+id = "wire-kept-when-provider-gone"
+how = "fiber 收掉時只清它當消費者的接線，漏了它當提供者的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = ".partition(|w| w.consumer == id || w.provider == id);"
+new = ".partition(|w| w.consumer == id);"
+
+[[mutation]]
+id = "ambiguous-not-rearmed"
+how = "解析成功後忘了清掉「已經報過歧義」的記號"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                    if let Some(f) = self.fiber_mut(id) {\n                        f.ambiguous_seen.retain(|s| *s != decl.0);\n                    }\n"
+new = ""
+
+[[mutation]]
+id = "per-owner-repeats-first"
+how = "per_owner 每個 group 都用第一個擁有者"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "                owner: Some(owner.clone()),\n                rows: rows.to_vec(),"
+new = "                owner: owners.first().map(|_| owners[0].clone()),\n                rows: rows.to_vec(),"
+
+[[mutation]]
+id = "commit-ignores-owner"
+how = "提交比對 group 時沒比擁有者，換了擁有者也沿用舊的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = ".is_some_and(|f| f.group_rows.is_some() && f.owner == *owner) =>"
+new = ".is_some_and(|f| f.group_rows.is_some()) =>"
+
+[[mutation]]
+id = "self-counted-as-candidate"
+how = "自動解析的候選漏了排除自己提供的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                            i.owner != id\n                                && self.serving(i.owner)"
+new = "                            self.serving(i.owner)"
+
+[[mutation]]
+id = "leaving-provider-still-candidate"
+how = "挑候選時只看名字表上有什麼，沒排除正在收的提供者"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        uids.retain(|uid| {\n            self.store\n                .get(*uid)\n                .is_some_and(|i| !self.leaving(id, i.owner))\n        });\n"
+new = ""
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                            i.owner != id\n                                && self.serving(i.owner)\n                                && "
+new = "                            i.owner != id\n                                && "
+
+[[proof]]
+id = "kb-1"
+test = "rs:host/tests/kernel_binding.rs > two_owners_each_get_their_own_provider_and_cannot_see_the_other"
+origin = "harness/native/sandbox-spawner/host/src/kernel/binding.rs:12"
+behavior = "兩個擁有者各有自己的提供者，看不到對方的"
+mutation = "owner-not-checked"
+why = "每個消費者都看得到兩個提供者，歧義停在等待，沒有讀到 1"
+at = "host/tests/kernel_binding.rs:128"
+asserts = 7
+proved = "第 1 個：alice 的消費者讀到自己的 1"
+
+[[proof]]
+id = "kb-2"
+test = "rs:host/tests/kernel_binding.rs > a_consumer_never_binds_to_another_owners_provider"
+origin = "harness/native/sandbox-spawner/host/src/kernel/binding.rs:12"
+behavior = "消費者綁不到別的擁有者的提供者"
+mutation = "owner-not-checked"
+why = "alice 的消費者直接綁了 bob 的提供者，變成 Active"
+at = "host/tests/kernel_binding.rs:158"
+asserts = 6
+proved = "第 1 個：看不到別人的提供者，停在 Pending"
+
+[[proof]]
+id = "kb-3"
+test = "rs:host/tests/kernel_binding.rs > a_wire_to_a_provider_that_has_not_provided_yet_is_checked_when_it_does"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1088"
+behavior = "接線指的列還沒提供時先記下，提供了才查，查不過就不綁"
+mutation = "wired-not-rechecked"
+why = "提供者起來之後不查擁有者，直接綁上，ca 變成 Active"
+at = "host/tests/kernel_binding.rs:215"
+asserts = 7
+proved = "第 3 個：提供了、檢查不過，仍是 Pending"
+
+[[proof]]
+id = "kb-4"
+test = "rs:host/tests/kernel_binding.rs > unwiring_a_waiting_consumer_lets_it_resolve_on_its_own"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1154"
+behavior = "拿掉接線，解析回到自動"
+mutation = "unwire-not-redone"
+why = "拿掉接線後沒人叫 ca 重新解析，停在 Pending"
+at = "host/tests/kernel_binding.rs:264"
+asserts = 4
+proved = "第 3 個：拿掉接線後照自動解析變 Active"
+
+[[proof]]
+id = "kb-5"
+test = "rs:host/tests/kernel_binding.rs > a_provider_shared_to_a_prefix_binds_only_below_that_prefix"
+origin = "docs/internals/kernel-semantics.md:60"
+behavior = "共享給前綴的提供者只有主體在那個前綴底下（逐段比）的消費者綁得到"
+mutation = "prefix-compared-as-string"
+why = "gov/unitx/carol 以字串 gov/unit 開頭，c-sibling 綁上變 Active"
+at = "host/tests/kernel_binding.rs:300"
+asserts = 4
+proved = "第 3 個：gov/unitx 不在 gov/unit 底下"
+
+[[proof]]
+id = "kb-6"
+test = "rs:host/tests/kernel_binding.rs > several_visible_providers_need_an_explicit_wire"
+origin = "docs/internals/kernel-semantics.md:61"
+behavior = "看得到多個提供者時不猜，等明確接線"
+mutation = "first-of-many-taken"
+why = "不等接線就綁了第一個，ca 是 Active"
+at = "host/tests/kernel_binding.rs:328"
+asserts = 9
+proved = "第 1 個：兩個看得到時停在 Pending"
+
+[[proof]]
+id = "kb-7"
+test = "rs:host/tests/kernel_binding.rs > a_bound_consumer_does_not_reload_when_another_entity_shows_up"
+origin = "docs/internals/kernel-semantics.md:35"
+behavior = "已綁定的消費者不因新的看得到的實體而重載"
+mutation = "binding-not-sticky"
+why = "重新挑時看到兩個，歧義，ca 退回 Pending"
+at = "host/tests/kernel_binding.rs:380"
+asserts = 3
+proved = "第 1 個：新實體出現後 ca 仍是 Active"
+
+[[proof]]
+id = "kb-8"
+test = "rs:host/tests/kernel_binding.rs > losing_the_bound_provider_reloads_the_consumer_onto_what_is_left"
+origin = "docs/internals/kernel-semantics.md:35"
+behavior = "綁著的提供者失效，消費者重載到剩下的那一個"
+mutation = "sticky-ignores-leaving-provider"
+why = "提供者在收時仍沿用舊綁定，消費者不重載，收完也沒讀到 7"
+at = "host/tests/kernel_binding.rs:421"
+asserts = 4
+proved = "最後一個：重載後讀到共享的 7"
+
+[[proof]]
+id = "kb-9"
+test = "rs:host/tests/kernel_binding.rs > the_same_owner_cannot_provide_a_name_twice"
+origin = "harness/native/sandbox-spawner/host/src/kernel/service.rs:3"
+behavior = "同一個主體同一個名字只能有一個提供者"
+mutation = "duplicate-name-accepted"
+why = "第二個提供者照樣登記成功，p2 是 Active 不是 Failed"
+at = "host/tests/kernel_binding.rs:436"
+asserts = 2
+proved = "第 1 個：p2 是 Failed"
+
+[[proof]]
+id = "kb-10"
+test = "rs:host/tests/kernel_binding.rs > the_provider_stays_until_its_bound_consumers_have_left"
+origin = "docs/internals/kernel-semantics.md:58"
+behavior = "提供者收掉前等綁著它的消費者先離開，消費者收尾時還讀得到它"
+mutation = "provider-does-not-wait"
+why = "提供者先收掉，消費者收尾時讀不到、順序反了"
+at = "host/tests/kernel_binding.rs:468"
+asserts = 5
+proved = "第 2 個：收尾順序與讀得到的值"
+
+[[proof]]
+id = "kb-11"
+test = "rs:host/tests/kernel_binding.rs > wiring_a_fiber_that_does_not_exist_is_unknown_fiber"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:169"
+behavior = "接線的任一端編號查不到回 UnknownFiber"
+mutation = "wire-provider-not-checked"
+why = "指向已收掉的提供者照樣記下，回 Ok"
+at = "host/tests/kernel_binding.rs:510"
+asserts = 4
+proved = "第 2 個：提供者那一端不存在"
+
+[[proof]]
+id = "kb-12"
+test = "rs:host/tests/kernel_binding.rs > wiring_a_service_the_consumer_does_not_inject_is_refused"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:183"
+behavior = "消費者沒宣告 inject 的服務不給接線"
+mutation = "wire-inject-not-checked"
+why = "pa 沒 inject counter，仍接得上，回 Ok"
+at = "host/tests/kernel_binding.rs:519"
+asserts = 3
+proved = "第 1 個：回 NotInjected"
+
+[[proof]]
+id = "kb-13"
+test = "rs:host/tests/kernel_binding.rs > unwire_says_whether_there_was_a_wire_and_a_bound_consumer_stays_bound"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1154"
+behavior = "unwire 回原本有沒有接線"
+mutation = "unwire-always-true"
+why = "沒接過也回 true"
+at = "host/tests/kernel_binding.rs:537"
+asserts = 10
+proved = "第 1 個：沒接過回 false"
+
+[[proof]]
+id = "kb-14"
+test = "rs:host/tests/kernel_binding.rs > rewiring_a_bound_consumer_to_another_provider_reloads_it_onto_that_one"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1089"
+behavior = "換接線指向別列時，原綁定失效、重載到新的那一個"
+mutation = "sticky-ignores-wire"
+why = "沿用舊的綁定，接線改了也不動"
+at = "host/tests/kernel_binding.rs:566"
+asserts = 6
+proved = "第 4 個：綁定的提供者是 pa"
+
+[[proof]]
+id = "kb-15"
+test = "rs:host/tests/kernel_binding.rs > a_wire_is_dropped_when_either_end_is_gone"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:1146"
+behavior = "接線任一端的 fiber 收掉時接線一起清掉"
+mutation = "wire-kept-when-provider-gone"
+why = "提供者收掉後接線還在"
+at = "host/tests/kernel_binding.rs:582"
+asserts = 4
+proved = "第 2 個：提供者收掉，接線清掉"
+
+[[proof]]
+id = "kb-16"
+test = "rs:host/tests/kernel_binding.rs > ambiguity_is_reported_once_and_again_after_it_was_resolved"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:622"
+behavior = "歧義只報一次，解析成功過之後再遇到要重新報"
+mutation = "ambiguous-not-rearmed"
+why = "記號沒清，第二次歧義不再送事件"
+at = "host/tests/kernel_binding.rs:658"
+asserts = 9
+proved = "最後一個：解析成功過之後再送一次"
+
+[[proof]]
+id = "kb-17"
+test = "rs:host/tests/kernel_binding.rs > per_owner_makes_one_group_per_owner_from_one_template"
+origin = "docs/internals/kernel-semantics.md:59"
+behavior = "per_owner 對每個擁有者各生一個帶那個擁有者的 group"
+mutation = "per-owner-repeats-first"
+why = "兩個 group 都是 alice，bob 沒有自己的 counter，unwrap 拋在斷言那一行"
+at = "host/tests/kernel_binding.rs:671"
+asserts = 5
+proved = "第 1 個（迴圈第 2 筆）：bob 讀到自己的 5"
+rows = 2
+
+[[proof]]
+id = "kb-18"
+test = "rs:host/tests/kernel_binding.rs > committing_a_group_with_another_owner_replaces_it"
+origin = "docs/internals/kernel-semantics.md:59"
+behavior = "group 換擁有者是另一個 group，底下整棵換掉"
+mutation = "commit-ignores-owner"
+why = "沿用舊 group，p 的編號沒變"
+at = "host/tests/kernel_binding.rs:703"
+asserts = 4
+proved = "第 1 個：新舊 fiber 不同"
+
+[[proof]]
+id = "kb-19"
+test = "rs:host/tests/kernel_binding.rs > subject_paths_are_parsed_segment_by_segment"
+origin = "harness/native/sandbox-spawner/host/src/kernel/binding.rs:12"
+behavior = "主體前綴逐段比"
+mutation = "prefix-compared-as-string"
+why = "gov/unitx 被當成在 gov/unit 底下"
+at = "host/tests/kernel_binding.rs:727"
+asserts = 8
+proved = "第 6 個：gov/unitx 不以 gov/unit 開頭"
+
+[[proof]]
+id = "kb-20"
+test = "rs:host/tests/kernel_binding.rs > a_fiber_that_provides_a_name_does_not_count_itself_among_the_providers_it_could_bind"
+origin = "harness/native/sandbox-spawner/host/src/kernel/binding.rs:7"
+behavior = "自己提供的不算自動解析的候選"
+mutation = "self-counted-as-candidate"
+why = "共享的那一個之外又算自己，歧義"
+at = "host/tests/kernel_binding.rs:752"
+asserts = 4
+proved = "第 1 個：both 是 Active"
+
+[[proof]]
+id = "kb-21"
+test = "rs:host/tests/kernel_binding.rs > a_loaded_fiber_that_rebinds_does_not_count_its_own_entity_as_a_candidate"
+origin = "harness/native/sandbox-spawner/host/src/kernel/binding.rs:7"
+behavior = "已裝載的 fiber 重新綁定時也不算自己那一個"
+mutation = "self-counted-as-candidate"
+why = "換手時候選變成自己與 shared2 兩個，多送一筆歧義"
+at = "host/tests/kernel_binding.rs:809"
+asserts = 4
+proved = "最後一個：沒有歧義事件"
+
+[[proof]]
+id = "kb-22"
+test = "rs:host/tests/kernel_binding.rs > a_provider_that_is_leaving_is_not_a_candidate_while_it_drains"
+origin = "harness/native/sandbox-spawner/host/src/kernel/binding.rs:9"
+behavior = "在收的提供者不算候選"
+mutation = "leaving-provider-still-candidate"
+why = "換手時 p1 仍在收、被算進候選，與 p2 成歧義，多送事件"
+at = "host/tests/kernel_binding.rs:840"
+asserts = 5
+proved = "最後一個：沒有歧義事件"
