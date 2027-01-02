@@ -172,6 +172,20 @@ export function createMockClient(
     );
   }
 
+  async function askUnknownOutcome(
+    threadId: string,
+    runId: string,
+    step: Extract<MockStep, { unknownOutcome: unknown }>,
+  ): Promise<void> {
+    const interruptId = `mock-unknown-${++ids}`;
+    emit(threadId, 'input.requested', [], {
+      interrupt_id: interruptId,
+      payload: { ...step.unknownOutcome, kind: 'unknown_outcome' },
+    });
+    await waitFor(threadId, interruptId);
+    if (!cancelled.has(runId)) resumed(threadId);
+  }
+
   async function run(threadId: string, runId: string, input: MockTurnInput): Promise<void> {
     active.set(threadId, runId);
     emit(threadId, 'lifecycle', [], { event: 'running', graph_name: 'root' });
@@ -179,6 +193,7 @@ export function createMockClient(
       for (const step of await stepsFor(threadId, input)) {
         if (cancelled.has(runId)) return;
         if ('say' in step) say(threadId, runId, step.say);
+        else if ('unknownOutcome' in step) await askUnknownOutcome(threadId, runId, step);
         else await callTool(threadId, runId, step);
       }
     } catch (error) {

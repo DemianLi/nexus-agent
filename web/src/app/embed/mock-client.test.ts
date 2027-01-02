@@ -34,6 +34,44 @@ const isEvent = (method: string, event: string) => (frame: Event, data: Data) =>
 const isInterrupt = (frame: Event) => frame.method === 'input.requested';
 
 describe('createMockClient', () => {
+  test('結果不明的步驟被取消：不續跑', async () => {
+    const { client, next, seen } = await open({
+      turns: [[{ unknownOutcome: { question: 'q', items: [] } }], [{ say: '下一句' }]],
+    });
+    await client.runStart('t', '嗨');
+    await next(isInterrupt);
+    await client.runCancel('t');
+    await client.runStart('t', '再來');
+    await next(isEvent('messages', 'content-block-delta'));
+    const running = seen.filter((event) =>
+      isEvent('lifecycle', 'running')(event, (event.params as { data: Data }).data),
+    );
+    // 兩句各一顆開跑；取消掉的那一步不再多一顆。
+    expect(running).toHaveLength(2);
+  });
+
+  test('結果不明的步驟：出那一種中斷，答了才往下走', async () => {
+    const { client, next } = await open({
+      turns: [[{ unknownOutcome: { question: 'q', items: [] } }, { say: '好' }]],
+    });
+    await client.runStart('t', '嗨');
+    const asked = await next(isInterrupt);
+    expect(asked.payload).toEqual({ kind: 'unknown_outcome', question: 'q', items: [] });
+    // 還沒答：下一步不能已經出來。
+    let early = false;
+    const waiting = next(isEvent('lifecycle', 'running')).then((data) => ((early = true), data));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(early).toBe(false);
+    await client.inputRespond('t', {
+      namespace: [],
+      interrupt_id: asked.interrupt_id as string,
+      response: {},
+    });
+    await waiting;
+    const delta = await next(isEvent('messages', 'content-block-delta'));
+    expect(delta.delta).toEqual({ type: 'text-delta', text: '好' });
+  });
+
   test('回覆：領走那一句，畫一則回覆，這一輪收尾', async () => {
     const { client, next } = await open({ turns: [[{ say: '你好' }]] });
     await client.runStart('t', '嗨');

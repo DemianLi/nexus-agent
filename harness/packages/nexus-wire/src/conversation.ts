@@ -31,6 +31,8 @@
  * 這個 join 就可以退休——`subagent-cause` 那條測試會是第一個發現的人。
  */
 
+import { UNKNOWN_OUTCOME_KIND } from './unknown-outcome.js';
+import type { UnknownOutcomeCurrent, UnknownOutcomeItem } from './unknown-outcome-question.js';
 import { CONTEXT_MEASURE, MODEL_USAGE } from './context-pressure.js';
 import type {
   WireContextBreakdown,
@@ -560,7 +562,7 @@ export type ConversationEntry =
 /**
  * 型別窄化：這一顆是核准請求嗎。
  *
- * 有這一對是因為**兩種中斷會同時掛在 `pendings` 裡**，而消費者幾乎都只關心其中一種
+ * 有這一對是因為**幾種中斷會同時掛在 `pendings` 裡**，而消費者幾乎都只關心其中一種
  * （狀態列列工具名、送出框判卡死、測試取那一顆核准）。少了它，每個消費點各自寫
  * `.kind === 'approval'` 的字串比對——比對錯了型別不會擋，因為那是一個字串。
  */
@@ -599,6 +601,7 @@ export type TurnStopCause =
 /** 判別式的值。**與 `@nexus/core` 的兩個常數是同一組字串**，見 {@link reduceInputRequested}。 */
 export const APPROVAL_PENDING_KIND = 'approval';
 export const QUESTION_PENDING_KIND = 'question';
+export const UNKNOWN_OUTCOME_PENDING_KIND = UNKNOWN_OUTCOME_KIND;
 
 /**
  * 問人的一題。形狀照抄 dsh 的 `AskUserQuestionItem`：模型面的五格，加上只有內部生產者會填的
@@ -688,6 +691,14 @@ export interface PendingQuestion extends PendingCommon {
   readonly origin?: QuestionOrigin;
 }
 
+/** 停在「上一次的結果不明」：下一個動作之前，先等人說那幾筆怎麼辦（[#4801](https://github.com/DemianLi/nexus-agent/issues/4801)）。 */
+export interface PendingUnknownOutcome extends PendingCommon {
+  readonly kind: typeof UNKNOWN_OUTCOME_PENDING_KIND;
+  readonly question: string;
+  readonly current: UnknownOutcomeCurrent;
+  readonly items: readonly UnknownOutcomeItem[];
+}
+
 /**
  * 等宿主頁執行的一支宿主頁工具（[#2374](https://github.com/DemianLi/nexus-agent/issues/2374)）。**不是給人回答的卡**，所以不在 {@link ConversationState.pendings}：
  * 給嵌入的元件轉交宿主頁執行，結果用 `input.respond` 交回（形狀見 `host-tools.ts` 的 `HostToolResponse`）。
@@ -701,11 +712,11 @@ export interface PendingHostCall extends PendingCommon {
 /**
  * 掛著等人回答的一顆中斷。
  *
- * **判別聯集，不是一個型別加可選欄位。** 兩種的送出形狀完全不同
+ * **判別聯集，不是一個型別加可選欄位。** 每一種的送出形狀都不同
  * （`{decisions:[…]}` 對 `{answers:[…]}`），可選欄位會讓每一個消費者自己去猜哪些欄位
  * 這次有值——而猜錯的樣子是「把答案送給核准那條路」，沒有型別會擋。
  */
-export type PendingInput = PendingApproval | PendingQuestion;
+export type PendingInput = PendingApproval | PendingQuestion | PendingUnknownOutcome;
 
 export interface ConversationState {
   readonly entries: readonly ConversationEntry[];
@@ -957,6 +968,28 @@ export function appendAnswers(
     pendings: rest,
     status: rest.length > 0 ? 'awaiting-input' : 'running',
   };
+}
+
+/**
+ * 伺服器收下「上一次的結果不明」的回答之後才呼叫，把那一顆收掉。**比 `question`**：回應回來之前，同一個中斷 id 可能已經
+ * 換成下一題或另一種卡，那一張不能收掉。認不得的原樣回傳。
+ */
+export function settleUnknownOutcome(
+  state: ConversationState,
+  interruptId: string,
+  question: string,
+): ConversationState {
+  const rest = state.pendings.filter(
+    (candidate) =>
+      !(
+        candidate.interruptId === interruptId &&
+        candidate.kind === UNKNOWN_OUTCOME_PENDING_KIND &&
+        candidate.question === question
+      ),
+  );
+  return rest.length === state.pendings.length
+    ? state
+    : { ...state, pendings: rest, status: rest.length > 0 ? 'awaiting-input' : 'running' };
 }
 
 /**
@@ -2593,6 +2626,10 @@ interface InterruptPayloadView {
   readonly questions?: readonly QuestionItem[];
   /** 問答卡的來源（#1098）；省略是模型自己問的。 */
   readonly origin?: QuestionOrigin;
+  /** 「上一次的結果不明」（#4801）的三格。 */
+  readonly question?: string;
+  readonly current?: UnknownOutcomeCurrent;
+  readonly items?: readonly UnknownOutcomeItem[];
   /** 宿主頁工具（#2374）的名字與參數。 */
   readonly name?: unknown;
   readonly args?: Readonly<Record<string, unknown>>;
@@ -2654,6 +2691,19 @@ function reduceInputRequested(
       questions: payload?.questions ?? [],
       ...(payload?.origin === undefined ? {} : { origin: payload.origin }),
     };
+  } else if (
+    kind === UNKNOWN_OUTCOME_PENDING_KIND &&
+    payload.question !== undefined &&
+    payload.current !== undefined &&
+    payload.items !== undefined
+  ) {
+    incoming = {
+      ...common,
+      kind: UNKNOWN_OUTCOME_PENDING_KIND,
+      question: payload.question,
+      current: payload.current,
+      items: payload.items,
+    };
   } else if (kind === undefined) {
     return {
       ...state,
@@ -2668,7 +2718,8 @@ function reduceInputRequested(
       status: 'failed',
       error:
         `這顆中斷的 kind 是 ${JSON.stringify(kind)}，這一版認不得。` +
-        `認得的是 ${JSON.stringify(APPROVAL_PENDING_KIND)} 與 ${JSON.stringify(QUESTION_PENDING_KIND)}` +
+        `認得的是 ${JSON.stringify(APPROVAL_PENDING_KIND)}、${JSON.stringify(QUESTION_PENDING_KIND)} 與 ` +
+        JSON.stringify(UNKNOWN_OUTCOME_PENDING_KIND) +
         `（缺席即前者）。把它當核准畫出來會讓人按到送錯形狀的按鈕，所以這裡停下來。`,
     };
   }

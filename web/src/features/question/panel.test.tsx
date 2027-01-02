@@ -189,9 +189,9 @@ function Harness({ pendings }: { pendings: readonly PendingInput[] }) {
         renderPanel={(pending) =>
           pending.kind === 'question' ? (
             <QuestionPanel pending={pending} busy={false} onAnswer={() => {}} />
-          ) : (
+          ) : pending.kind === 'approval' ? (
             <ApprovalCard pending={pending} busy={false} onDecide={() => {}} onStop={() => {}} />
-          )
+          ) : null
         }
         renderActions={(pending) =>
           pending.kind === 'question' && (

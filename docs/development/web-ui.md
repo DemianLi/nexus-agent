@@ -104,7 +104,7 @@
 | 13 | 工具卡 | solid-glass 的 `StepRow`（vendor `components/ui/tool-steps.tsx`）：套 vendor README「本地修改」第 56–59 條的 patch、第 60–66 條的包裝與覆寫。`features/tool/step.ts` 把 `ToolEntry` 轉成 SG 的 `Step`，狀態收成 SG 的三態。**對話裡執行中與完成的工具是一列一句**：執行中「正在讀取 config.yml…」，完成「已讀取 config.yml」，點開才是參數與結果。時態就是狀態字。每支內建工具的字在 `features/tool/tools.ts`；不認得的工具寫「使用」加標題。計劃、提問、交付、背景委派照舊畫卡。**其餘的卡**（對話裡照舊畫卡的那幾種、等你回答、失敗、已停止、沒有執行，以及觀測分頁裡的卡）：狀態字放在列尾的 `badge`。狀態不靠顏色或動效。通用卡的參數、結果、錯誤用 SG 的結果框。MCP 工具沒有結果時，錯誤碼在 `features/tool/mcp-failure.ts` 那張表裡的，錯誤只寫第一行中文，例如「「assets」目前連不上，已試過重新連線。可以稍後再問一次。」；沒有碼的（含舊日誌）照原文。寫檔／改檔給 SG 的 `step.patch`：列上的 `+N −M` 與展開後的 `DiffView` 由 SG 畫，上限與報讀在 nexus 層（第 77–80 條）。其餘專屬呈現（列 14）、提問、交付、待辦、子代理面板畫在展開後的 children，不畫兩次。**連續完成的工具收成一列過去式的計數句**（只有一顆也收），例如「讀取了 7 個檔案、寫入了 1 個檔案」。用 SG 的 `StepGroup`（工具段，`features/transcript/tool-run.tsx`）；只有一顆時是 `StepRow` 包 `StepList`。段收著時那一列帶整段的 `+N −M`；打開是每顆一列，加上夾在中間的思考。**兩種時間**（寫法在 `shared/lib/duration.ts` 一處，觀測分頁共用：不足一秒寫 `N ms`，其餘照狀態列經過時間的整秒寫法）：展開後每顆「已…」那一列尾寫「執行 X」，從核准通過（沒經核准就是開始）算到收尾，等人核准的那段不算（`features/tool/exec-time.ts`）。收著那一列在計數句後面接「，活動用時 X」：段內思考條目的起訖與每顆工具的執行區間做聯集，平行重疊只算一次，中間的空檔不算（`runActivityMs`）。缺時刻或起訖相同的那一則不算，一則都算不了就不寫。兩種都在列定了之後才出現，字是按鈕名稱的一部分，不會每秒變。思考條目的起點即時是第一個字、重新整理後是模型呼叫開始，所以重新整理後活動用時可能變長。沒有狀態圖示、邊框光、外框卡片 | `features/tool/card.tsx`、`features/tool/exec-time.ts`、`features/transcript/tool-run.tsx`、`features/transcript/tool-runs.ts` |
 | 14 | 工具專屬呈現 | 自建：依工具名分類（`classifyTool`），通用卡兜底；分哪幾類照 nexus 實際的工具名定。讀檔卡的高亮用 `shiki/core`（ts／bash／json 靜態載入，其餘 `import()`），數學用 `katex`。通用卡的參數是 SG 結果框裡的純文字，不上色。寫檔／改檔的 diff 是 SG 的 `DiffView`（轉換在 `shared/lib/tool-diff.ts`，見列 13） | `features/tool/result.tsx`、`shared/lib/tool-diff.ts` |
 | 15／22 | 子代理歸屬、決定紀錄 | 自建＋SG `Badge` | 在 `features/transcript/transcript.tsx` |
-| 21 | 核准 | 自建，`Surface`＋SG `Button`、`Collapsible`，換掉輸入框（§4.3） | `features/approval/card.tsx` 留邏輯 |
+| 21 | 核准、上一次的結果不明 | 自建，`Surface`＋SG `Button`、`Collapsible`，換掉輸入框（§4.3）。結果不明那一種後端還不會送（[#4316](https://github.com/DemianLi/nexus-agent/issues/4316)） | `features/approval/card.tsx` 留邏輯；`features/approval/unknown-outcome-card.tsx` |
 | 23 | 提問 | SG `Questionnaire`＋§4.3 的補件 | — |
 | 24 | 計劃審核 | 自建，`Surface`＋SG `Button`，換掉輸入框。全文開在右側欄的「計劃」分頁，markdown 用列 10／11 那一套。對話裡的計劃卡放在 `exit_plan_mode` 工具卡的位置（§4.3） | `features/plan/review.tsx`、`features/plan/preview-tab.tsx`、`features/plan/review-view.ts` |
 | 26 | 輸入框 | solid-glass 的 `Composer`（vendor `components/ui/composer.tsx`），套 vendor README「本地修改」第 28、29、32、33 條的 patch。`/` 與 @ 選單、附件、`@子代理` 標記由 nexus 從外面接（`leading`、`above`、外層 `div` 的 capture 階段攔鍵）。主按鈕照 dsh `InputBar`：跑著而且草稿空（或送不出）時是停止，有草稿時是送出；名稱說出這次是排隊還是插話（`features/composer/submit-mode.ts`）。斷線時沒有停止。輸入框底下一列是 SG 的 `ComposerFooter`：左邊權限，右邊模型與推理強度，都是 SG 的 `ComposerPick`（下拉選單；鎖住時 `aria-disabled`，聚焦得到）。最右邊是 SG 的 `ContextRing`（用量環，套第 34 條；色階 70% 琥珀、90% destructive，壓回 status token） | `features/composer/composer.tsx`（App 組裝在 `app/App.tsx`） |
@@ -123,8 +123,8 @@
 
 出處：[核准與提問](https://github.com/DemianLi/nexus-agent/issues/376#issuecomment-5709355235)、[無障礙](https://github.com/DemianLi/nexus-agent/issues/384#issuecomment-5719457797)。
 
-- **兩種都換掉輸入框**。輸入框用 `hidden`＋`inert` 隱藏，**不卸載**：卸載會丟草稿。
-- **同時只一個面板、先來先處理**。面板名稱帶跨面板進度「（1／2）」。
+- **每一種都換掉輸入框**。輸入框用 `hidden`＋`inert` 隱藏，**不卸載**：卸載會丟草稿。
+- **同時只一個面板、先來先處理**。面板名稱帶跨面板進度「（1／2）」。是不是同一張卡看中斷 id 加種類：同一個 id 換了種類、或結果不明換了問題編號，照換一張卡處理。
 - **核准面板**：只有允許／不允許。沒有 ❌、沒有停止、不可收起。允許的決定交集為空時，才顯示原因、摺疊原始中斷、出現「停止這一輪」：送出不在清單上的決定會讓基座拋錯。
 - **提問面板**：
   - 每題有選項時附一列「輸入你的答案」。單選填字就取代選項，多選時兩者並存。
@@ -139,6 +139,8 @@
   - 獨立頁面退回視窗高。嵌入版看元件高，對話區至少留 120px（根字級 16px 時）。
   - 放不下時面板跟著縮，內容在裡面捲，按鈕列看得到。框矮到名稱列與按鈕列都放不下時，整個面板在原地捲得到按鈕（`web/e2e/embed.e2e.ts`）。
   - 提問面板的捲動區底部讓出釘住那一列的高度加 8px（`scroll-padding-bottom`，`ResizeObserver` 量，寬度折行、有沒有「拒絕／取消」都跟著變），鍵盤走到的控制項不停在那一列底下。8px 是焦點外框的 2px 寬＋2px offset＋選項列的 1px 邊框再往上取整。`web/guard/guard-tools.test.ts` 守著。
+- **上一次的結果不明**（[#4801](https://github.com/DemianLi/nexus-agent/issues/4801)）：名稱列與狀態列寫「上一次的結果不明」。不可收起、沒有 ❌、Esc 不做事。先寫舊的那幾筆（工具、什麼時候、為什麼不明、哪個子代理做的、參數），再寫眼前要做的（工具、參數）；整塊在一個可捲、鍵盤進得去的區裡，上限 `40cqb`；參數被截短要寫出來。按鈕固定順序「已經完成，繼續」「再做一次」「停在這裡」，三個一樣重、不預選。一筆時固定在可捲區下面；好幾筆時跟著各自那一筆，報讀名稱帶「第 N 筆：工具名」。375 寬放不下一排就換行，長工具名與沒有空格的參數就地斷行，不橫向捲。
+  - 按鈕上面寫清楚後果，照舊的那筆與眼前這筆是不是同一個工具分。讀不到的紀錄寫「這個子代理的紀錄讀不到，不知道它做過什麼」，不給「再做一次」。選完最後一筆就送出，之前可以改；任何一筆選「停在這裡」立刻送出，沒選的填「停在這裡」。**伺服器收下才收卡**（核准與提問是送出當下就收）。送出中按鈕 `aria-disabled`、焦點留著；失敗解鎖、選過的還在、寫原因。伺服器回 `interrupt_already_answered`：說「已經有人答了」與對方選了什麼，卡還在就用那一份重送一次，打勾跟著換；回 `no_such_interrupt`：說「可能已經有人答了，或這條對話已經刪除」，請人重新整理。卡還在時卡上寫這一句；另外獨立頁面用 toast、嵌入版寫在輸入框底下。
 - **答完**：`ask_user_question` 的工具卡上列「問題 → 回答」，按 id 配對；配不起來退成「已回答 N 題」。
 - **計劃審核**：見下一節。
 - **`questionnaire` 在 SG 的 primitive 之上補這些**：
@@ -418,7 +420,7 @@
 
 **焦點**
 - **只在焦點本來會丟掉時才搬**：焦點在輸入框裡，或已經在 body。人在別處就不搶，由狀態列報讀。
-- 核准與計劃審核：焦點落在面板本身（`tabIndex=-1` 的 region），**不能落在按鈕上**。提問：焦點落在當前題的 fieldset。
+- 核准、計劃審核與結果不明：焦點落在面板本身（`tabIndex=-1` 的 region），**不能落在按鈕上**。提問：焦點落在當前題的 fieldset。
 - 計劃審核按「查看全文」：焦點進右側欄的那個分頁。停靠時按收起，焦點回到「查看全文」；覆蓋那一種由 Sheet 還焦點。自動打開不搬焦點。
 - 面板收掉：有下一個待決，焦點到下一張；沒有就回輸入框。
 - 附件列按移除鈕，而且焦點在那張卡上時：焦點交給後面最近一張有移除鈕的卡的移除鈕，沒有就交給前面最近的，都沒有就回輸入框。上傳中、已上傳的卡沒有移除鈕，跳過。鎖住時不移除、焦點不動。判斷在 `features/attachments/rail.tsx`，退回輸入框由 `features/composer/composer.tsx` 給；`composer-attachments.test.tsx`〈移除之後焦點落在哪〉與 `rail.test.tsx` 守著。
@@ -455,7 +457,7 @@
   - `glass` 這個 `Button` variant 沒有邊框。產品沒用到，用到再補。
 
 **鍵盤**
-- 核准面板與計劃審核面板不加快捷鍵，**Esc 不做事**。
+- 核准面板、計劃審核面板與結果不明面板不加快捷鍵，**Esc 不做事**。
 - 提問面板留 primitive 內建，加數字鍵 1–9，**Esc＝收起**（不是停止）。
 - **動作用 `<button>`、換網址的導覽用 `<a href>`**。切會話是動作（網址不帶對話，見 §15），用按鈕（`features/transcript/session-reference.tsx`）。markdown 的連結是 `<a>`。
 - **只在 hover 出現的控制項，鍵盤聚焦時與觸控裝置上也要出現**：`group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100`。例：附件的移除鈕（`features/attachments/rail.tsx`，`composer-attachments.test.tsx` 釘住）。
@@ -474,7 +476,7 @@
 - 面板出現不另開 live region，由狀態列（`role="status"`）唸。
 - **標題層級**：頁面標題是 h1；面板標題是 h2（計劃審核、輪標頭、成本區段），成本分頁每一輪是 h3。markdown 的 `#` 畫成「上層標題層級＋1」（上限 h6），不產生 h1；每個畫 markdown 的地方自己定上層層級（`MarkdownText` 的 `headingBase`，必填）。嵌入版沒有自己的 h1，內容最高 h2。字級看 `data-md-rank`，不看標籤。思考與壓縮摘要那兩個積木（`shared/blocks/reasoning-row.tsx`、`compaction-row.tsx`）固定用 1，觀測分頁裡也是。
 - 沒有清單樣式的 `ul`／`ol` 要帶 `role="list"`。可聚焦的表格、公式、程式碼框用 `role="group"` 加名稱，不用 `region`（同頁同名會讓 axe 報 `landmark-unique`）。
-- **面板的 `aria-label`＝狀態列唸的那一句**，例如「等待核准：edit_file（1／2）」「有 3 個問題要你回答（2／2）」「計劃待審」。面板看得到的名稱列是它的縮寫（「等待核准 `edit_file`（1／2）」「3 個問題（2／2）」），不必一字不差。狀態列在待決與就緒時只給讀屏。
+- **面板的 `aria-label`＝狀態列唸的那一句**，例如「等待核准：edit_file（1／2）」「有 3 個問題要你回答（2／2）」「計劃待審」「上一次的結果不明」。面板看得到的名稱列是它的縮寫（「等待核准 `edit_file`（1／2）」「3 個問題（2／2）」），不必一字不差。狀態列在待決與就緒時只給讀屏。
 - **`role="status"` 只有狀態列**（`web/src/styles/live-region.test.ts` 守著）。代理的現況（待決、串流、失敗、連線）只由它唸。
 - 別處要唸，先看能不能不唸：
   - 背景變化（用量、目標、待辦、工具卡）不唸。

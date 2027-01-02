@@ -111,6 +111,27 @@ describe('lifecycleDataOf', () => {
 });
 
 describe('interruptPayloadOf', () => {
+  it('沒有 kind 的認不得酬載：連 kind 這一格都不帶', () => {
+    expect(interruptPayloadOf({ other: 1 })).toStrictEqual({});
+  });
+
+  it('結果不明：完整的原樣通過、多的欄位剝掉；不合的只留 kind，不逐筆挑掉壞的', () => {
+    const call = { log: 'root', seq: 9, callId: 'c', tool: 't', arguments: '{}' };
+    const full = {
+      kind: 'unknown_outcome',
+      question: 'q',
+      current: call,
+      items: [
+        { ...call, seq: 4, time: 1, agent: 'a' },
+        { log: 's', seq: 0, unreadable: true },
+      ],
+    };
+    expect(interruptPayloadOf({ ...full, extra: 1 })).toEqual(full);
+    expect(interruptPayloadOf({ ...full, items: [full.items[0], { log: 'x' }] })).toEqual({
+      kind: 'unknown_outcome',
+    });
+  });
+
   it('核准的動作不帶 callId；沒給參數就不帶這一格', () => {
     const payload = interruptPayloadOf({
       kind: 'approval',

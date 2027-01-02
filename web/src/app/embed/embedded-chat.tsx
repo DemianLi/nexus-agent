@@ -332,7 +332,11 @@ function EmbeddedConversation({
               pendings={conversation.state.pendings}
               askerOf={(pending) => pendingAsker(conversation.state, pending)?.label}
               composerRef={composerRef}
-              renderPanel={(pending) => renderPendingPanel(conversation, pending)}
+              renderPanel={(pending) =>
+                renderPendingPanel(conversation, pending, (text) =>
+                  setNotice({ text, seq: ++noticeSeq.current, copy: false }),
+                )
+              }
               renderActions={(pending) => renderPendingActions(conversation, pending)}
               composer={
                 <Composer

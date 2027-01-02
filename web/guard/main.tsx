@@ -76,6 +76,7 @@
  *   與封存橫幅。
  *   量引用的底線、引用與 chip 的字、引用與「立刻重連」的焦點外框，以及兩顆鈕與 chip 的圓角。
  *   壓縮標記與封存橫幅不量，放著給 X2、X5 的前後截圖對照（#1695〈驗收〉）。
+ * - `?overlay=unknown-<狀態>` 畫換手層裡「上一次的結果不明」的卡（#4801）；`unknown-approval` 是同一版面的核准卡。
  * - `?overlay=handoff` 畫核准與換手這一組：換手層裡的核准卡（有允許／不允許的、只剩「停止這一輪」的）、可收起的提問面板（收起鈕）、送出佇列、輸入框上方的委派
  *   chip 與對話裡的委派標記，以及展開的背景子代理卡兩張（跑著、閒著；各包一層 `data-guard-handoff`）。量子代理面板的字、焦點
  *   外框與幾顆鈕的圓角；核准卡的呼吸光一圈還是兩圈只記錄、不斷言，交給截圖（#1694〈要看稿確認〉）。
@@ -135,6 +136,7 @@ import { StrictMode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import type { PendingInput } from '@nexus/wire';
 
 import { AgentMentionChip } from '@/features/composer/agent-mention-chip';
 import { ApprovalCard } from '@/features/approval/card';
@@ -148,6 +150,7 @@ import { SessionUsage } from '@/features/cost/session-usage';
 import { Composer } from '@/features/composer/composer';
 import { ContextMeter } from '@/features/cost/context-meter';
 import { PendingSwap } from '@/features/status/pending-swap';
+import { UnknownOutcomeCard } from '@/features/approval/unknown-outcome-card';
 import { PlanChip } from '@/features/plan/chip';
 import { PlanReviewPanel, PlanToolCard } from '@/features/plan/review';
 import { GoalBar } from '@/features/goal/bar';
@@ -692,6 +695,86 @@ function HandoffSubagent({ state }: { readonly state: 'running' | 'idle' }) {
           defaultOpen
         />
       </SubagentControlContext.Provider>
+    </div>
+  );
+}
+
+const UNKNOWN_OLD = {
+  log: 'root',
+  seq: 4,
+  callId: 'c-4',
+  tool: 'mcp__mail__send_message',
+  arguments: '{"to":"ops@example.com","subject":"週報","body":"本週的出貨數字如附件。"}',
+  time: Date.UTC(2026, 11, 31, 6, 30),
+};
+const UNKNOWN_UNREADABLE = { log: 'sub-1', seq: 0, agent: 'researcher', unreadable: true } as const;
+const UNKNOWN_LONG = {
+  ...UNKNOWN_OLD,
+  seq: 5,
+  tool: 'mcp__inventory__bulk_insert_records_into_warehouse',
+  arguments: `{"rows":"${'A0123456789'.repeat(12)}`,
+  code: 'MCP_TIMEOUT',
+  agent: 'researcher',
+  argumentsTruncated: true,
+};
+
+function UnknownOutcomePage({ name }: { readonly name: string }) {
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const items =
+    name === 'unknown-three'
+      ? [UNKNOWN_OLD, UNKNOWN_LONG, UNKNOWN_UNREADABLE]
+      : name === 'unknown-unreadable'
+        ? [UNKNOWN_UNREADABLE]
+        : name === 'unknown-truncated'
+          ? [UNKNOWN_LONG]
+          : [UNKNOWN_OLD];
+  const pending: PendingInput =
+    name === 'unknown-approval'
+      ? HANDOFF_APPROVAL
+      : {
+          kind: 'unknown_outcome',
+          interruptId: 'u-1',
+          namespace: [],
+          question: 'q',
+          current: {
+            log: 'root',
+            seq: 9,
+            callId: 'c-9',
+            tool: 'mcp__mail__send_message',
+            arguments: '{"to":"ops@example.com","subject":"週報（更正）"}',
+          },
+          items,
+        };
+  return (
+    <div
+      style={{
+        maxWidth: '48rem',
+        margin: '0 auto',
+        padding: 16,
+        containerType: 'size',
+        height: '100dvh',
+      }}
+    >
+      <PendingSwap
+        pendings={[pending]}
+        composerRef={composerRef}
+        composer={<textarea ref={composerRef} aria-label="要說的話" />}
+        renderPanel={(shown) =>
+          shown.kind === 'unknown_outcome' ? (
+            <UnknownOutcomeCard
+              pending={shown}
+              busy={false}
+              onAnswer={async (_answers, onElsewhere) => {
+                if (name !== 'unknown-elsewhere') return '連不上伺服器，請再試一次';
+                onElsewhere(undefined);
+                return '已經有人答了';
+              }}
+            />
+          ) : shown.kind === 'approval' ? (
+            <ApprovalCard pending={shown} busy={false} onDecide={() => {}} onStop={() => {}} />
+          ) : null
+        }
+      />
     </div>
   );
 }
@@ -3001,6 +3084,14 @@ function OverlayPage({ name }: { name: string }) {
       return <TranscriptRowsPage />;
     case 'handoff':
       return <HandoffPage />;
+    case 'unknown-one':
+    case 'unknown-three':
+    case 'unknown-unreadable':
+    case 'unknown-truncated':
+    case 'unknown-failed':
+    case 'unknown-elsewhere':
+    case 'unknown-approval':
+      return <UnknownOutcomePage name={name} />;
     case 'plan':
       return <PlanPage />;
     case 'trace-live':

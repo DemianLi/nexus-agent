@@ -72,6 +72,13 @@ export const CATALOG_GROUPS: readonly CatalogGroup[] = [
     label: '核准、提問與計劃',
     pages: [
       ['handoff', '核准與換手'],
+      ['unknown-one', '結果不明：一筆'],
+      ['unknown-three', '結果不明：三筆'],
+      ['unknown-unreadable', '結果不明：讀不到'],
+      ['unknown-truncated', '結果不明：參數截短'],
+      ['unknown-failed', '結果不明：送出失敗'],
+      ['unknown-elsewhere', '結果不明：別人答過'],
+      ['unknown-approval', '結果不明：核准卡對照'],
       ['questionnaire', '提問面板'],
       ['question-scroll', '提問面板：選項很多'],
       ['question-scroll-origin', '提問面板：MCP 反問、選項很多'],

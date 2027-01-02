@@ -5,9 +5,15 @@
 
 import type { PendingInput } from '@nexus/wire';
 import { X } from 'lucide-react';
+import type { ReactElement } from 'react';
 import { toast } from 'sonner';
 
-import { ApprovalCard, pendingAsker } from '@/features/approval';
+import {
+  answeredElsewhereText,
+  ApprovalCard,
+  UnknownOutcomeCard,
+  pendingAsker,
+} from '@/features/approval';
 import { PlanReviewPanel, isPlanReview, planReviewOf } from '@/features/plan';
 import { QuestionPanel, STOPPED_QUESTION_TEXT } from '@/features/question';
 import { Button } from '@/components/ui/button';
@@ -24,49 +30,79 @@ export const STOP_QUESTIONS_LABEL = '停止這一輪，不回答這些問題';
 /**
  * 換掉輸入框的那一個面板（`PendingSwap` 的 `renderPanel`）。
  *
- * **按 `kind` 分派到兩個元件，不是一個元件內部分支**：送出的形狀完全不同（`{decisions:[…]}` 對
- * `{answers:[…]}`），而認不得的 `kind` 根本到不了這裡——折疊器那一層就把它翻成 `failed` 了，理由見 `reduceInputRequested`。
+ * **按 `kind` 分派到不同元件**：每一種送出的形狀都不同，認不得的 `kind` 根本到不了這裡——折疊器那一層就把它翻成
+ * `failed` 了，理由見 `reduceInputRequested`。漏寫一種 `kind` 編不過。
  * 計劃審核是問答中斷的一種：認得 `intent` 才換成審核面板，其餘照一般提問。
  */
-export function renderPendingPanel(conversation: PendingPanelConversation, pending: PendingInput) {
-  const asker = pendingAsker(conversation.state, pending);
-  const review = pending.kind === 'question' ? planReviewOf(pending.questions) : undefined;
-  if (pending.kind === 'question' && review !== undefined) {
-    return (
-      <PlanReviewPanel
-        pending={pending}
-        review={review}
-        busy={!conversation.connected}
-        onApprove={() =>
-          void conversation.answer(pending.interruptId, [
-            { id: review.questionId, selected: [review.approve] },
-          ])
-        }
-        // 關掉這一題，這一輪不停；面板一收，焦點由 `PendingSwap` 交回輸入框。
-        onRevise={() => void conversation.dismissQuestion(pending.interruptId)}
-      />
-    );
+export function renderPendingPanel(
+  conversation: PendingPanelConversation,
+  pending: PendingInput,
+  /** 卡收掉之後還要讓人看到的一句。獨立頁面跳 toast；嵌入版沒有 toast，自己給。 */
+  announce: (text: string) => void = (text) => void toast(text),
+): ReactElement {
+  switch (pending.kind) {
+    case 'unknown_outcome':
+      return (
+        <UnknownOutcomeCard
+          pending={pending}
+          busy={!conversation.connected}
+          onAnswer={(answers, onElsewhere) =>
+            conversation.answerUnknownOutcome(
+              pending.interruptId,
+              pending.question,
+              answers,
+              (recorded) => {
+                onElsewhere(recorded);
+                announce(answeredElsewhereText(recorded));
+              },
+            )
+          }
+        />
+      );
+    case 'question': {
+      const review = planReviewOf(pending.questions);
+      if (review !== undefined) {
+        return (
+          <PlanReviewPanel
+            pending={pending}
+            review={review}
+            busy={!conversation.connected}
+            onApprove={() =>
+              void conversation.answer(pending.interruptId, [
+                { id: review.questionId, selected: [review.approve] },
+              ])
+            }
+            // 關掉這一題，這一輪不停；面板一收，焦點由 `PendingSwap` 交回輸入框。
+            onRevise={() => void conversation.dismissQuestion(pending.interruptId)}
+          />
+        );
+      }
+      return (
+        <QuestionPanel
+          pending={pending}
+          busy={!conversation.connected}
+          onAnswer={(answers) => void conversation.answer(pending.interruptId, answers)}
+          onDecline={() => void conversation.declineQuestion(pending.interruptId)}
+          onDismiss={() => void conversation.dismissQuestion(pending.interruptId)}
+        />
+      );
+    }
+    case 'approval': {
+      const asker = pendingAsker(conversation.state, pending);
+      return (
+        <ApprovalCard
+          pending={pending}
+          {...(asker === undefined ? {} : { asker })}
+          busy={!conversation.connected}
+          onDecide={(decision) => void conversation.respond(pending.interruptId, decision)}
+          onStop={() => {
+            void conversation.cancel();
+            toast('已停止這一輪');
+          }}
+        />
+      );
+    }
   }
-  return pending.kind === 'question' ? (
-    <QuestionPanel
-      pending={pending}
-      busy={!conversation.connected}
-      onAnswer={(answers) => void conversation.answer(pending.interruptId, answers)}
-      onDecline={() => void conversation.declineQuestion(pending.interruptId)}
-      onDismiss={() => void conversation.dismissQuestion(pending.interruptId)}
-    />
-  ) : (
-    <ApprovalCard
-      pending={pending}
-      {...(asker === undefined ? {} : { asker })}
-      busy={!conversation.connected}
-      onDecide={(decision) => void conversation.respond(pending.interruptId, decision)}
-      onStop={() => {
-        void conversation.cancel();
-        toast('已停止這一輪');
-      }}
-    />
-  );
 }
 
 /**

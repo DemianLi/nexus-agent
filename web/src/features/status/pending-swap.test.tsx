@@ -53,6 +53,8 @@ function Harness({ pendings }: { pendings: readonly PendingInput[] }) {
         renderPanel={(pending) =>
           pending.kind === 'approval' ? (
             <ApprovalCard pending={pending} busy={false} onDecide={() => {}} onStop={() => {}} />
+          ) : pending.kind === 'unknown_outcome' ? (
+            <p>題目 {pending.question}</p>
           ) : (
             <p>提問</p>
           )
@@ -64,7 +66,19 @@ function Harness({ pendings }: { pendings: readonly PendingInput[] }) {
 
 const panel = () => document.querySelector<HTMLElement>('[data-slot="pending-panel"]');
 
+function unknown(question: string): PendingInput {
+  return { kind: 'unknown_outcome', interruptId: 'int-u', question } as unknown as PendingInput;
+}
+
 describe('換手層', () => {
+  it('同一個中斷 id 換下一題：淡出那段時間畫的還是舊卡', async () => {
+    const view = render(<Harness pendings={[unknown('q-1')]} />);
+    view.rerender(<Harness pendings={[unknown('q-2')]} />);
+    // 剛換完、淡出還沒結束的那一刻。
+    expect(panel()?.textContent).toContain('題目 q-1');
+    await waitFor(() => expect(panel()?.textContent).toContain('題目 q-2'));
+  });
+
   it('面板出現時輸入框藏起來不卸載，草稿留著；面板收掉草稿還在', async () => {
     const view = render(<Harness pendings={[]} />);
     const input = screen.getByLabelText<HTMLTextAreaElement>('要說的話');

@@ -539,6 +539,46 @@
       }
     },
     {
+      "name": "上一次的結果不明（一筆讀得到、一份讀不到）",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000018,
+          "data": {
+            "interrupt_id": "i-7",
+            "payload": {
+              "kind": "unknown_outcome",
+              "question": "q-1",
+              "current": {
+                "log": "root",
+                "seq": 9,
+                "callId": "c-9",
+                "tool": "mcp__mail__send",
+                "arguments": "{\"to\":\"a\"}"
+              },
+              "items": [
+                {
+                  "log": "root",
+                  "seq": 4,
+                  "callId": "c-4",
+                  "tool": "mcp__mail__send",
+                  "arguments": "{}",
+                  "time": 1765000000000,
+                  "code": "MCP_TIMEOUT",
+                  "argumentsTruncated": true
+                },
+                { "log": "sub-1", "seq": 0, "agent": "研究員", "unreadable": true }
+              ]
+            }
+          }
+        },
+        "seq": 24,
+        "event_id": "t-1:24"
+      }
+    },
+    {
       "name": "認不得的中斷（只留 kind）",
       "frame": {
         "type": "event",
@@ -693,6 +733,117 @@
           "namespace": [],
           "timestamp": 1765000000016,
           "data": { "interrupt_id": "i-5", "payload": { "kind": "host_tool" } }
+        }
+      }
+    },
+    {
+      "name": "結果不明沒有任何一筆",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000018,
+          "data": {
+            "interrupt_id": "i-7",
+            "payload": {
+              "kind": "unknown_outcome",
+              "question": "q-1",
+              "current": {
+                "log": "root",
+                "seq": 9,
+                "callId": "c-9",
+                "tool": "mcp__mail__send",
+                "arguments": "{\"to\":\"a\"}"
+              },
+              "items": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "結果不明的編號重複",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000018,
+          "data": {
+            "interrupt_id": "i-7",
+            "payload": {
+              "kind": "unknown_outcome",
+              "question": "q-1",
+              "current": {
+                "log": "root",
+                "seq": 9,
+                "callId": "c-9",
+                "tool": "mcp__mail__send",
+                "arguments": "{\"to\":\"a\"}"
+              },
+              "items": [
+                {
+                  "log": "root",
+                  "seq": 4,
+                  "callId": "c-4",
+                  "tool": "mcp__mail__send",
+                  "arguments": "{}",
+                  "time": 1765000000000,
+                  "code": "MCP_TIMEOUT",
+                  "argumentsTruncated": true
+                },
+                {
+                  "log": "root",
+                  "seq": 4,
+                  "callId": "c-4",
+                  "tool": "mcp__mail__send",
+                  "arguments": "{}",
+                  "time": 1765000000000,
+                  "code": "MCP_TIMEOUT",
+                  "argumentsTruncated": true
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "讀不到的那一份 seq 不是 0",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000018,
+          "data": {
+            "interrupt_id": "i-7",
+            "payload": {
+              "kind": "unknown_outcome",
+              "question": "q-1",
+              "current": {
+                "log": "root",
+                "seq": 9,
+                "callId": "c-9",
+                "tool": "mcp__mail__send",
+                "arguments": "{\"to\":\"a\"}"
+              },
+              "items": [{ "log": "sub-1", "seq": 3, "agent": "研究員", "unreadable": true }]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "結果不明只有 kind（不落到認不得那一支）",
+      "frame": {
+        "type": "event",
+        "method": "input.requested",
+        "params": {
+          "namespace": [],
+          "timestamp": 1765000000018,
+          "data": { "interrupt_id": "i-8", "payload": { "kind": "unknown_outcome" } }
         }
       }
     },
