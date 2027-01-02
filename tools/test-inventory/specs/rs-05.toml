@@ -1029,3 +1029,534 @@ why = "缺服務的候選一律算失敗仍綠：退回的變多，但換得成�
 [[note]]
 run = "rs-05-0031"
 why = "紅在預期的行；當時出處寫成沒帶 harness/native/sandbox-spawner/ 的路徑，改掉之後重跑（rs-05-0054）"
+
+# ── kernel_retry.rs ──
+
+[[mutation]]
+id = "backoff-not-doubled"
+how = "給出等待後忘了把下一次加倍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "ledger.next_delay = delay.saturating_mul(2);"
+new = "ledger.next_delay = delay;"
+
+[[proof]]
+id = "re-1"
+test = "rs:host/tests/kernel_retry.rs > the_default_numbers_back_off_then_refuse"
+origin = "docs/internals/kernel-semantics.md:233"
+behavior = "預設數字：等待從 1 秒加倍，時間窗內給 5 次後拒絕"
+mutation = "backoff-not-doubled"
+why = "六次拿到的是 1、1、1、1、1、None"
+at = "host/tests/kernel_retry.rs:232"
+asserts = 4
+proved = "第 1 個：等待序列"
+
+[[mutation]]
+id = "healthy-run-strictly-longer"
+how = "剛好跑滿健康時間不算跑滿"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "if ran >= limits.healthy_after {"
+new = "if ran > limits.healthy_after {"
+
+[[proof]]
+id = "re-2"
+test = "rs:host/tests/kernel_retry.rs > a_run_that_stayed_up_a_minute_starts_the_wait_over"
+origin = "docs/internals/kernel-semantics.md:233"
+behavior = "跑滿 60 秒才壞的，等待從頭算"
+mutation = "healthy-run-strictly-longer"
+why = "剛好跑 60 秒沒重設，回的是 8 秒"
+at = "host/tests/kernel_retry.rs:258"
+asserts = 2
+proved = "第 2 個：滿一分鐘回到 1 秒"
+
+[[mutation]]
+id = "window-allows-one-extra"
+how = "時間窗的次數上限比成大於，多給一次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "if ledger.granted.len() >= limits.per_window {"
+new = "if ledger.granted.len() > limits.per_window {"
+
+[[proof]]
+id = "re-3"
+test = "rs:host/tests/kernel_retry.rs > a_row_that_keeps_failing_stops_once_the_budget_is_spent"
+origin = "docs/internals/kernel-semantics.md:235"
+behavior = "一直失敗的列在預算用完後停下，不再 apply，時間窗過了才重試"
+mutation = "window-allows-one-extra"
+why = "預算用完後的第一次提交仍拿到重試"
+at = "host/tests/kernel_retry.rs:272"
+asserts = 7
+proved = "第 3 個：用完後回 RetryExhausted"
+rows = 5
+
+[[mutation]]
+id = "row-identity-includes-fiber-id"
+how = "不是設定列掛的 fiber，身分裡帶了 fiber 編號"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "path.push(f.key.clone().unwrap_or_else(|| f.name.clone()));"
+new = "path.push(f.key.clone().unwrap_or_else(|| format!(\"{}#{:?}\", f.name, at)));"
+
+[[proof]]
+id = "re-4"
+test = "rs:host/tests/kernel_retry.rs > a_remounted_row_that_failed_before_is_refused_when_the_budget_is_gone"
+origin = "harness/native/sandbox-spawner/host/src/kernel/retry.rs:17"
+behavior = "失敗過的列收掉重掛，預算沒了就不給 apply"
+mutation = "row-identity-includes-fiber-id"
+why = "重掛的 fiber 被當成別的列，照樣 apply"
+at = "host/tests/kernel_retry.rs:300"
+asserts = 3
+proved = "第 1 個：沒有再 apply"
+
+[[mutation]]
+id = "debt-ignores-fingerprint"
+how = "查欠帳只比列，不比輸入指紋"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = ".position(|k| k.row == *row && k.fingerprint == *fingerprint)"
+new = ".position(|k| k.row == *row && (k.fingerprint == *fingerprint || true))"
+
+[[proof]]
+id = "re-5"
+test = "rs:host/tests/kernel_retry.rs > a_first_apply_and_a_changed_input_do_not_spend"
+origin = "docs/internals/kernel-semantics.md:234"
+behavior = "沒欠帳的 apply（第一次、換了輸入）不花預算"
+mutation = "debt-ignores-fingerprint"
+why = "換了設定仍被當成欠帳，沒有預算就不 apply"
+at = "host/tests/kernel_retry.rs:313"
+asserts = 5
+proved = "第 3 個：換輸入後照樣 apply"
+
+[[mutation]]
+id = "only-latest-failure-kept"
+how = "每一列只留最近一次失敗的那份輸入"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "            None => {\n                self.retries.failures.push(Failure {"
+new = "            None => {\n                self.retries.failures.retain(|k| k.row != row);\n                self.retries.failures.push(Failure {"
+
+[[proof]]
+id = "re-6"
+test = "rs:host/tests/kernel_retry.rs > going_back_to_an_input_that_failed_still_costs_a_retry"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "換回失敗過的輸入仍要花重試"
+mutation = "only-latest-failure-kept"
+why = "換回舊輸入時帳已經丟了，照樣 apply"
+at = "host/tests/kernel_retry.rs:326"
+asserts = 3
+proved = "第 1 個：換回 a 被拒"
+
+[[mutation]]
+id = "plugin-gets-own-budget"
+how = "插件拿到的是一份新的預算，不是內核那一份"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "        self.kernel.retry_budget()\n"
+new = "        RetryBudget::default()\n"
+
+[[proof]]
+id = "re-7"
+test = "rs:host/tests/kernel_retry.rs > the_budget_is_one_for_the_whole_conversation"
+origin = "docs/internals/kernel-semantics.md:232"
+behavior = "插件與內核拿到同一份預算"
+mutation = "plugin-gets-own-budget"
+why = "兩個插件各自一份，花掉 4 次的不影響另一個"
+at = "host/tests/kernel_retry.rs:344"
+asserts = 4
+proved = "第 3 個：第六次要不到"
+rows = 4
+
+[[mutation]]
+id = "budget-per-row"
+how = "預算改成按這份輸入自己的失敗次數算，不是整個內核共用"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "        if self\n            .retries\n            .budget\n            .request(self.now, Duration::ZERO)\n            .is_none()\n        {"
+new = "        if self.retries.failures[index].count > 5 {"
+
+[[proof]]
+id = "re-8"
+test = "rs:host/tests/kernel_retry.rs > one_row_using_up_the_budget_leaves_none_for_another"
+origin = "docs/internals/kernel-semantics.md:232"
+behavior = "一列把預算花完，別的列也沒得花"
+mutation = "budget-per-row"
+why = "另一列只失敗一次，照樣重試"
+at = "host/tests/kernel_retry.rs:365"
+asserts = 3
+proved = "第 2 個：另一列回 RetryExhausted"
+
+[[proof]]
+id = "re-9"
+test = "rs:host/tests/kernel_retry.rs > the_same_failure_is_counted_and_a_changed_input_is_a_new_one"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "同一份輸入累計次數，換了輸入是新的指紋"
+mutation = "debt-ignores-fingerprint"
+why = "換了設定仍記在第一個指紋上"
+at = "host/tests/kernel_retry.rs:380"
+asserts = 5
+proved = "第 4 個：換輸入得到新指紋"
+
+[[mutation]]
+id = "fingerprint-includes-provider-uid"
+how = "指紋裡的依賴帶實體 uid"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "Some((imp.name.to_string(), self.row_identity(imp.owner)?, config))"
+new = "Some((format!(\"{}#{uid}\", imp.name), self.row_identity(imp.owner)?, config))"
+
+[[proof]]
+id = "re-10"
+test = "rs:host/tests/kernel_retry.rs > a_restarted_provider_does_not_change_the_fingerprint"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "提供者重起換了實體，指紋不變"
+mutation = "fingerprint-includes-provider-uid"
+why = "重起後被當成新的輸入"
+at = "host/tests/kernel_retry.rs:398"
+asserts = 3
+proved = "第 3 個：同一個指紋累計到 2"
+
+[[mutation]]
+id = "restart-charges-per-row"
+how = "葉子重起按列數花預算"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "                .request(self.now, Duration::ZERO)\n                .is_some()\n        {\n            return;"
+new = "                .request(self.now, Duration::ZERO)\n                .is_some()\n                && reloading[1..]\n                    .iter()\n                    .all(|_| self.retries.budget.request(self.now, Duration::ZERO).is_some())\n        {\n            return;"
+
+[[proof]]
+id = "re-11"
+test = "rs:host/tests/kernel_retry.rs > one_leaf_restart_costs_one_retry_however_many_rows"
+origin = "docs/internals/kernel-semantics.md:234"
+behavior = "葉子重起一次花一次，不看列數"
+mutation = "restart-charges-per-row"
+why = "兩列一次重起花兩次，第三輪就用完"
+at = "host/tests/kernel_retry.rs:410"
+asserts = 7
+proved = "第 1 個：前五次都給"
+rows = 5
+
+[[mutation]]
+id = "empty-restart-charges"
+how = "沒有列要重載也花預算"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "if reloading.is_empty()\n            || self"
+new = "if self"
+
+[[proof]]
+id = "re-12"
+test = "rs:host/tests/kernel_retry.rs > a_revoke_with_nothing_to_reload_costs_nothing"
+origin = "docs/internals/kernel-semantics.md:234"
+behavior = "沒有列要重新 apply 的重起不花預算"
+mutation = "empty-restart-charges"
+why = "空的重起把預算花光"
+at = "host/tests/kernel_retry.rs:436"
+asserts = 3
+proved = "第 3 個：之後還要得到"
+
+[[mutation]]
+id = "set-budget-ignored"
+how = "換預算沒有真的換"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "self.retries.budget = budget;"
+new = "let _ = budget;"
+
+[[proof]]
+id = "re-13"
+test = "rs:host/tests/kernel_retry.rs > a_replaced_budget_is_the_one_the_kernel_spends"
+origin = "docs/internals/kernel-semantics.md:232"
+behavior = "`set_retry_budget` 換掉的就是內核花的那一份"
+mutation = "set-budget-ignored"
+why = "換成 0 次的預算沒生效，照樣重載"
+at = "host/tests/kernel_retry.rs:452"
+asserts = 2
+proved = "第 1 個：回 RetryExhausted"
+
+[[mutation]]
+id = "paid-debt-cleared"
+how = "付過一次就當帳清了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "self.retries.failures[index].debt = Debt::PaidBy(id);"
+new = "self.retries.failures[index].debt = Debt::Clear;"
+
+[[proof]]
+id = "re-14"
+test = "rs:host/tests/kernel_retry.rs > a_retry_that_was_cancelled_before_it_finished_costs_again"
+origin = "docs/internals/kernel-semantics.md:234"
+behavior = "重試還沒成功就被取消，下次再花一次"
+mutation = "paid-debt-cleared"
+why = "帳被清掉，第二次免費"
+at = "host/tests/kernel_retry.rs:464"
+asserts = 3
+proved = "第 2 個：回 RetryExhausted"
+
+[[mutation]]
+id = "same-payer-charged-again"
+how = "付過的 fiber 再 apply 同一份又花一次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "Debt::PaidBy(payer) => payer != id,"
+new = "Debt::PaidBy(_) => true,"
+
+[[proof]]
+id = "re-15"
+test = "rs:host/tests/kernel_retry.rs > a_leaf_restart_during_a_retry_costs_one_not_two"
+origin = "docs/internals/kernel-semantics.md:234"
+behavior = "重試途中葉子重起，只花重起那一次"
+mutation = "same-payer-charged-again"
+why = "同一個 fiber 又付了一次，剩 2"
+at = "host/tests/kernel_retry.rs:485"
+asserts = 2
+proved = "第 2 個：剩 3"
+
+[[mutation]]
+id = "restart-refusal-recorded-as-failure"
+how = "葉子重起要不到預算時記成一次 apply 失敗"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "            self.owe_retry(id);\n            self.give_up(id);"
+new = "            self.record_failure(id);\n            self.give_up(id);"
+
+[[proof]]
+id = "re-16"
+test = "rs:host/tests/kernel_retry.rs > a_row_stopped_by_a_leaf_restart_did_not_fail_an_apply"
+origin = "docs/internals/kernel-semantics.md:235"
+behavior = "被葉子重起停下的列不算 apply 失敗"
+mutation = "restart-refusal-recorded-as-failure"
+why = "多了 FailureRecorded 事件"
+at = "host/tests/kernel_retry.rs:496"
+asserts = 4
+proved = "第 2 個：沒有失敗紀錄"
+
+[[mutation]]
+id = "success-keeps-debt"
+how = "apply 成功沒清掉欠的帳"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "self.retries.failures[index].debt = Debt::Clear;\n        }"
+new = "let _ = index;\n        }"
+
+[[proof]]
+id = "re-17"
+test = "rs:host/tests/kernel_retry.rs > a_success_clears_what_the_input_owed"
+origin = "docs/internals/kernel-semantics.md:234"
+behavior = "成功之後同一份輸入不再欠帳"
+mutation = "success-keeps-debt"
+why = "成功過的輸入重掛仍要花預算，被拒"
+at = "host/tests/kernel_retry.rs:513"
+asserts = 3
+proved = "第 2 個：重掛不花預算"
+
+[[mutation]]
+id = "fingerprint-ignores-required"
+how = "指紋的宣告漏了必掛"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "required: spec.required,\n                events"
+new = "required: false,\n                events"
+
+[[proof]]
+id = "re-18"
+test = "rs:host/tests/kernel_retry.rs > an_upgraded_declaration_does_not_share_the_old_ones_debt"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "宣告升級後是另一份輸入，新舊的帳不共用"
+mutation = "fingerprint-ignores-required"
+why = "舊版被算上新版的欠帳，葉子重起花兩次而停下"
+at = "host/tests/kernel_retry.rs:539"
+asserts = 7
+proved = "第 3 個：舊版重起只付一次"
+rows = 4
+
+[[mutation]]
+id = "fingerprint-includes-spec-address"
+how = "指紋帶 Spec 物件的位址"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "name: spec.name.to_string(),\n                inject"
+new = "name: format!(\"{}{:p}\", spec.name, Arc::as_ptr(spec)),\n                inject"
+
+[[proof]]
+id = "re-19"
+test = "rs:host/tests/kernel_retry.rs > a_rebuilt_spec_with_the_same_declaration_is_the_same_input"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "重建一份宣告相同的 Spec 是同一份輸入"
+mutation = "fingerprint-includes-spec-address"
+why = "每次重建都算新輸入，次數不累計"
+at = "host/tests/kernel_retry.rs:572"
+asserts = 3
+proved = "第 1 個：同一指紋累計"
+
+[[mutation]]
+id = "fingerprint-ignores-provides"
+how = "指紋的宣告漏了 provides"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "provides: spec.provides.to_vec(),"
+new = "provides: Vec::new(),"
+
+[[proof]]
+id = "re-20"
+test = "rs:host/tests/kernel_retry.rs > changing_only_provides_changes_the_fingerprint"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "只改 `provides` 也是新指紋"
+mutation = "fingerprint-ignores-provides"
+why = "仍是第一個指紋"
+at = "host/tests/kernel_retry.rs:599"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "restart-counts-unloaded-rows"
+how = "還沒 apply 的列也算重載"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "f.alive && f.error.is_none() && f.disabled.is_none() && f.loaded.is_some()"
+new = "f.alive && f.error.is_none() && f.disabled.is_none()"
+
+[[proof]]
+id = "re-21"
+test = "rs:host/tests/kernel_retry.rs > a_row_waiting_for_a_dependency_is_not_a_reload"
+origin = "docs/internals/kernel-semantics.md:234"
+behavior = "等依賴的列不算重載"
+mutation = "restart-counts-unloaded-rows"
+why = "等待中的列讓重起花了一次"
+at = "host/tests/kernel_retry.rs:618"
+asserts = 2
+proved = "第 2 個：預算還是 5"
+
+[[mutation]]
+id = "restart-counts-leaving-rows"
+how = "要收掉的列也算重載"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "f.alive && f.error.is_none() && f.disabled.is_none() && f.loaded.is_some()"
+new = "f.error.is_none() && f.disabled.is_none() && f.loaded.is_some()"
+
+[[proof]]
+id = "re-22"
+test = "rs:host/tests/kernel_retry.rs > a_row_that_is_on_its_way_out_is_not_a_reload"
+origin = "docs/internals/kernel-semantics.md:234"
+behavior = "正要收掉的列不算重載"
+mutation = "restart-counts-leaving-rows"
+why = "收掉中的列讓重起花了一次"
+at = "host/tests/kernel_retry.rs:628"
+asserts = 2
+proved = "第 2 個：預算還是 5"
+
+[[mutation]]
+id = "restart-counts-failed-rows"
+how = "失敗還在收尾的列也算重載"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "f.alive && f.error.is_none() && f.disabled.is_none() && f.loaded.is_some()"
+new = "f.alive && f.disabled.is_none() && f.loaded.is_some()"
+
+[[proof]]
+id = "re-23"
+test = "rs:host/tests/kernel_retry.rs > a_failed_row_still_cleaning_up_is_not_a_reload"
+origin = "docs/internals/kernel-semantics.md:234"
+behavior = "失敗了還在收尾的列不算重載"
+mutation = "restart-counts-failed-rows"
+why = "收尾中的失敗列讓重起花了一次"
+at = "host/tests/kernel_retry.rs:640"
+asserts = 2
+proved = "第 2 個：預算還是 5"
+
+[[mutation]]
+id = "restart-counts-disabled-rows"
+how = "自我停用還在收尾的列也算重載"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "f.alive && f.error.is_none() && f.disabled.is_none() && f.loaded.is_some()"
+new = "f.alive && f.error.is_none() && f.loaded.is_some()"
+
+[[proof]]
+id = "re-24"
+test = "rs:host/tests/kernel_retry.rs > a_self_disabled_row_still_cleaning_up_is_not_a_reload"
+origin = "docs/internals/kernel-semantics.md:234"
+behavior = "自我停用還在收尾的列不算重載"
+mutation = "restart-counts-disabled-rows"
+why = "收尾中的停用列讓重起花了一次"
+at = "host/tests/kernel_retry.rs:652"
+asserts = 2
+proved = "第 2 個：預算還是 5"
+
+[[mutation]]
+id = "provider-name-taken-by-position"
+how = "指紋裡依賴的服務名照宣告位置取"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "        let providers = uids\n            .iter()\n            .filter_map(|uid| {\n                let imp = self.store.get(*uid)?;\n                let config = self.fiber(imp.owner)?.config.clone();\n                Some((imp.name.to_string(),"
+new = "        let providers = uids\n            .iter()\n            .zip(&f.inject)\n            .filter_map(|(uid, (declared, _))| {\n                let imp = self.store.get(*uid)?;\n                let config = self.fiber(imp.owner)?.config.clone();\n                Some((declared.clone(),"
+
+[[proof]]
+id = "re-25"
+test = "rs:host/tests/kernel_retry.rs > a_missing_optional_dependency_does_not_shift_the_others_name"
+origin = "docs/internals/kernel-semantics.md:237"
+behavior = "缺著的選配依賴不讓綁到的那個換名字"
+mutation = "provider-name-taken-by-position"
+why = "綁 other 的那次被記成 counter，兩份不同輸入變成同一個指紋"
+at = "host/tests/kernel_retry.rs:666"
+asserts = 3
+proved = "第 2 個：第二份是新指紋"
+
+[[mutation]]
+id = "restart-counts-sealed-rows"
+how = "封住的列也算重載"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "!self.is_sealed(*id)\n                    && self.fiber"
+new = "self.fiber"
+
+[[proof]]
+id = "re-26"
+test = "rs:host/tests/kernel_retry.rs > a_sealed_row_is_not_a_reload"
+origin = "docs/internals/kernel-semantics.md:234"
+behavior = "封住的列不會重新 apply，不花預算"
+mutation = "restart-counts-sealed-rows"
+why = "封住的列讓重起花了一次"
+at = "host/tests/kernel_retry.rs:678"
+asserts = 3
+proved = "第 3 個：預算還是 5"
+
+[[mutation]]
+id = "row-identity-ignores-subject"
+how = "列的身分漏了主體"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "let subject = self.fiber(id)?.subject.clone();"
+new = "let subject = Subject::root();"
+
+[[proof]]
+id = "re-27"
+test = "rs:host/tests/kernel_retry.rs > the_same_row_under_another_owner_is_another_row"
+origin = "harness/native/sandbox-spawner/host/src/kernel/retry.rs:17"
+behavior = "同名的列在不同擁有者底下各有各的帳"
+mutation = "row-identity-ignores-subject"
+why = "第二個擁有者被當成同一列欠帳，花了一次"
+at = "host/tests/kernel_retry.rs:699"
+asserts = 2
+proved = "第 2 個：預算還是 5"
+
+[[mutation]]
+id = "row-identity-leaf-name-only"
+how = "列的身分只看最後一段列名"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
+old = "        path.reverse();\n        Some(RowIdentity"
+new = "        path.truncate(1);\n        Some(RowIdentity"
+
+[[proof]]
+id = "re-28"
+test = "rs:host/tests/kernel_retry.rs > the_same_row_under_another_group_is_another_row"
+origin = "harness/native/sandbox-spawner/host/src/kernel/retry.rs:17"
+behavior = "不同 group 底下的同名列各有各的帳"
+mutation = "row-identity-leaf-name-only"
+why = "右邊那一列被當成同一列欠帳，花了一次"
+at = "host/tests/kernel_retry.rs:707"
+asserts = 2
+proved = "第 2 個：預算還是 5"
+
