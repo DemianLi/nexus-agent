@@ -384,3 +384,186 @@ proved = "第 1 個：沒有任何違反"
 [[note]]
 run = "rs-06-0016"
 why = "原本的改壞只不看序號與種類，仍綠：序號不重用、橋上送達有序，同世代內對不上期望的舊回報在這批亂數種子裡沒造成違反。改成過時回報照樣套用"
+
+# ── tls.rs（11 條）──
+
+[[mutation]]
+id = "tls-one-cert-only"
+how = "根憑證檔限定只能有一張"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/tls.rs"
+old = '''    if store.is_empty() {'''
+new = '''    if store.len() != 1 {'''
+
+[[proof]]
+id = "tls-builds"
+test = "rs:host/tests/tls.rs > 用設定的根建得起來"
+origin = 'harness/native/sandbox-spawner/host/src/tls.rs:14'
+behavior = '照設定的 PEM 檔建得出 TLS 設定與客戶端：前後有雜訊、多張憑證都行'
+mutation = 'tls-one-cert-only'
+why = '檔裡有兩張憑證就回錯，建設定那一步 expect 不到'
+at = 'host/tests/tls.rs:42'
+at_note = '`expect("建得起來")` 就是這條要驗的：建得起來'
+asserts = 1
+proved = 'expect（建得起來）'
+
+[[mutation]]
+id = "tls-empty-accepted"
+how = "漏了「檔裡一張憑證都沒有就回錯」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/tls.rs"
+old = '''        return Err(format!("根憑證檔 {shown} 裡沒有憑證"));
+'''
+new = '''        let _ = &shown;
+'''
+
+[[proof]]
+id = "tls-no-cert"
+test = "rs:host/tests/tls.rs > 沒有憑證或認不得就回錯"
+origin = 'harness/native/sandbox-spawner/host/src/tls.rs:14'
+behavior = '檔裡沒有任何一張憑證、或有一張認不得就回錯'
+mutation = 'tls-empty-accepted'
+why = '空檔被收下，建出信任庫是空的設定'
+at = 'host/tests/tls.rs:58'
+asserts = 2
+rows = 3
+proved = '迴圈裡的斷言：第 1 筆，空檔'
+
+[[mutation]]
+id = "tls-roots-accumulate"
+how = "根憑證快取寫錯：每次建設定都併進之前讀過的全部根"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/tls.rs"
+old = "    with_roots(store)\n}\n\n/// 沒設根憑證"
+new = "    static LOADED: std::sync::Mutex<Vec<rustls::pki_types::TrustAnchor<'static>>> =\n        std::sync::Mutex::new(Vec::new());\n    let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());\n    loaded.extend(store.roots.iter().cloned());\n    store.roots = loaded.clone();\n    with_roots(store)\n}\n\n/// 沒設根憑證"
+
+[[proof]]
+id = "tls-only-roots"
+test = "rs:host/tests/tls.rs > 只信設定的根"
+origin = 'docs/internals/mcp-host.md:631'
+behavior = 'TLS 只信這一份設定指的 PEM 檔裡的根'
+mutation = 'tls-roots-accumulate'
+why = '用 CA b 建的設定也帶著先前讀過的 CA a，連 CA a 簽的伺服器驗得過'
+at = 'host/tests/tls.rs:105'
+at_note = '`expect_err("CA b 不該驗過")` 就是驗「別的根不被信任」'
+asserts = 2
+proved = 'expect_err：換一份根就不信原本那張'
+
+[[proof]]
+id = "tls-connect-only-roots"
+test = "rs:host/tests/tls.rs > 經_connect_隧道照樣只信設定的根"
+origin = 'docs/internals/mcp-host.md:631'
+behavior = '經 CONNECT 隧道的 HTTPS 一樣只信這一份設定的根驗伺服器'
+mutation = 'tls-roots-accumulate'
+why = '隧道那一端的伺服器憑證由先前讀過的 CA a 驗過了，CA b 的客戶端照樣連得上'
+at = 'host/tests/tls.rs:150'
+at_note = '`expect_err("CA b 不該驗過")` 就是驗「隧道裡照樣只信設定的根」'
+asserts = 6
+proved = 'expect_err：隧道裡換根就不信'
+
+[[mutation]]
+id = "tls-empty-means-unverified"
+how = "沒設根憑證時退成不驗伺服器憑證"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/tls.rs"
+old = "pub fn empty_client_config() -> Result<ClientConfig, String> {\n    with_roots(RootCertStore::empty())\n}"
+new = "pub fn empty_client_config() -> Result<ClientConfig, String> {\n    #[derive(Debug)]\n    struct AcceptAll;\n    impl rustls::client::danger::ServerCertVerifier for AcceptAll {\n        fn verify_server_cert(\n            &self,\n            _: &CertificateDer<'_>,\n            _: &[CertificateDer<'_>],\n            _: &rustls::pki_types::ServerName<'_>,\n            _: &[u8],\n            _: rustls::pki_types::UnixTime,\n        ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {\n            Ok(rustls::client::danger::ServerCertVerified::assertion())\n        }\n        fn verify_tls12_signature(\n            &self,\n            _: &[u8],\n            _: &CertificateDer<'_>,\n            _: &rustls::DigitallySignedStruct,\n        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {\n            Ok(rustls::client::danger::HandshakeSignatureValid::assertion())\n        }\n        fn verify_tls13_signature(\n            &self,\n            _: &[u8],\n            _: &CertificateDer<'_>,\n            _: &rustls::DigitallySignedStruct,\n        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {\n            Ok(rustls::client::danger::HandshakeSignatureValid::assertion())\n        }\n        fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {\n            rustls::crypto::ring::default_provider()\n                .signature_verification_algorithms\n                .supported_schemes()\n        }\n    }\n    let mut config = with_roots(RootCertStore::empty())?;\n    config.dangerous().set_certificate_verifier(Arc::new(AcceptAll));\n    Ok(config)\n}"
+
+[[proof]]
+id = "tls-empty-store"
+test = "rs:host/tests/tls.rs > 沒設根憑證時信任庫是空的_連不上任何_https"
+origin = 'harness/native/sandbox-spawner/host/src/tls.rs:32'
+behavior = '沒設根憑證時信任庫是空的，任何 HTTPS 伺服器都驗不過'
+mutation = 'tls-empty-means-unverified'
+why = '不驗憑證，請求成功'
+at = 'host/tests/tls.rs:125'
+at_note = '`expect_err("空信任庫不該驗過")` 就是這條要驗的'
+asserts = 1
+proved = 'expect_err（UnknownIssuer 那個 assert 走不到）'
+
+[[mutation]]
+id = "tls-loopback-proxied"
+how = "迴圈位址不再直連，照樣走代理"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/proxy.rs"
+old = '''        if is_loopback_host(host) || bypasses_proxy(&self.no_proxy, url) {'''
+new = '''        if bypasses_proxy(&self.no_proxy, url) {'''
+
+[[proof]]
+id = "tls-bypass-loopback"
+test = "rs:host/tests/tls.rs > 放行清單與迴圈位址不走代理"
+origin = 'docs/internals/mcp-host.md:636'
+behavior = '迴圈位址與放行清單裡的主機不走代理'
+mutation = 'tls-loopback-proxied'
+verdict = 'uncertain'
+at = 'host/tests/tls.rs:165'
+why = '名稱講兩件事。迴圈位址那一半看得見（這次改壞紅在 165 行）；放行清單那一半沒有斷言：這條的 noProxy 是空字串，放行清單怎麼改壞它都看不到。只證明得到一半'
+asserts = 2
+rows = 2
+proved = '只有迴圈位址那一半'
+
+[[proof]]
+id = "tls-proxy-reject-creds"
+test = "rs:host/tests/tls.rs > 代理拒絕時錯誤不帶帳密"
+origin = 'docs/internals/mcp-host.md:638'
+behavior = '代理拒絕時，錯誤訊息不帶代理帳密'
+verdict = 'uncertain'
+why = '錯誤文字整個由 reqwest／hyper 產生，這條路上產品程式只把帶帳密的代理網址交給 reqwest::Proxy，沒有自己組錯誤訊息，做不出像真的會讓帳密進錯誤的改壞。另外帳密的斷言寫在輔助函式 assert_no_credentials 裡，prove.py 認不出輔助函式的呼叫行（見 stderr_closed 的 note）'
+asserts = 1
+proved = '無：沒有可改壞的產品程式'
+
+[[proof]]
+id = "tls-proxy-unreachable-creds"
+test = "rs:host/tests/tls.rs > 代理連不上時錯誤不帶帳密"
+origin = 'docs/internals/mcp-host.md:638'
+behavior = '代理連不上時，錯誤訊息不帶代理帳密'
+verdict = 'uncertain'
+why = '同上：錯誤文字由 reqwest／hyper 產生，產品沒有一行在組它；自己那幾行的斷言只看走到了代理，跟名稱講的不帶帳密無關'
+asserts = 1
+proved = '無：沒有可改壞的產品程式'
+
+[[proof]]
+id = "tls-https-proxy-creds"
+test = "rs:host/tests/tls.rs > https_代理的_tls_驗不過時錯誤不帶帳密"
+origin = 'docs/internals/mcp-host.md:638'
+behavior = 'https 代理的 TLS 驗不過時，錯誤訊息不帶代理帳密'
+verdict = 'uncertain'
+why = '同上：錯誤文字由 reqwest／hyper／rustls 產生，產品沒有一行在組它；自己那幾行的斷言只看是代理的 TLS 失敗'
+asserts = 2
+proved = '無：沒有可改壞的產品程式'
+
+[[proof]]
+id = "tls-refused-port"
+test = "rs:host/tests/tls.rs > 拒絕連線的埠持有期間連不上也綁不走"
+origin = 'none'
+origin_note = '文件沒寫：守的是測試假件 RefusedPort（host/tests/common），不是產品行為'
+behavior = '測試假件 RefusedPort 持有期間，那個埠連不上、別人也綁不走'
+verdict = 'uncertain'
+why = '整條只用測試假件 RefusedPort 與 std，一行產品程式也沒走到，沒有可改壞的產品行為'
+asserts = 2
+proved = '無：沒有產品程式可改壞'
+
+[[mutation]]
+id = "tls-default-builder"
+how = "建 TLS 設定改用 ClientConfig::builder()（拿行程預設的 provider）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/tls.rs"
+old = '''    ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|err| format!("TLS 設定建不起來：{err}"))
+        .map(|builder| builder.with_root_certificates(store).with_no_client_auth())'''
+new = '''    let _ = Arc::new(());
+    Ok(ClientConfig::builder()
+        .with_root_certificates(store)
+        .with_no_client_auth())'''
+
+[[proof]]
+id = "tls-source-scan"
+test = "rs:host/tests/tls.rs > 宿主原始碼不繞過_tls_模組"
+origin = 'harness/native/sandbox-spawner/host/src/tls.rs:2'
+behavior = '宿主原始碼沒有幾種繞過 TLS 模組的寫法'
+mutation = 'tls-default-builder'
+why = '掃到 ClientConfig::builder()'
+at = 'host/tests/tls.rs:295'
+asserts = 2
+proved = '第 2 個：沒有命中'
