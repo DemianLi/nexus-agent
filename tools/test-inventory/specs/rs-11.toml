@@ -1585,7 +1585,7 @@ test = "rs:tests/supervisor.rs > s2_shutdown_sweeps_the_host_session_too"
 origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:1"
 behavior = "停機收宿主時一樣掃它的 session"
 mutation = "no-sweep-during-shutdown"
-why = "停機時不掃，孫行程留著"
+why = "停機時不掃，孫行程留著（掃描的程式本身沒動）"
 at = "tests/supervisor.rs:5741"
 top = "tests/supervisor.rs:5750"
 at_note = "斷言在輔助函式 finish_checking 裡，這一行是測試走進去的唯一一行"
@@ -1732,7 +1732,7 @@ test = "rs:tests/supervisor.rs > p6_a_failing_poll_leaves_an_adopted_background_
 origin = "harness/native/sandbox-spawner/README.md:105"
 behavior = "poll 失敗的收尾不收過繼來的背景行程"
 mutation = "failed-poll-kills-adopted"
-why = "背景行程也被殺"
+why = "背景行程也被殺（收屍與掃描照舊）"
 at = "tests/supervisor.rs:5939"
 literal_note = "`kill` 只出現在改壞裡的 SAFETY 註解，指系統呼叫，跟測試案例無關"
 asserts = 3
@@ -1782,7 +1782,7 @@ test = "rs:tests/supervisor.rs > l1_a_descendant_that_calls_setsid_is_out_of_rea
 origin = "harness/native/sandbox-spawner/src/supervisor/sweep.rs:6"
 behavior = "自己 setsid 的後代不在掃描範圍，宿主死後它還活著、signalled 沒有它"
 mutation = "sweep-also-kills-adopted"
-why = "換了 session 的孫行程過繼給監督行程後也被收、列進 signalled"
+why = "換了 session 的孫行程過繼給監督行程後也被收、列進 signalled（掃描照舊，多出來的是對過繼行程的那一刀）"
 at = "tests/supervisor.rs:6007"
 literal_note = "`kill` 只出現在改壞裡的 SAFETY 註解，指系統呼叫，跟測試案例無關"
 asserts = 7
@@ -1898,3 +1898,15 @@ why = "結果如預期；同上，補 literal_note 重跑"
 [[note]]
 run = "rs-11-0109"
 why = "紅在預期那一行，只有 top 沒寫，補上重跑"
+
+[[note]]
+run = "rs-11-0114"
+why = "作廢：上一次 prove.py 被外層的 590 秒逾時中斷，副本裡留著沒還原的改壞（sweep.rs 的 dead()），這一筆是在那份髒副本上跑的。刪掉副本重跑；why 補了一句讓它重跑"
+
+[[note]]
+run = "rs-11-0115"
+why = "作廢：上一次 prove.py 被外層的 590 秒逾時中斷，副本裡留著沒還原的改壞（sweep.rs 的 dead()），這一筆是在那份髒副本上跑的。刪掉副本重跑；why 補了一句讓它重跑"
+
+[[note]]
+run = "rs-11-0116"
+why = "作廢：上一次 prove.py 被外層的 590 秒逾時中斷，副本裡留著沒還原的改壞（sweep.rs 的 dead()），這一筆是在那份髒副本上跑的。刪掉副本重跑；why 補了一句讓它重跑"
