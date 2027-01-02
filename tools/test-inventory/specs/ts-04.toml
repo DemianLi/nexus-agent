@@ -267,12 +267,30 @@ old = "      declared.splice(submitIndex, 1);\n"
 new = ""
 
 [[mutation]]
-id = "cf-declaration-by-kind-only"
-how = "對宣告時只比限制的種類，不比位置"
+id = "cf-declaration-leaks-to-next-node"
+how = "走 schema 樹時宣告排成一條全域的佇列，節點沒用掉的留給下一個節點的 `refine`"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/config-schema.ts"
+old = "  const seen = new Set<unknown>();\n"
+new = "  const seen = new Set<unknown>();\n  const declared: string[] = [];\n"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/config-schema.ts"
+old = "const declared = declaredSubmitChecks(schema);"
+new = "declared.push(...declaredSubmitChecks(schema));"
+
+[[mutation]]
+id = "cf-any-declaration-covers"
+how = "只要這份設定有任何提交時才查的宣告，`refine` 的限制就全部放行，不逐處對"
 [[mutation.edits]]
 path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
-old = "const submitIndex = declared.indexOf(key);"
-new = "const submitIndex = declared.findIndex((entry) => entry.startsWith(loss.kind));"
+old = """    const submitIndex = declared.indexOf(key);
+    if (submitIndex >= 0) {
+      declared.splice(submitIndex, 1);
+      continue;
+    }
+"""
+new = """    if (loss.kind === 'refine' && declared.length > 0) continue;
+"""
 
 [[mutation]]
 id = "cf-mcp-approval-undeclared"
@@ -450,8 +468,8 @@ id = "cf-14"
 test = "ts:src/kernel-conformance-config-form.test.ts > 提交時才查的宣告（#3614） > 宣告不抵別的節點"
 origin = "harness/packages/nexus-core/src/config-schema.ts:25"
 behavior = "一個節點的宣告只抵它自己，不抵別的節點"
-mutation = "cf-declaration-by-kind-only"
-why = "a 的宣告抵掉了 b 的 refine"
+mutation = "cf-declaration-leaks-to-next-node"
+why = "a 上沒被用掉的宣告漏給 b 的 refine，回空陣列"
 at = "src/kernel-conformance-config-form.test.ts:153"
 asserts = 1
 proved = "唯一的斷言"
@@ -505,8 +523,16 @@ id = "cf-19"
 test = "ts:src/kernel-conformance-config-form.test.ts > 出貨的三顆插件（#3614） > 突變：別的節點多一條 refine，紅"
 origin = "harness/packages/nexus-core/src/config-schema.ts:25"
 behavior = "別的節點多一條沒宣告的 `refine` 要紅"
-mutation = "cf-declaration-by-kind-only"
-why = "guidance 的宣告抵掉了 startActive 的 refine"
+mutation = "cf-any-declaration-covers"
+why = "guidance 有宣告，startActive 的 refine 也跟著放行，回空陣列"
 at = "src/kernel-conformance-config-form.test.ts:200"
 asserts = 1
 proved = "唯一的斷言"
+
+[[note]]
+run = "ts-04-0024"
+why = "只比種類時，guidance 的兩個宣告在 guidance 自己的兩條 `refine` 就用完了，startActive 那一條照樣沒得抵，所以綠。換成「有任何宣告就全放行」"
+
+[[note]]
+run = "ts-04-0027"
+why = "這條測試的 a 只有宣告沒有 `refine`，`configToJsonSchema` 不會替它產生 `submitChecks`，格這一側怎麼對都抵不到 b。守住這件事的是走 schema 樹那一段，換成讓宣告跨節點漏過去"
