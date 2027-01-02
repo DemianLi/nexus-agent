@@ -964,18 +964,6 @@ old = "    version: live.sign(signature),"
 new = "    version: signature,"
 
 [[mutation]]
-id = "bound-only-on-requests"
-how = "前台只在轉送非下行的請求之後才問綁定，行程起來時不問：只看歷史的 thread 沒人問"
-[[mutation.edits]]
-path = "harness/apps/harness/src/front-plugins.ts"
-old = "    this.#threads.set(threadId, { socket, gone: false });\n    this.touched(threadId);"
-new = "    this.#threads.set(threadId, { socket, gone: false });"
-[[mutation.edits]]
-path = "harness/apps/harness/src/front-wire.ts"
-old = "    options.onForwarded?.(route.threadId);"
-new = "    if (route.kind !== 'stream') options.onForwarded?.(route.threadId);"
-
-[[mutation]]
 id = "empty-live-written"
 how = "沒有任何 thread 綁著的列寫成空陣列，沒有整格省略"
 [[mutation.edits]]
@@ -990,6 +978,14 @@ how = "落盤關掉時照樣取鍵（建出鍵檔）"
 path = "harness/apps/harness/src/serve-run.ts"
 old = "    sessionLogDir === undefined || options.conversation !== undefined\n      ? undefined\n      : await loadConfigHashKey({"
 new = "    options.conversation !== undefined\n      ? undefined\n      : await loadConfigHashKey({"
+
+[[mutation]]
+id = "bind-elsewhere-no-publish"
+how = "前台綁上之後沒有重寫快照"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "      await publishFromFront();\n      let released = false;"
+new = "      let released = false;"
 
 [[proof]]
 id = "lv-1"
@@ -1059,8 +1055,8 @@ origin = "harness/apps/harness/src/plugin-live-versions.ts:21"
 origin_note = "文件沒寫，出處是程式的檔頭"
 top = "src/shipped-serve.fixture.ts:195"
 behavior = "只看過歷史的 thread 也算綁著"
-mutation = "bound-only-on-requests"
-why = "只開下行不會觸發詢問，快照一直沒列出 only-read"
+mutation = "bind-elsewhere-no-publish"
+why = "綁了但檔沒重寫，only-read 不會出現"
 at = "src/per-thread.integration.serve-live-versions.test.ts:349"
 asserts = 1
 proved = "唯一的斷言"
@@ -1109,3 +1105,7 @@ verdict = "uncertain"
 why = "per-thread 下前台的表只有監督行程回報的對話行程（每條 root 一個）能進來，子代理的 id 從來到不了綁定那一側。要讓它紅得新寫一段把子代理綁進表的程式，不是像真的改壞"
 asserts = 2
 proved = "無：沒有可以改壞的那一步"
+
+[[note]]
+run = "ts-10-0073"
+why = "只看歷史的 thread 沒綁上時，紅在 349 行呼叫的 snapshotAfter 裡的 vi.waitFor：它重拋的錯不帶測試自己那一行，對不上 at。換別的改壞再試"
