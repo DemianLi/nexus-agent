@@ -1116,12 +1116,12 @@ origin = "harness/native/sandbox-spawner/README.md:124"
 origin_note = "README 沒有一句直接寫「只動出事的那一對」；引的是同一原則的各看各的沉默"
 behavior = "殺一對的葉子，另一對的 socket、葉子、組合行程都不換、沒有它的 down"
 mutation = "leaf-death-sends-down-to-other-pairs"
-why = "被殺的那一對以外，前台也收到另一對的 down：再要被殺的那一條時，前面先來的是別人的 down"
+why = "被殺的那一對以外，前台先收到另一對的 down：等 dying 那條的 down 時拿到別人的"
 at = "tests/supervisor.rs:5117"
-at_note = "斷言在輔助函式 up_of 裡，這一行是測試走進去的唯一一行；紅在「沒出事那一對沒有 down」"
-top = "tests/supervisor.rs:443"
+at_note = "斷言在輔助函式 down_of 裡，這一行是測試走進去的唯一一行"
+top = "tests/supervisor.rs:461"
 asserts = 0
-proved = "輔助函式：前台沒收到另一對的 down"
+proved = "輔助函式：前台沒收到另一對的 down（down_of 只收 dying 那一條的）"
 
 [[proof]]
 id = "rs11-058"
@@ -1441,3 +1441,11 @@ new = "        let others: Vec<Vec<u8>> = self\n            .compositions\n     
 [[note]]
 run = "rs-11-0088"
 why = "殺掉另一對葉子的改壞，紅在讀它連線的 unwrap 還是 assert 看時序（上次 4167、這次 4166），不穩。換成多送另一對的 down：前台訊息照順序，一定紅在同一處。rs11-057 同一類，一併換"
+
+[[note]]
+run = "rs-11-0085"
+why = "舊改壞的紀錄：紅在讀另一對連線的 unwrap，跟 rs11-058 一樣看時序，已換改壞"
+
+[[note]]
+run = "rs-11-0091"
+why = "紅得對，預期寫的 top 是 up_of，實際先在 down_of 拿到別人的 down，更正 top"
