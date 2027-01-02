@@ -26,6 +26,14 @@ path = "harness/apps/harness/src/plugin-tree.ts"
 old = "      await Promise.allSettled(previous.map((fiber) => fiber.await()));"
 new = "      await Promise.all(previous.map((fiber) => fiber.await()));"
 
+[[mutation]]
+id = "removed-rows-wait-for-disposed"
+how = "等舊 fiber 收完時改成等它的狀態變成 DISPOSED；起不來（FAILED）的那一個在被收掉之前狀態不會自己變"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "      await Promise.allSettled(previous.map((fiber) => fiber.await()));"
+new = "      await Promise.allSettled(\n        previous.map(async (fiber) => {\n          const failed = fiber.state === FIBER_STATE.FAILED;\n          await fiber.await();\n          while (failed && fiber.state !== FIBER_STATE.ACTIVE) await new Promise((done) => setTimeout(done, 100));\n        }),\n      );"
+
 [[proof]]
 id = "rm-1"
 test = "ts:src/plugin-tree-removed-rows.test.ts > 清單少一列（#1636） > 被刪的列收完才回傳（驗收 A）"
@@ -64,9 +72,13 @@ id = "rm-4"
 test = "ts:src/plugin-tree-removed-rows.test.ts > 清單少一列（#1636） > 起不來的列（FAILED）被刪：照常回傳、不卡住（驗收 C）"
 origin = "harness/apps/harness/src/plugin-tree.ts:460"
 behavior = "被刪的列是起不來（FAILED）的那種時，讀清單照常回傳"
-mutation = "removed-rows-all-not-settled"
-why = "FAILED 的 fiber 的 await() 會 reject，用 Promise.all 就把它冒出來，刪掉那一列的那次讀清單拋出「起不來」"
+mutation = "removed-rows-wait-for-disposed"
+why = "起不來的 fiber 永遠到不了要等的狀態，刪掉它的那次讀清單不回來"
 at = "src/plugin-tree-removed-rows.test.ts:143"
 at_note = "這一條驗的就是讀清單照常回傳，紅在 `await load(false)` 拋錯就是它要擋的"
 asserts = 3
 proved = "沒有拋（第二次 load 回得來）"
+
+[[note]]
+run = "ts-11-0003"
+why = "Promise.all 那一版：刪列的讀清單真的拋出「起不來」，這條紅了，但錯是插件在自己的檔裡拋的、經過 run() 的 then 鏈，堆疊沒有測試那一行，行號對不回來。改試不回傳的版本"
