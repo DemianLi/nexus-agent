@@ -163,3 +163,350 @@ proved = "唯一的斷言"
 [[note]]
 run = "ts-04-0003"
 why = "只刪掉返回那一行時 `HostClient` 拿到 undefined 的路徑，`net.connect` 當場拋錯，紅在 expect 的引數那一行（38），沒走到斷言。換成退到預設路徑的改壞，讓它回出一個客戶端"
+
+# ── kernel-conformance-config-form.test.ts ──
+
+[[mutation]]
+id = "cf-fields-drop-default"
+how = "從 JSON Schema 產生欄位清單時漏了帶 `default`"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/config-form.ts"
+old = "    ...(Object.hasOwn(property, 'default') && { default: property['default'] }),\n"
+new = ""
+
+[[mutation]]
+id = "cf-missing-field-not-reported"
+how = "只查表單多出來的欄位，漏了「schema 有、表單沒列」那一圈"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "    if (!listed.has(name)) problems.push(`表單少了欄位 ${name}`);\n"
+new = ""
+
+[[mutation]]
+id = "cf-required-only-one-way"
+how = "必填只查「省略得掉卻寫成必填」一個方向，漏了「省略不掉卻寫成選填」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "if (field.required === omitted.success) {"
+new = "if (field.required && omitted.success) {"
+
+[[mutation]]
+id = "cf-default-ignored-when-no-fallback"
+how = "省略時沒有值的欄位不查它有沒有寫 `default`"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "        ? !Object.hasOwn(field, 'default')"
+new = "        ? true"
+
+[[mutation]]
+id = "cf-prototype-name-skipped"
+how = "欄位查 schema 改用 `in`（連原型上的也算有），拿到不是 schema 的東西就略過"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "const schema = Object.hasOwn(shape, field.name) ? shape[field.name] : undefined;"
+new = "const schema = field.name in shape ? shape[field.name] : undefined;"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "    const omitted = schema.safeParse(undefined);\n"
+new = "    if (!('safeParse' in schema)) continue;\n    const omitted = schema.safeParse(undefined);\n"
+
+[[mutation]]
+id = "cf-no-json-roundtrip"
+how = "比預設值時忘了先做 JSON 來回，值是 `undefined` 的鍵留著一起比"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "isDeepStrictEqual(field.default, JSON.parse(JSON.stringify(fallback)))"
+new = "isDeepStrictEqual(field.default, fallback)"
+
+[[mutation]]
+id = "cf-root-label-empty"
+how = "位置直接 `path.join`，整份設定上的限制寫成空的位置而不是「根」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "`${kind}（${path.length === 0 ? '根' : path.join('.')}）`"
+new = "`${kind}（${path.join('.')}）`"
+
+[[mutation]]
+id = "cf-gaps-not-filtered"
+how = "對缺口表時忘了照 manifest id 篩，別顆插件的缺口也拿來抵"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "gaps.filter((gap) => gap.manifestId === id),"
+new = "gaps,"
+
+[[mutation]]
+id = "cf-unlisted-not-reported"
+how = "缺口表上沒有的限制直接略過，沒有記成問題"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "    else problems.push(`設定有表單帶不出來的限制 ${key}，不在已知缺口表（CONFIG_FORM_GAPS）`);\n"
+new = ""
+
+[[mutation]]
+id = "cf-stale-gap-not-reported"
+how = "回傳時漏了缺口表上沒對到的那幾筆"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "    ...unmatched.map((key) => `已知缺口 ${key} 已經不在，從 CONFIG_FORM_GAPS 刪掉`),\n"
+new = ""
+
+[[mutation]]
+id = "cf-gap-added-without-reason"
+how = "有人往缺口表加了一筆放行，理由留空"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "export const CONFIG_FORM_GAPS: readonly ConfigFormGap[] = [];"
+new = "export const CONFIG_FORM_GAPS: readonly ConfigFormGap[] = [\n  { manifestId: 'echo', packageName: '@nexus/plugin-echo', kind: 'refine', path: [], reason: '', closingIssue: 1 },\n];"
+
+[[mutation]]
+id = "cf-declaration-covers-all"
+how = "一個宣告對到之後沒有消掉，同一節點上幾條 `refine` 都算宣告過"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "      declared.splice(submitIndex, 1);\n"
+new = ""
+
+[[mutation]]
+id = "cf-declaration-by-kind-only"
+how = "對宣告時只比限制的種類，不比位置"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "const submitIndex = declared.indexOf(key);"
+new = "const submitIndex = declared.findIndex((entry) => entry.startsWith(loss.kind));"
+
+[[mutation]]
+id = "cf-mcp-approval-undeclared"
+how = "mcp 的 approval 那條跨欄位限制忘了宣告提交時才查"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-mcp/src/approval.ts"
+old = "  })\n  .meta(declareSubmitChecks('`default` 是 `allow` 時不能寫 `exempt`'));"
+new = "  });"
+
+[[mutation]]
+id = "cf-plan-guidance-one-declaration"
+how = "plan-mode 的 guidance 有兩條 `refine`，只宣告了一條"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-plan-mode/src/index.ts"
+old = "        '不能是空白',\n        `上限是 ${String(MAX_GUIDANCE_BYTES)} 個 UTF-8 位元組，不是字元數`,\n"
+new = "        '不能是空白',\n"
+
+[[mutation]]
+id = "cf-present-allows-zero"
+how = "present 的 `maxFiles` 寫成非負，0 也收"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-present/src/index.ts"
+old = ".positive({ error: MAX_FILES_MESSAGE })"
+new = ".nonnegative({ error: MAX_FILES_MESSAGE })"
+
+[[proof]]
+id = "cf-1"
+test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 從 schema 產生的欄位清單：過"
+origin = "docs/design/plugin-contract-and-kernel.md:445"
+behavior = "表單清單跟設定 schema 一致時沒有問題"
+mutation = "cf-fields-drop-default"
+why = "rounds 的欄位少了 default，跟 schema 省略時給的 3 對不上"
+at = "src/kernel-conformance-config-form.test.ts:31"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "cf-2"
+test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 清單少一欄、多一欄：紅，指名那一欄"
+origin = "docs/design/plugin-contract-and-kernel.md:445"
+behavior = "表單清單比 schema 少欄位要紅並指名"
+mutation = "cf-missing-field-not-reported"
+why = "少了 name 沒人報，回空陣列"
+at = "src/kernel-conformance-config-form.test.ts:35"
+asserts = 2
+proved = "第一個：少一欄"
+
+[[proof]]
+id = "cf-3"
+test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 必填或預設值標錯：紅"
+origin = "docs/design/plugin-contract-and-kernel.md:445"
+behavior = "欄位的必填標錯要紅"
+mutation = "cf-required-only-one-way"
+why = "name 寫成選填沒人報，回空陣列"
+at = "src/kernel-conformance-config-form.test.ts:48"
+asserts = 2
+proved = "第一個：必填標錯"
+
+[[proof]]
+id = "cf-4"
+test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 省略時沒有值的欄位卻寫了 default、省略得掉的欄位寫成必填：紅"
+origin = "docs/design/plugin-contract-and-kernel.md:445"
+behavior = "省略時沒有值的欄位寫了 default 要紅"
+mutation = "cf-default-ignored-when-no-fallback"
+why = "name 多寫的 default 沒人報"
+at = "src/kernel-conformance-config-form.test.ts:56"
+asserts = 2
+proved = "第一個：多寫 default"
+
+[[proof]]
+id = "cf-5"
+test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 多出來的欄位名撞到原型上的屬性：照樣算多了"
+origin = "docs/design/plugin-contract-and-kernel.md:445"
+behavior = "表單多出 schema 沒有的欄位，名字撞到原型屬性也照樣算多了"
+mutation = "cf-prototype-name-skipped"
+why = "`constructor` 被原型上的函式當成有，靜靜略過，回空陣列"
+at = "src/kernel-conformance-config-form.test.ts:70"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "cf-6"
+test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 預設值物件裡值是 undefined 的鍵不算不一樣"
+origin = "docs/design/plugin-contract-and-kernel.md:445"
+behavior = "預設值照 JSON 比，值是 `undefined` 的鍵不算差異"
+mutation = "cf-no-json-roundtrip"
+why = "`{}` 跟 `{url: undefined}` 嚴格比對不相等，報預設值不一樣"
+at = "src/kernel-conformance-config-form.test.ts:77"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "cf-7"
+test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 掛在整份設定上的限制：紅，位置寫根"
+origin = "harness/apps/harness/src/kernel-conformance-config-form.ts:79"
+behavior = "掛在整份設定上、表單帶不出來的限制要紅，位置寫根"
+mutation = "cf-root-label-empty"
+why = "訊息成了 `refine（）`"
+at = "src/kernel-conformance-config-form.test.ts:82"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "cf-8"
+test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 別顆插件的缺口不放行這一顆"
+origin = "harness/apps/harness/src/kernel-conformance-config-form.ts:81"
+behavior = "缺口表照 manifest id 對，別顆的缺口不放行"
+mutation = "cf-gaps-not-filtered"
+why = "plan-mode 的兩筆缺口把 echo 的兩條抵掉，回空陣列"
+at = "src/kernel-conformance-config-form.test.ts:96"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "cf-9"
+test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 不在缺口表的限制：紅"
+origin = "harness/apps/harness/src/kernel-conformance-config-form.ts:79"
+behavior = "表單帶不出來又不在缺口表的限制要紅"
+mutation = "cf-unlisted-not-reported"
+why = "name 的 refine 沒人報"
+at = "src/kernel-conformance-config-form.test.ts:101"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "cf-10"
+test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 缺口表逐筆對：同一處多一條就紅，少了也紅"
+origin = "none"
+origin_note = "文件與檔頭都沒寫這一點"
+behavior = "缺口表逐筆對，表上有、schema 已經沒有的也要紅"
+mutation = "cf-stale-gap-not-reported"
+why = "只剩一條 refine 時，多出來的那筆缺口沒人報"
+at = "src/kernel-conformance-config-form.test.ts:116"
+asserts = 3
+proved = "第三個：少了也紅"
+
+[[proof]]
+id = "cf-11"
+test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 缺口表是空的（#3614）"
+origin = "none"
+origin_note = "文件與檔頭都沒寫這一點"
+behavior = "出貨的缺口表是空的"
+mutation = "cf-gap-added-without-reason"
+why = "表上多了一筆"
+at = "src/kernel-conformance-config-form.test.ts:122"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "cf-12"
+test = "ts:src/kernel-conformance-config-form.test.ts > config-form 格 > 缺口表每一筆都有理由與卡號"
+origin = "none"
+origin_note = "文件與檔頭都沒寫這一點"
+behavior = "缺口表的每一筆都要有理由"
+mutation = "cf-gap-added-without-reason"
+why = "加進去的那一筆理由是空字串"
+at = "src/kernel-conformance-config-form.test.ts:127"
+asserts = 2
+proved = "第一個：理由非空"
+rows = 0
+
+[[proof]]
+id = "cf-13"
+test = "ts:src/kernel-conformance-config-form.test.ts > 提交時才查的宣告（#3614） > 宣告過的 refine 過；同一節點多出來的沒宣告的紅"
+origin = "harness/packages/nexus-core/src/config-schema.ts:25"
+behavior = "宣告按節點算數量，多出來沒宣告的 `refine` 要紅"
+mutation = "cf-declaration-covers-all"
+why = "第二條 refine 也被同一個宣告抵掉，回空陣列"
+at = "src/kernel-conformance-config-form.test.ts:143"
+asserts = 2
+proved = "第二個：多一條的紅"
+
+[[proof]]
+id = "cf-14"
+test = "ts:src/kernel-conformance-config-form.test.ts > 提交時才查的宣告（#3614） > 宣告不抵別的節點"
+origin = "harness/packages/nexus-core/src/config-schema.ts:25"
+behavior = "一個節點的宣告只抵它自己，不抵別的節點"
+mutation = "cf-declaration-by-kind-only"
+why = "a 的宣告抵掉了 b 的 refine"
+at = "src/kernel-conformance-config-form.test.ts:153"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "cf-15"
+test = "ts:src/kernel-conformance-config-form.test.ts > 出貨的三顆插件（#3614） > mcp：reconnect 與 approval 各一條宣告，仍是 partial，格過"
+origin = "harness/packages/nexus-core/src/config-schema.ts:24"
+behavior = "mcp 的限制都宣告過：格過、結果仍是 partial"
+mutation = "cf-mcp-approval-undeclared"
+why = "approval 那條沒宣告又不在缺口表，回一條問題"
+at = "src/kernel-conformance-config-form.test.ts:159"
+asserts = 4
+proved = "第一個：格過"
+
+[[proof]]
+id = "cf-16"
+test = "ts:src/kernel-conformance-config-form.test.ts > 出貨的三顆插件（#3614） > plan-mode：guidance 兩條宣告，仍是 partial，格過"
+origin = "harness/packages/nexus-core/src/config-schema.ts:24"
+behavior = "plan-mode 的限制都宣告過：格過、結果仍是 partial"
+mutation = "cf-plan-guidance-one-declaration"
+why = "兩條 refine 只抵掉一條，回一條問題"
+at = "src/kernel-conformance-config-form.test.ts:173"
+asserts = 4
+proved = "第一個：格過"
+
+[[proof]]
+id = "cf-17"
+test = "ts:src/kernel-conformance-config-form.test.ts > 出貨的三顆插件（#3614） > present：complete，maxFiles 是正整數"
+origin = "harness/packages/nexus-plugin-present/src/index.ts:212"
+behavior = "present 掛載時就驗 `maxFiles` 是正整數"
+mutation = "cf-present-allows-zero"
+why = "JSON Schema 成了 `minimum: 0`，沒有 `exclusiveMinimum`"
+at = "src/kernel-conformance-config-form.test.ts:188"
+asserts = 3
+proved = "第三個：正整數"
+
+[[proof]]
+id = "cf-18"
+test = "ts:src/kernel-conformance-config-form.test.ts > 出貨的三顆插件（#3614） > 突變：宣告過的節點多一條沒宣告的 refine，紅"
+origin = "harness/packages/nexus-core/src/config-schema.ts:25"
+behavior = "宣告過的節點上再多一條沒宣告的 `refine` 要紅"
+mutation = "cf-declaration-covers-all"
+why = "多出來的那一條被抵掉，回空陣列"
+at = "src/kernel-conformance-config-form.test.ts:194"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "cf-19"
+test = "ts:src/kernel-conformance-config-form.test.ts > 出貨的三顆插件（#3614） > 突變：別的節點多一條 refine，紅"
+origin = "harness/packages/nexus-core/src/config-schema.ts:25"
+behavior = "別的節點多一條沒宣告的 `refine` 要紅"
+mutation = "cf-declaration-by-kind-only"
+why = "guidance 的宣告抵掉了 startActive 的 refine"
+at = "src/kernel-conformance-config-form.test.ts:200"
+asserts = 1
+proved = "唯一的斷言"
