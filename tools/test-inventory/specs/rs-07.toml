@@ -41,3 +41,154 @@ why = "kernel=6、cap=3 時回 6，不是 3"
 at = "src/landlock.rs:186"
 asserts = 5
 proved = "第 4 個：測試上限比核心小時取上限"
+
+# ── src/protocol.rs ──
+
+[[mutation]]
+id = "list-count-not-checked"
+how = "解清單時漏了「個數不可能比剩下的 bytes 多」的檢查，照個數一項一項讀下去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/protocol.rs"
+old = """
+        if count > self.buf.len() / 4 {
+            return Err(DecodeError("清單個數超過內容"));
+        }
+"""
+new = ""
+
+[[proof]]
+id = "protocol-count"
+test = "rs:src/lib.rs > protocol::tests::a_huge_list_count_does_not_allocate"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:149"
+behavior = "清單個數超過剩下的內容就當場拒絕，不先照那個個數配置"
+mutation = "list-count-not-checked"
+why = "少了檢查之後，個數是 u32::MAX 的清單照樣進收集，回的不是「清單個數超過內容」（讀到沒東西回截斷）"
+at = "src/protocol.rs:560"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "partial-flag-inverted"
+how = "解 Started 事件時把 partial 的判斷寫反"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/protocol.rs"
+old = "            partial: r.u8()? != 0,\n"
+new = "            partial: r.u8()? == 0,\n"
+
+[[proof]]
+id = "protocol-events"
+test = "rs:src/lib.rs > protocol::tests::events_round_trip"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:87"
+behavior = "事件編出去再解回來是同一筆，Started 的 partial 不能變"
+mutation = "partial-flag-inverted"
+why = "partial: true 的 Started 解回來是 false"
+at = "src/protocol.rs:435"
+asserts = 1
+rows = 5
+proved = "第 3 筆：Started"
+
+[[mutation]]
+id = "partial-frame-is-error"
+how = "內容還沒到齊的框當成錯誤，不是等下一批位元組"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/protocol.rs"
+old = """
+    if buf.len() < 4 + len {
+        return Ok(None);
+    }
+"""
+new = """
+    if buf.len() < 4 + len {
+        return Err(DecodeError("截斷"));
+    }
+"""
+
+[[proof]]
+id = "protocol-frames"
+test = "rs:src/lib.rs > protocol::tests::frames_are_split_from_a_byte_stream"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:342"
+behavior = "從位元組流切框：不完整的框先留著等，不算錯"
+mutation = "partial-frame-is-error"
+why = "第二框只到了一部分時回 Err 而不是 Ok(None)"
+at = "src/protocol.rs:569"
+asserts = 5
+proved = "第 2 個：半框回 Ok(None)"
+
+[[mutation]]
+id = "signal-fields-swapped-on-decode"
+how = "解 Signal 要求時 id 與 signo 讀的順序寫反"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/protocol.rs"
+old = """
+        REQ_SIGNAL => Request::Signal {
+            id: r.u32()?,
+            signo: r.u32()? as i32,
+        },
+"""
+new = """
+        REQ_SIGNAL => {
+            let signo = r.u32()? as i32;
+            Request::Signal { id: r.u32()?, signo }
+        }
+"""
+
+[[proof]]
+id = "protocol-requests"
+test = "rs:src/lib.rs > protocol::tests::requests_round_trip_with_separator_bytes_inside_fields"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:3"
+behavior = "要求編出去再解回來是同一筆"
+mutation = "signal-fields-swapped-on-decode"
+why = "Signal{id:3, signo:SIGTERM} 解回來兩個值對調；三筆 Spawn 不受影響"
+at = "src/protocol.rs:403"
+asserts = 1
+rows = 4
+proved = "第 4 筆：Signal"
+
+[[mutation]]
+id = "resource-kind-renumbered"
+how = "FailKind::Resource 的編號寫成 6（解的那一側也跟著認 6），跟 Node 端對不上"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/protocol.rs"
+old = "    Resource = 5,\n"
+new = "    Resource = 6,\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/protocol.rs"
+old = "            5 => FailKind::Resource,\n"
+new = "            6 => FailKind::Resource,\n"
+
+[[proof]]
+id = "protocol-vectors"
+test = "rs:src/lib.rs > protocol::tests::the_shared_vectors_match_both_directions"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:439"
+behavior = "兩種語言的編解碼對同一份 protocol-vectors.json，線上的位元組不能只有 Rust 自己對得起來"
+mutation = "resource-kind-renumbered"
+why = "Rust 自己來回仍一致，但 Resource 那一筆事件編出來的位元組跟向量檔不同"
+at = "src/protocol.rs:522"
+asserts = 5
+proved = "第 4 個：事件編出來等於向量"
+
+[[mutation]]
+id = "trailing-bytes-accepted"
+how = "解要求時漏了「欄位讀完不能還有剩」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/protocol.rs"
+old = """
+        _ => return Err(DecodeError("不認得的要求")),
+    };
+    r.end()?;
+"""
+new = """
+        _ => return Err(DecodeError("不認得的要求")),
+    };
+"""
+
+[[proof]]
+id = "protocol-trailing"
+test = "rs:src/lib.rs > protocol::tests::truncated_trailing_or_unknown_input_is_rejected"
+origin = "harness/native/sandbox-spawner/src/protocol.rs:160"
+behavior = "內容多出 bytes 的要求要拒絕"
+mutation = "trailing-bytes-accepted"
+why = "多推一個 0 的要求照樣解成功；截短的那些仍是錯"
+at = "src/protocol.rs:535"
+asserts = 5
+proved = "第 2 個：多出來的 bytes"
