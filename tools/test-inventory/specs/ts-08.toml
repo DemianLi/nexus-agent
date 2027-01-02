@@ -124,3 +124,595 @@ why = "第一次就拋出時回呼還沒登記，rerun 是 undefined，rerun?.()
 at = "src/per-thread-lib.global-setup.test.ts:81"
 asserts = 3
 proved = "第二個斷言（重跑再編並拋）"
+
+# ── per-thread-mcp-report.test.ts（30）──
+
+[[mutation]]
+id = "mr-no-await-ready"
+how = "漏了等宿主就緒（await ready）就去試連"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "    await ready;\n"
+new = ""
+
+[[mutation]]
+id = "mr-no-closed-check-after-ready"
+how = "就緒的等待放掉之後漏查 closed，收尾了照樣去組"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "    if (closed) return;\n    try {"
+new = "    try {"
+
+[[mutation]]
+id = "mr-no-closed-check-after-probe"
+how = "組完之後漏查 closed 就印"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "      if (closed) return;\n      for"
+new = "      for"
+
+[[mutation]]
+id = "mr-error-string-always"
+how = "記錄原因時一律用 String(error)，Error 會多出類別名"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "error instanceof Error ? error.message : String(error)}`,\n        );"
+new = "String(error)}`,\n        );"
+
+[[mutation]]
+id = "mr-error-message-always"
+how = "記錄原因時一律讀 .message，丟的不是 Error 就沒有字"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "error instanceof Error ? error.message : String(error)}`,\n        );"
+new = "(error as Error).message}`,\n        );"
+
+[[mutation]]
+id = "mr-catch-ignores-closed"
+how = "拋錯那條路漏查 closed，收尾了照樣記"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "      if (!closed) {\n        warn("
+new = "      {\n        warn("
+
+[[mutation]]
+id = "mr-close-not-idempotent"
+how = "close 漏了「已經收過就回去」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "      if (closed) return;\n      closed = true;"
+new = "      closed = true;"
+
+[[mutation]]
+id = "mr-close-client-nonnull"
+how = "收尾時假設連線一定建起來了（?. 寫成 !.）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "      release?.();\n      client?.close();"
+new = "      release?.();\n      client!.close();"
+
+[[mutation]]
+id = "mr-no-token-line-missing"
+how = "沒拿到 token 時只回去，漏了記那一行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "    warn('[MCP] 沒拿到連宿主的 token，起動時不報連不上的 MCP server');\n"
+new = ""
+
+[[mutation]]
+id = "mr-warnings-not-filtered"
+how = "警告漏了「只留 MCP 列」的過濾"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "    probe.warnings.filter((warning) => mcpIds.has(warning.origin.id)),"
+new = "    probe.warnings,"
+
+[[mutation]]
+id = "mr-dropped-not-filtered"
+how = "掉的列漏了「只留 MCP 列」的過濾"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "    assemblyDropsOf(loaded, probe.dropped).filter((drop) => mcpIds.has(drop.id)),"
+new = "    assemblyDropsOf(loaded, probe.dropped),"
+
+[[mutation]]
+id = "mr-composition-not-passed"
+how = "排版時漏把組合模式傳下去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "    composition,\n  );"
+new = "    false,\n  );"
+
+[[mutation]]
+id = "mr-ready-chunk-count"
+how = "ready 框報的塊數寫錯（交了一塊，報零塊）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "{ ready: { chunks: 1,"
+new = "{ ready: { chunks: 0,"
+
+[[mutation]]
+id = "mr-warning-text-prefixed"
+how = "清單的 warning 在宿主那句前面自己加了字"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "outcome.kind === 'warning' ? outcome.message : null"
+new = "outcome.kind === 'warning' ? `試連失敗：${outcome.message}` : null"
+
+[[mutation]]
+id = "mr-failed-code-lost"
+how = "宿主回錯時沒帶原來的錯誤碼，固定寫成一個"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "throw new HostCallError(outcome.code as HostCallError['code'], outcome.message);"
+new = "throw new HostCallError('host_unavailable', outcome.message);"
+
+[[mutation]]
+id = "mr-absent-guard-and"
+how = "「不是 mcp/client 的 open」的判斷把 || 寫成 &&"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "service !== 'mcp/client' || method !== 'open'"
+new = "service !== 'mcp/client' && method !== 'open'"
+
+[[mutation]]
+id = "mr-abort-check-inverted"
+how = "「已經取消就當場收尾」的條件寫反，沒取消的也當場收尾"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "if (signal.aborted) settle();"
+new = "if (!signal.aborted) settle();"
+
+[[mutation]]
+id = "mr-default-signal-aborted"
+how = "沒給 signal 時預設成已經中止的那一個"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "options?.signal ?? new AbortController().signal"
+new = "options?.signal ?? AbortSignal.abort()"
+
+[[mutation]]
+id = "mr-elicitation-off"
+how = "probe 的 elicitation 送成關"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "{ name, elicitation: true }"
+new = "{ name, elicitation: false }"
+
+[[mutation]]
+id = "mr-host-lost-not-gone"
+how = "「宿主不在」的碼漏了 host_lost"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "new Set(['host_lost', 'host_unavailable'])"
+new = "new Set(['host_unavailable'])"
+
+[[mutation]]
+id = "mr-host-unavailable-not-gone"
+how = "「宿主不在」的碼漏了 host_unavailable"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "new Set(['host_lost', 'host_unavailable'])"
+new = "new Set(['host_lost'])"
+
+[[mutation]]
+id = "mr-abort-asks-again"
+how = "中止時等就緒的那一步當成就緒放行，又問一次宿主"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "      reject(signal.reason as Error);"
+new = "      void reject;\n      resolve();"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "      aborted.throwIfAborted();\n      try {"
+new = "      try {"
+
+[[mutation]]
+id = "mr-call-without-signal"
+how = "叫宿主的 probe 時漏傳 signal"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "          { signal: aborted },\n"
+new = "          {},\n"
+
+[[mutation]]
+id = "mr-close-neither-aborts-nor-waits"
+how = "收尾不中止還在等的那一次，也不等它落定"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "      stop.abort(new Error('serve 收了，不再等試連'));\n      return report.close();"
+new = "      return report.close();"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "      client?.close();\n      await done;"
+new = "      client?.close();"
+
+[[mutation]]
+id = "mr-unknown-method-not-old-host"
+how = "判舊版宿主時漏了 unknown_method"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "new Set(['unknown_method', 'denied'])"
+new = "new Set(['denied'])"
+
+[[mutation]]
+id = "mr-denied-not-old-host"
+how = "判舊版宿主時漏了 denied"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "new Set(['unknown_method', 'denied'])"
+new = "new Set(['unknown_method'])"
+
+[[mutation]]
+id = "mr-non-host-error-wrapped"
+how = "不是 HostCallError 的例外沒往外拋，包成宿主回錯"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "      } catch (error) {\n        if (!(error instanceof HostCallError)) throw error;"
+new = "      } catch (error) {\n        if (!(error instanceof HostCallError))\n          return { kind: 'failed', code: 'unknown_error', message: String(error) };"
+
+[[mutation]]
+id = "mr-user-rows-kept"
+how = "使用者插的其他列沒有標停用，原樣交出"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "SHIPPED_ROW_IDS.has(row?.id ?? '') ? entry : { ...entry, disabled: true };"
+new = "SHIPPED_ROW_IDS.has(row?.id ?? '') ? entry : entry;"
+
+[[mutation]]
+id = "mr-trial-dropped-ignored"
+how = "漏了「試組掉的列標停用」那一行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "    if (trialDropped.has(entry)) return { ...entry, disabled: true };\n"
+new = "    void trialDropped;\n"
+
+[[mutation]]
+id = "mr-provider-disabled"
+how = "只放行 MCP 列與出廠列，漏了選中的提供者"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "row?.module === MCP_PLUGIN_MODULE || entry.id === provider"
+new = "row?.module === MCP_PLUGIN_MODULE"
+
+[[proof]]
+id = "mr-1"
+test = "ts:src/per-thread-mcp-report.test.ts > startMcpHostReport > 宿主就緒之前不組；就緒後組一次、每行印一次、關掉宿主連線"
+origin = "docs/internals/process-model.md:315"
+behavior = "宿主還沒準備好就等下一次就緒，就緒之前不試連"
+mutation = "mr-no-await-ready"
+why = "不等就緒就叫 probe，宿主還沒 ready 時第一個 not.toHaveBeenCalled 就看到 1 次"
+at = "src/per-thread-mcp-report.test.ts:80"
+asserts = 4
+proved = "第一個斷言（就緒前不組）"
+
+[[proof]]
+id = "mr-2"
+test = "ts:src/per-thread-mcp-report.test.ts > startMcpHostReport > 不擋起動：宿主一直不就緒時照樣回來，收尾放掉、一行都不印"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:92"
+behavior = "收尾時宿主還沒就緒，放掉等待之後不再試連"
+mutation = "mr-no-closed-check-after-ready"
+why = "release 放掉等待後照樣往下叫 probe，not.toHaveBeenCalled 看到 1 次"
+at = "src/per-thread-mcp-report.test.ts:92"
+asserts = 2
+proved = "第一個斷言（不組）"
+
+[[proof]]
+id = "mr-3"
+test = "ts:src/per-thread-mcp-report.test.ts > startMcpHostReport > 組到一半收尾：之後回來的行不印"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:92"
+behavior = "收尾之後回來的行不印"
+mutation = "mr-no-closed-check-after-probe"
+why = "probe 在 close 之後交出「太晚了」，照印，not.toHaveBeenCalled 看到一次"
+at = "src/per-thread-mcp-report.test.ts:109"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "mr-4"
+test = "ts:src/per-thread-mcp-report.test.ts > startMcpHostReport > 組的時候拋：記一行原因"
+origin = "none"
+origin_note = "docs/ 與產品註解都沒寫這一點"
+behavior = "試連拋 Error 時記一行，帶的是它的訊息"
+mutation = "mr-error-string-always"
+why = "那一行變成「…失敗：Error: 組不起來」，跟預期的整行不同"
+at = "src/per-thread-mcp-report.test.ts:116"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "mr-5"
+test = "ts:src/per-thread-mcp-report.test.ts > startMcpHostReport > 組的時候拋的不是 Error：照字串記一行"
+origin = "none"
+origin_note = "docs/ 與產品註解都沒寫這一點"
+behavior = "試連拋的不是 Error 時，把值轉成字串記一行"
+mutation = "mr-error-message-always"
+why = "字串沒有 .message，那一行結尾是 undefined"
+at = "src/per-thread-mcp-report.test.ts:123"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "mr-6"
+test = "ts:src/per-thread-mcp-report.test.ts > startMcpHostReport > 收尾之後才拋：不印"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:92"
+behavior = "收尾之後才拋的錯也不印"
+mutation = "mr-catch-ignores-closed"
+why = "close 之後 reject 照樣記一行，not.toHaveBeenCalled 看到一次"
+at = "src/per-thread-mcp-report.test.ts:139"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "mr-7"
+test = "ts:src/per-thread-mcp-report.test.ts > startMcpHostReport > close 第一次關宿主連線，第二次什麼都不做"
+origin = "none"
+origin_note = "per-thread-mcp-report.ts:92 只說收尾會關宿主連線，沒寫第二次"
+behavior = "第二次 close 不再關一次連線"
+mutation = "mr-close-not-idempotent"
+why = "第二次 close 又叫 client.close，closed 變成 2"
+at = "src/per-thread-mcp-report.test.ts:147"
+asserts = 2
+proved = "第二個斷言（第二次不再關）"
+
+[[proof]]
+id = "mr-8"
+test = "ts:src/per-thread-mcp-report.test.ts > startMcpHostReport > 連線沒建起來（connect 回 undefined）：收尾照樣落定、不組不印"
+origin = "none"
+origin_note = "docs/ 與產品註解都沒寫這一點；McpHostReportOptions.connect 的型別容許回 undefined，沒講收尾"
+behavior = "連線沒建起來時 close 照樣落定"
+mutation = "mr-close-client-nonnull"
+why = "client 是 undefined，close() 以 TypeError 拒絕，收尾沒落定"
+at = "src/per-thread-mcp-report.test.ts:160"
+at_note = "這一行是 await report.close()：它拒絕就是名稱講的「收尾照樣落定」不成立"
+asserts = 2
+proved = "無斷言那一行：收尾落定（await report.close 不拒絕）"
+
+[[proof]]
+id = "mr-9"
+test = "ts:src/per-thread-mcp-report.test.ts > startMcpHostReport > 沒拿到 token：記一行、不連也不組"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:76"
+behavior = "沒收到 token 就不報，記一行"
+mutation = "mr-no-token-line-missing"
+why = "沒有任何一行，warn.mock.calls 是空陣列"
+at = "src/per-thread-mcp-report.test.ts:170"
+asserts = 2
+proved = "第二個斷言（記一行）"
+
+[[proof]]
+id = "mr-10"
+test = "ts:src/per-thread-mcp-report.test.ts > mcpReportLines > 只留 MCP 列的警告，排版同 single 的那一段"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:37"
+behavior = "交出的警告段只留 MCP 列的，別的列起動前印過了"
+mutation = "mr-warnings-not-filtered"
+why = "todo 那一則也印出來，變成 2 則、3 行"
+at = "src/per-thread-mcp-report.test.ts:198"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "mr-11"
+test = "ts:src/per-thread-mcp-report.test.ts > mcpReportLines > 只留 MCP 列掉的那一列；沒有 MCP 的話就是空的"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:37"
+behavior = "掉的列只報 MCP 的"
+mutation = "mr-dropped-not-filtered"
+why = "todo 那一列也算進去，第一行變成「2 列沒有掛上」"
+at = "src/per-thread-mcp-report.test.ts:219"
+asserts = 5
+proved = "第一個斷言（列數）"
+
+[[proof]]
+id = "mr-12"
+test = "ts:src/per-thread-mcp-report.test.ts > mcpReportLines > 組合模式：不說其餘照樣起來"
+origin = "docs/reference/plugin-files.md:137"
+behavior = "組合模式下「N 列沒有掛上」後面不接「其餘照樣起來」"
+mutation = "mr-composition-not-passed"
+why = "照非組合模式排版，第一行多出「，其餘照樣起來」"
+at = "src/per-thread-mcp-report.test.ts:238"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "mr-13"
+test = "ts:src/per-thread-mcp-report.test.ts > compositionProbeBridge > 只送名字；連得上：照宿主的形狀交空清單與 ready，開得成"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:162"
+behavior = "連得上時照宿主的清單文件形狀交空清單再交 ready，插件開得成"
+mutation = "mr-ready-chunk-count"
+why = "ready 框的塊數跟交出的不符，HostMcpClient.open 拒絕，拿到的是錯誤物件而不是 opened"
+at = "src/per-thread-mcp-report.test.ts:264"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "mr-14"
+test = "ts:src/per-thread-mcp-report.test.ts > compositionProbeBridge > 清單帶 warning：插件丟的錯就是宿主那句"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:162"
+behavior = "warning 原樣帶給插件，插件丟的錯就是宿主那句"
+mutation = "mr-warning-text-prefixed"
+why = "訊息前面多了「試連失敗：」，跟宿主那句不同"
+at = "src/per-thread-mcp-report.test.ts:273"
+asserts = 2
+proved = "第二個斷言（訊息原樣）"
+
+[[proof]]
+id = "mr-15"
+test = "ts:src/per-thread-mcp-report.test.ts > compositionProbeBridge > 宿主回錯：以同一個錯誤碼與那句話丟 HostCallError，跟直接叫宿主時一樣"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:163"
+behavior = "failed 時以宿主的錯誤碼與訊息丟 HostCallError"
+mutation = "mr-failed-code-lost"
+why = "code 變成固定的 host_unavailable，不是 service_error"
+at = "src/per-thread-mcp-report.test.ts:283"
+asserts = 2
+proved = "第二個斷言（錯誤碼與訊息）"
+
+[[proof]]
+id = "mr-16"
+test = "ts:src/per-thread-mcp-report.test.ts > compositionProbeBridge > 不是 mcp/client 的 open，或沒帶 serverName：不問組合行程"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:164"
+behavior = "其他服務與 method 當宿主不在"
+mutation = "mr-absent-guard-and"
+why = "mcp/client 的 call 沒被擋，往下檢查 serverName，回 bad_payload 而不是 host_absent"
+at = "src/per-thread-mcp-report.test.ts:289"
+asserts = 5
+proved = "第一個斷言（別的 method）"
+
+[[proof]]
+id = "mr-17"
+test = "ts:src/per-thread-mcp-report.test.ts > compositionProbeBridge > ready 之後掛著，呼叫端取消才收尾；已經取消的當場收尾"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:162"
+behavior = "交完 ready 之後掛著，呼叫端取消才收尾"
+mutation = "mr-abort-check-inverted"
+why = "還沒取消就當場拒絕，settled 是 true"
+at = "src/per-thread-mcp-report.test.ts:323"
+asserts = 4
+proved = "第二個斷言（掛著）"
+
+[[proof]]
+id = "mr-18"
+test = "ts:src/per-thread-mcp-report.test.ts > compositionProbeBridge > 沒給 signal 也開得成（掛著）"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:162"
+behavior = "沒給 signal 時一樣掛著不收尾"
+mutation = "mr-default-signal-aborted"
+why = "預設的 signal 已經中止，當場拒絕，settled 是 true"
+at = "src/per-thread-mcp-report.test.ts:346"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "mr-19"
+test = "ts:src/per-thread-mcp-report.test.ts > startCompositionMcpReport > 宿主就緒後用 probe 只送名字（elicitation 開）：連得上、帶警告、服務錯各照宿主的字"
+origin = "docs/internals/mcp-host.md:215"
+behavior = "前台叫 probe{name, elicitation: true}"
+mutation = "mr-elicitation-off"
+why = "送出的 payload 是 elicitation: false"
+at = "src/per-thread-mcp-report.test.ts:435"
+asserts = 4
+proved = "第二個斷言（送出的呼叫）"
+
+[[proof]]
+id = "mr-20"
+test = "ts:src/per-thread-mcp-report.test.ts > startCompositionMcpReport > host_lost：不報成 server 連不上，等宿主下一次就緒再問"
+origin = "docs/internals/mcp-host.md:218"
+behavior = "宿主回 host_lost 是宿主不在，等下一次就緒再問，不報成 server 連不上"
+feature = "錯誤碼是 host_lost"
+mutation = "mr-host-lost-not-gone"
+why = "host_lost 被當成服務錯，就緒前就印出「docs：host_lost」，not.toHaveBeenCalled 紅；另一個碼還在集合裡，不受影響"
+at = "src/per-thread-mcp-report.test.ts:456"
+asserts = 4
+proved = "第二個斷言（不報）"
+
+[[proof]]
+id = "mr-21"
+test = "ts:src/per-thread-mcp-report.test.ts > startCompositionMcpReport > host_unavailable：不報成 server 連不上，等宿主下一次就緒再問"
+origin = "docs/internals/mcp-host.md:218"
+behavior = "宿主回 host_unavailable 是宿主不在，等下一次就緒再問，不報成 server 連不上"
+feature = "錯誤碼是 host_unavailable"
+mutation = "mr-host-unavailable-not-gone"
+why = "host_unavailable 被當成服務錯，就緒前就印出「docs：host_unavailable」，not.toHaveBeenCalled 紅；另一個碼還在集合裡，不受影響"
+at = "src/per-thread-mcp-report.test.ts:456"
+asserts = 4
+proved = "第二個斷言（不報）"
+
+[[proof]]
+id = "mr-22"
+test = "ts:src/per-thread-mcp-report.test.ts > startCompositionMcpReport > 等下一次就緒的期間收尾：停下，一行都不印"
+origin = "docs/internals/mcp-host.md:218"
+behavior = "serve 停止時中止等就緒的那一次，不再問"
+mutation = "mr-abort-asks-again"
+why = "中止後又叫了一次 probe，calls 長度 2"
+at = "src/per-thread-mcp-report.test.ts:473"
+asserts = 2
+proved = "第一個斷言（停下、不再問）"
+
+[[proof]]
+id = "mr-23"
+test = "ts:src/per-thread-mcp-report.test.ts > startCompositionMcpReport > 不擋起動：宿主一直不回時照樣回來；收尾中止還在等的那一次，一行都不印"
+origin = "docs/internals/mcp-host.md:218"
+behavior = "serve 停止時中止還在等宿主回話的那一次"
+mutation = "mr-close-neither-aborts-nor-waits"
+why = "close 直接回來，叫宿主那次的 signal.aborted 仍是 false"
+at = "src/per-thread-mcp-report.test.ts:493"
+asserts = 3
+proved = "第二個斷言（收尾中止）"
+
+[[proof]]
+id = "mr-24"
+test = "ts:src/per-thread-mcp-report.test.ts > startCompositionMcpReport > 舊版宿主回 unknown_method：只印一行試連做不了，不把每台報成連不上"
+origin = "docs/internals/mcp-host.md:219"
+behavior = "宿主回 unknown_method 代表版本比 serve 舊，只印一行試連做不了"
+feature = "錯誤碼是 unknown_method"
+mutation = "mr-unknown-method-not-old-host"
+why = "unknown_method 不再算舊版，印出每台一行「unknown_method」；denied 還在集合裡，不受影響"
+at = "src/per-thread-mcp-report.test.ts:504"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "mr-25"
+test = "ts:src/per-thread-mcp-report.test.ts > startCompositionMcpReport > 舊版宿主回 denied：只印一行試連做不了，不把每台報成連不上"
+origin = "docs/internals/mcp-host.md:219"
+behavior = "宿主回 denied 代表版本比 serve 舊，只印一行試連做不了"
+feature = "錯誤碼是 denied"
+mutation = "mr-denied-not-old-host"
+why = "denied 不再算舊版，印出每台一行「denied」；unknown_method 還在集合裡，不受影響"
+at = "src/per-thread-mcp-report.test.ts:504"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "mr-26"
+test = "ts:src/per-thread-mcp-report.test.ts > startCompositionMcpReport > 叫宿主丟的不是 HostCallError：往外拋，記一行原因"
+origin = "none"
+origin_note = "docs/ 與產品註解都沒寫這一點"
+behavior = "叫宿主丟的不是 HostCallError 時原樣往外拋，記下它的原因"
+mutation = "mr-non-host-error-wrapped"
+why = "例外被包成宿主回錯，記下的那一行是「Error: 框編不出來」而不是原訊息"
+at = "src/per-thread-mcp-report.test.ts:518"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "mr-27"
+test = "ts:src/per-thread-mcp-report.test.ts > mcpProbePlugins（#3861） > MCP 列、出廠列、選中的提供者原樣交出；使用者插的其他列與試組掉的列標成停用"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:60"
+behavior = "使用者插的其他列在報告那次組裝標成停用，前台的 apply 只有起動試組那一次"
+mutation = "mr-user-rows-kept"
+why = "使用者的 probe 列原樣交出，沒有 disabled"
+at = "src/per-thread-mcp-report.test.ts:555"
+asserts = 7
+proved = "第四個斷言（使用者插的列）"
+
+[[proof]]
+id = "mr-28"
+test = "ts:src/per-thread-mcp-report.test.ts > mcpProbePlugins（#3861） > 試組掉的出廠列也標成停用"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:60"
+behavior = "試組掉的列（出廠列也算）同一個行程裡不再試"
+mutation = "mr-trial-dropped-ignored"
+why = "出廠列照出廠列放行，沒有 disabled"
+at = "src/per-thread-mcp-report.test.ts:564"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "mr-29"
+test = "ts:src/per-thread-mcp-report.test.ts > mcpProbePlugins（#3861） > 照 serve 的組法：使用者插的列只在起動試組 apply 一次，MCP 列照樣組、報得出來"
+origin = "harness/apps/harness/src/per-thread-mcp-report.ts:60"
+behavior = "真的照 serve 組一次：使用者插的列只在起動試組 apply 一次"
+mutation = "mr-user-rows-kept"
+why = "報告那次又 apply 一次，afterProbe 是 2"
+at = "src/per-thread-mcp-report.test.ts:654"
+asserts = 3
+proved = "第二個斷言（apply 只一次）"
+
+[[proof]]
+id = "mr-30"
+test = "ts:src/per-thread-mcp-report.test.ts > mcpProbePlugins（#3861） > agent-default-model 指到使用者插的提供者：報告那一次照樣組得起來"
+origin = "none"
+origin_note = "docs/ 與產品註解都沒寫這一點；mcpProbePlugins 直接 `entry.id === provider` 放行，沒有註解"
+behavior = "選中的模型提供者是使用者插的列時，報告那次組裝仍保留它"
+mutation = "mr-provider-disabled"
+why = "提供者被停用，選中的模型沒有人提供，報告那次組裝拋錯"
+at = "src/per-thread-mcp-report.test.ts:659"
+at_note = "這一行是呼叫 serveLikeProbe：它拋就是名稱講的「照樣組得起來」不成立"
+asserts = 2
+proved = "無斷言那一行：組裝不拋"
