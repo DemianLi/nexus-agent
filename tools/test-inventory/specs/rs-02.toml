@@ -710,3 +710,325 @@ why = "第 2 種改壞：一樣紅在產品 panic、回溯走到測試那一行�
 [[note]]
 run = "rs-02-0033"
 why = "第 3 種改壞：還是綠。測試餵 `take_frame_within` 的緩衝區一律帶著 4 位元組的長度欄位，走不到短緩衝區。三種試完：看得見 panic 的兩種工具對不回行號，留給覆核的人（規格停在第 1 種）"
+
+# ── host/src/pair_protocol.rs（12 條） ──
+
+[[mutation]]
+id = "pp-pending-five"
+how = "等著驗身分的連線上限改成 5，向量檔（與 TS 那邊）沒跟著改"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = "pub const MAX_PENDING: usize = 4;"
+new = "pub const MAX_PENDING: usize = 5;"
+
+[[proof]]
+id = "pp-1"
+test = "rs:host/src/lib.rs > pair_protocol::tests::limits_and_version_match_the_vector_file"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:2"
+behavior = "版本與各上限兩邊照同一份向量檔"
+mutation = "pp-pending-five"
+why = "MAX_PENDING 是 5，向量檔是 4"
+at = "host/src/pair_protocol.rs:519"
+asserts = 17
+proved = "`pendingConnections` 那個斷言"
+
+[[mutation]]
+id = "pp-clip-rounds-up"
+how = "切在字元中間時往後進位，不是往前退"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = '''
+        end -= 1;
+    }
+    &method[..end]'''
+new = '''
+        end += 1;
+    }
+    &method[..end]'''
+
+[[proof]]
+id = "pp-2"
+test = "rs:host/src/lib.rs > pair_protocol::tests::method_echoes_are_clipped_like_the_vector_file"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:142"
+behavior = "method 只帶回前 64 位元組，落在字元中間往前退到邊界"
+mutation = "pp-clip-rounds-up"
+why = "跨在邊界上的多位元組字元被整個帶進來，超過 64 位元組"
+at = "host/src/pair_protocol.rs:537"
+asserts = 2
+proved = "迴圈裡的斷言，第一筆跨字元邊界的"
+rows = 11
+
+[[mutation]]
+id = "pp-identity-name"
+how = "`identity` 的線上名字打成別的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = '''RejectCode::Identity => "identity",'''
+new = '''RejectCode::Identity => "uid",'''
+
+[[proof]]
+id = "pp-3"
+test = "rs:host/src/lib.rs > pair_protocol::tests::reject_codes_match_the_vector_file"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:195"
+behavior = "拒絕碼的名字與順序跟向量檔的 `rejectCodes` 相同"
+mutation = "pp-identity-name"
+why = "第二個名字跟向量檔不同"
+at = "host/src/pair_protocol.rs:556"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pp-denied-not-decoded"
+how = "橋解錯誤碼時漏收最後加的 `denied`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = '''
+            ErrorCode::ALL
+                .into_iter()
+                .find'''
+new = '''
+            ErrorCode::ALL
+                .into_iter()
+                .take(7)
+                .find'''
+
+[[proof]]
+id = "pp-4"
+test = "rs:host/src/lib.rs > pair_protocol::tests::error_codes_are_the_host_connection_ones"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:54"
+behavior = "橋的錯誤碼是宿主那條的那一組，每一個都收發得了"
+mutation = "pp-denied-not-decoded"
+why = "`denied` 編得出去、解不回來"
+at = "host/src/pair_protocol.rs:581"
+asserts = 3
+proved = "迴圈裡的解碼斷言，`denied` 那一筆"
+rows = 8
+
+[[mutation]]
+id = "pp-call-order"
+how = "`call` 的外層鍵序寫反：`method` 在 `parent` 前面"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = '''
+            out.push((
+                "parent",'''
+new = '''
+            out.push(("method", Value::from(method.as_str())));
+            out.push((
+                "parent",'''
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = '''
+            out.push(("method", Value::from(method.as_str())));
+            out.push(("payload", payload.clone()));'''
+new = '''            out.push(("payload", payload.clone()));'''
+
+[[proof]]
+id = "pp-5"
+test = "rs:host/src/lib.rs > pair_protocol::tests::valid_vectors_decode_and_encode_byte_for_byte"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:2"
+behavior = "合法的框解了再編跟向量逐位元組相同"
+mutation = "pp-call-order"
+why = "第一筆 call 重編的位元組跟向量不同"
+at = "host/src/pair_protocol.rs:592"
+asserts = 3
+proved = "第 1 個斷言，第一筆 call"
+rows = 22
+
+[[proof]]
+id = "pp-6"
+test = "rs:host/src/lib.rs > pair_protocol::tests::duplicate_keys_decode_to_the_last_one"
+origin = "harness/native/sandbox-spawner/host/src/json.rs:3"
+behavior = "重複的鍵取後者"
+why = "取後者整個是 `serde_json` 解進 Map 時做的，`decode` 拿到的已經是去重後的 Map，產品沒有一行決定取哪一個。要改壞只能另寫一套解析，不像真的程式錯誤，所以沒有跑改壞"
+asserts = 2
+proved = "無：產品沒有可改壞的地方"
+verdict = "uncertain"
+
+[[mutation]]
+id = "pp-limit-counts-header"
+how = "框長上限多算了 4 位元組的長度欄位"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/protocol.rs"
+old = '''
+    if len > max {
+        return Err(DecodeError("框太大"));
+    }
+    if buf.len() < 4 + len {'''
+new = '''
+    if len > max + 4 {
+        return Err(DecodeError("框太大"));
+    }
+    if buf.len() < 4 + len {'''
+
+[[proof]]
+id = "pp-7"
+test = "rs:host/src/lib.rs > pair_protocol::tests::invalid_frames_are_errors_or_wait_for_more"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:67"
+behavior = "超過一框上限是錯，沒到齊就等"
+mutation = "pp-limit-counts-header"
+why = "上限加 1 的長度欄位回 Ok(None)，不是框太大"
+at = "host/src/pair_protocol.rs:628"
+asserts = 3
+proved = "超過上限那一筆"
+rows = 5
+
+[[mutation]]
+id = "pp-nonstring-skipped"
+how = "名稱陣列裡不是字串的就跳過，不拒收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = '''
+        .map(|item| item.as_str().map(str::to_string).ok_or(BAD))
+        .collect()'''
+new = '''
+        .filter_map(Value::as_str)
+        .map(|item| Ok(item.to_string()))
+        .collect()'''
+
+[[proof]]
+id = "pp-8"
+test = "rs:host/src/lib.rs > pair_protocol::tests::invalid_messages_are_rejected_with_the_listed_reason"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:310"
+behavior = "型別不對照表列的原因拒絕"
+mutation = "pp-nonstring-skipped"
+why = "「hooks 裡有不是字串的」解成功，得到 Ok"
+at = "host/src/pair_protocol.rs:642"
+asserts = 4
+proved = "「hooks 裡有不是字串的」那一筆"
+rows = 56
+
+[[mutation]]
+id = "pp-id-takes-whole-decimals"
+how = "`id` 順便收整數值的小數"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host_protocol.rs"
+old = '''
+        .as_u64()
+        .filter(|&n| n <= MAX_ID)'''
+new = '''
+        .as_u64()
+        .or_else(|| value.as_f64().filter(|f| f.fract() == 0.0 && *f >= 0.0).map(|f| f as u64))
+        .filter(|&n| n <= MAX_ID)'''
+
+[[proof]]
+id = "pp-9"
+test = "rs:host/src/lib.rs > pair_protocol::tests::an_integer_written_as_a_decimal_is_not_an_id"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:310"
+behavior = "寫成小數的整數（1.0）不是 id"
+mutation = "pp-id-takes-whole-decimals"
+why = "`1.0` 被收成 id 1"
+at = "host/src/pair_protocol.rs:655"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pp-frame-too-small"
+how = "單框上限調小成 512 KiB，沒跟塊的上限一起算（擋它的編譯期斷言也一起拿掉了）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = "pub const MAX_FRAME: usize = 1 << 20;"
+new = "pub const MAX_FRAME: usize = 1 << 19;"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = '''
+const _: () = assert!(MAX_CHUNK_BYTES * 6 + ENVELOPE_BYTES <= MAX_FRAME);
+// 沒到暫停線時，任何一框都排得進去。
+'''
+new = '''
+// 沒到暫停線時，任何一框都排得進去。
+'''
+
+[[proof]]
+id = "pp-10"
+test = "rs:host/src/lib.rs > pair_protocol::tests::the_largest_chunk_fits_a_frame_however_it_escapes"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:65"
+behavior = "最大的一塊不管怎麼跳脫都放得進一框"
+mutation = "pp-frame-too-small"
+why = "全是控制字元的最大塊編出來約 768 KiB，超過 512 KiB"
+at = "host/src/pair_protocol.rs:663"
+asserts = 5
+proved = "迴圈裡第 1 個斷言，控制字元那一筆"
+rows = 5
+
+[[mutation]]
+id = "pp-chunk-limit-off-by-one"
+how = "塊的上限多放 1 位元組"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = "if payload.len() > MAX_CHUNK_BYTES {"
+new = "if payload.len() > MAX_CHUNK_BYTES + 1 {"
+
+[[proof]]
+id = "pp-11"
+test = "rs:host/src/lib.rs > pair_protocol::tests::a_chunk_one_byte_over_the_limit_does_not_decode"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:69"
+behavior = "超過 MAX_CHUNK_BYTES 的塊不收"
+mutation = "pp-chunk-limit-off-by-one"
+why = "超過 1 位元組的塊解成功"
+at = "host/src/pair_protocol.rs:677"
+asserts = 2
+proved = "第 2 個斷言（超過的那一塊）"
+
+[[mutation]]
+id = "pp-missing-type-panics"
+how = "少了 `type` 直接 `expect`，不回錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = '''.ok_or(DecodeError("少了 type"))?;'''
+new = '''.expect("少了 type");'''
+
+[[mutation]]
+id = "pp-chunk-unwrap"
+how = "塊的 `payload` 直接 `unwrap`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = '''let payload = payload.as_str().ok_or(DecodeError("塊要是字串"))?;'''
+new = "let payload = payload.as_str().unwrap();"
+
+[[mutation]]
+id = "pp-side-unreachable"
+how = "認不得的 `side` 當成不可能發生"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair_protocol.rs"
+old = '''_ => Err(DecodeError("side 要是 l 或 m")),'''
+new = '''_ => unreachable!("side 要是 l 或 m"),'''
+
+[[proof]]
+id = "pp-12"
+test = "rs:host/src/lib.rs > pair_protocol::tests::every_truncation_and_bit_flip_decodes_without_panicking"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:310"
+behavior = "外來輸入解不開回錯，不 panic"
+mutation = "pp-missing-type-panics"
+why = "位元翻轉把 `type` 鍵改名後解碼 panic"
+at = "host/src/pair_protocol.rs:704"
+asserts = 3
+proved = "「解碼不 panic」"
+top = "host/src/pair_protocol.rs:318"
+at_note = "這條測的就是不 panic：紅在呼叫解碼的那一行，panic 在產品裡"
+
+[[proof]]
+id = "pp-12b"
+test = "rs:host/src/lib.rs > pair_protocol::tests::every_truncation_and_bit_flip_decodes_without_panicking"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:310"
+behavior = "外來輸入解不開回錯，不 panic"
+mutation = "pp-chunk-unwrap"
+why = "塊的 payload 不是字串時解碼 panic"
+at = "host/src/pair_protocol.rs:704"
+asserts = 3
+proved = "「解碼不 panic」"
+top = "host/src/pair_protocol.rs:367"
+at_note = "這條測的就是不 panic：紅在呼叫解碼的那一行，panic 在產品裡"
+
+[[proof]]
+id = "pp-12c"
+test = "rs:host/src/lib.rs > pair_protocol::tests::every_truncation_and_bit_flip_decodes_without_panicking"
+origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:310"
+behavior = "外來輸入解不開回錯，不 panic"
+mutation = "pp-side-unreachable"
+why = "位元翻轉改到 `side` 的值時解碼 panic"
+at = "host/src/pair_protocol.rs:704"
+asserts = 3
+proved = "「解碼不 panic」"
+top = "host/src/pair_protocol.rs:269"
+at_note = "這條測的就是不 panic：紅在呼叫解碼的那一行，panic 在產品裡"
