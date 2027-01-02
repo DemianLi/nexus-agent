@@ -474,3 +474,240 @@ why = "/c::/d 的中間那項沒了，候選少了 ./git"
 at = "src/spawner.rs:1106"
 asserts = 2
 proved = "第 1 個：三個候選"
+
+# ── src/supervisor/args.rs ──
+
+[[mutation]]
+id = "args-stall-warn-m"
+how = "警告的邊界寫成「小於 4000」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "stall.filter(|stall| *stall <= STALL_WARN_AT_OR_BELOW)?"
+new = "stall.filter(|stall| *stall < STALL_WARN_AT_OR_BELOW)?"
+
+[[proof]]
+id = "args-stall-warn"
+test = "rs:src/lib.rs > supervisor::args::tests::u1_warns_only_for_a_nonzero_stall_at_or_below_4000"
+origin = "harness/native/sandbox-spawner/README.md:124"
+behavior = "--stall-ms 要超過 4000，等於 4000 也要警告"
+mutation = "args-stall-warn-m"
+why = "4000 那一筆拿到 None，unwrap_or_else 裡 panic"
+at = "src/supervisor/args.rs:389"
+asserts = 6
+rows = 5
+proved = "第 4 個（throw）：4000 該警告"
+
+[[mutation]]
+id = "args-repeat-m"
+how = "重複的 --front-arg 只留最後一個"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "\"--front-arg\" => front_args.push(value()?),"
+new = "\"--front-arg\" => front_args = vec![value()?],"
+
+[[proof]]
+id = "args-repeat"
+test = "rs:src/lib.rs > supervisor::args::tests::parses_required_and_repeated_flags"
+origin = "harness/native/sandbox-spawner/README.md:25"
+behavior = "可重複的 --front-arg 依序全部收下"
+mutation = "args-repeat-m"
+why = "front_args 只剩 --x"
+at = "src/supervisor/args.rs:421"
+asserts = 16
+proved = "第 2 個：front_args"
+
+[[mutation]]
+id = "args-write-roots-m"
+how = "重複的 --conversation-write 只留最後一個"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "                conversation_write.push(dir);\n"
+new = "                conversation_write = vec![dir];\n"
+
+[[proof]]
+id = "args-write-roots"
+test = "rs:src/lib.rs > supervisor::args::tests::conversation_write_roots_are_absolute_and_repeatable"
+origin = "harness/native/sandbox-spawner/README.md:61"
+behavior = "--conversation-write 可重複，每個都是寫根"
+mutation = "args-write-roots-m"
+why = "只剩 /w2"
+at = "src/supervisor/args.rs:461"
+asserts = 6
+proved = "第 2 個：兩個寫根"
+
+[[mutation]]
+id = "args-throttle-m"
+how = "組壓制設定時 run 與 stop 接反"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "            run: throttle_run,\n            stop: throttle_stop,\n"
+new = "            run: throttle_stop,\n            stop: throttle_run,\n"
+
+[[proof]]
+id = "args-throttle"
+test = "rs:src/lib.rs > supervisor::args::tests::throttle_flags"
+origin = "harness/native/sandbox-spawner/README.md:32"
+behavior = "--throttle-run-ms 是放它跑的時間、--throttle-stop-ms 是停它的時間"
+mutation = "args-throttle-m"
+why = "run 讀成 40ms、stop 讀成 10ms"
+at = "src/supervisor/args.rs:502"
+asserts = 3
+proved = "第 1 個：三個旗標進到 Config"
+
+[[mutation]]
+id = "args-idle-zero-m"
+how = "--idle-ms 漏了把 0 當成關掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "\"--idle-ms\" => idle = Some(millis(flag, value()?)?).filter(|d| !d.is_zero()),"
+new = "\"--idle-ms\" => idle = Some(millis(flag, value()?)?),"
+
+[[proof]]
+id = "args-idle-zero"
+test = "rs:src/lib.rs > supervisor::args::tests::capacity_warm_and_eviction_flags"
+origin = "harness/native/sandbox-spawner/README.md:30"
+behavior = "--idle-ms 0 是不照時間逐出"
+mutation = "args-idle-zero-m"
+why = "idle 是 Some(0) 不是 None"
+at = "src/supervisor/args.rs:554"
+asserts = 7
+rows = 4
+proved = "第 3 個：idle"
+
+[[mutation]]
+id = "args-wait-alone-m"
+how = "漏了「只給等待時間、沒給上限」的檢查"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "    if model_requests.is_none() && model_request_wait.is_some() {\n        return Err(\"--model-request-wait-ms 要配 --model-requests\".into());\n    }\n"
+new = ""
+
+[[proof]]
+id = "args-wait-alone"
+test = "rs:src/lib.rs > supervisor::args::tests::model_request_flags"
+origin = "harness/native/sandbox-spawner/README.md:33"
+behavior = "--model-request-wait-ms 只能配 --model-requests"
+mutation = "args-wait-alone-m"
+why = "最後一筆（只給 --model-request-wait-ms）解成功"
+at = "src/supervisor/args.rs:609"
+asserts = 4
+rows = 4
+proved = "第 4 個的第 4 筆：單給等待時間被拒"
+
+[[mutation]]
+id = "args-backoff-max-m"
+how = "退避上限照旗標原樣收，沒有跟起始值取大"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "backoff_max: host_backoff_max.max(host_backoff),"
+new = "backoff_max: host_backoff_max,"
+
+[[proof]]
+id = "args-backoff-max"
+test = "rs:src/lib.rs > supervisor::args::tests::host_flags"
+origin = "harness/native/sandbox-spawner/src/supervisor/args.rs:96"
+behavior = "宿主退避上限比起始小時取起始值"
+mutation = "args-backoff-max-m"
+why = "backoff_max 是 20ms 不是 50ms"
+at = "src/supervisor/args.rs:665"
+asserts = 10
+rows = 3
+origin_note = "「上限比起始小時取起始」只寫在程式與測試的註解，文件只列旗標"
+proved = "backoff_max 那一個"
+
+[[mutation]]
+id = "args-composition-arg-m"
+how = "漏了「給了 --composition-arg 卻沒給 --composition」的檢查"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "    if composition.is_none() && !composition_args.is_empty() {\n        return Err(\"--composition-arg 要配 --composition\".into());\n    }\n"
+new = ""
+
+[[proof]]
+id = "args-composition-arg"
+test = "rs:src/lib.rs > supervisor::args::tests::composition_flags"
+origin = "harness/native/sandbox-spawner/README.md:27"
+behavior = "--composition-arg 只能配 --composition"
+mutation = "args-composition-arg-m"
+why = "單給 --composition-arg 解成功"
+at = "src/supervisor/args.rs:701"
+asserts = 4
+origin_note = "文件只用巢狀方括號表示相依"
+proved = "第 4 個：被拒"
+
+[[mutation]]
+id = "args-stall-zero-m"
+how = "--stall-ms 漏了把 0 當成關掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "\"--stall-ms\" => stall = Some(millis(flag, value()?)?).filter(|d| !d.is_zero()),"
+new = "\"--stall-ms\" => stall = Some(millis(flag, value()?)?),"
+
+[[proof]]
+id = "args-stall-zero"
+test = "rs:src/lib.rs > supervisor::args::tests::zero_turns_stall_off"
+origin = "harness/native/sandbox-spawner/src/supervisor/args.rs:130"
+behavior = "--stall-ms 0 是不判心跳"
+mutation = "args-stall-zero-m"
+why = "stall 是 Some(0)，每條一綁定就會被判 stalled"
+at = "src/supervisor/args.rs:718"
+asserts = 2
+proved = "第 1 個：0 是 None"
+
+[[mutation]]
+id = "args-start-zero-m"
+how = "--start-timeout-ms 漏了把 0 當成關掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "start_timeout = Some(millis(flag, value()?)?).filter(|d| !d.is_zero())"
+new = "start_timeout = Some(millis(flag, value()?)?)"
+
+[[proof]]
+id = "args-start-zero"
+test = "rs:src/lib.rs > supervisor::args::tests::zero_turns_the_start_deadline_off"
+origin = "harness/native/sandbox-spawner/src/supervisor/args.rs:134"
+behavior = "--start-timeout-ms 0 是不判起動期限"
+mutation = "args-start-zero-m"
+why = "start_timeout 是 Some(0) 不是 None"
+at = "src/supervisor/args.rs:741"
+asserts = 3
+proved = "第 1 個：0 是 None"
+
+[[mutation]]
+id = "args-rss-unit-m"
+how = "MiB 換 kB 乘成 1000"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "saturating_mul(1024)"
+new = "saturating_mul(1000)"
+
+[[proof]]
+id = "args-rss-unit"
+test = "rs:src/lib.rs > supervisor::args::tests::rss_limit_is_mib_and_must_be_positive"
+origin = "harness/native/sandbox-spawner/README.md:29"
+behavior = "--rss-limit-mb 的單位是 MiB"
+mutation = "args-rss-unit-m"
+why = "512 MiB 變成 512000 kB"
+at = "src/supervisor/args.rs:768"
+asserts = 3
+rows = 3
+proved = "第 1 個：換算成 kB"
+
+[[mutation]]
+id = "args-unknown-m"
+how = "不認得的旗標直接忽略"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "            _ => return Err(format!(\"不認得的參數 {flag}\")),\n"
+new = "            _ => {}\n"
+
+[[proof]]
+id = "args-unknown"
+test = "rs:src/lib.rs > supervisor::args::tests::rejects_missing_unknown_and_bad_values"
+origin = "harness/native/sandbox-spawner/src/supervisor/args.rs:280"
+behavior = "不認得的旗標要拒絕並指名"
+mutation = "args-unknown-m"
+why = "--nope 被忽略，解析成功，unwrap_err 就 panic"
+at = "src/supervisor/args.rs:801"
+asserts = 5
+proved = "第 3 個：錯誤訊息含 --nope"
