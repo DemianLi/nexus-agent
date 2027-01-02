@@ -160,3 +160,206 @@ why = "委派鏈往上查到父時不看父被封住，子仍拿到授權"
 at = "host/tests/kernel_policy_table.rs:526"
 asserts = 4
 proved = "第 4 個：子的 authorize 回 Expired"
+
+# ── kernel_graph_log.rs ──
+
+[[mutation]]
+id = "unwire-not-logged"
+how = "unwire 拿掉接線卻沒記一筆 Unwired"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        if removed {\n            self.graph_log.append(GraphChange::Unwired {\n                consumer,\n                service: service.to_string(),\n            });\n"
+new = "        if removed {\n"
+
+[[proof]]
+id = "gl-1"
+test = "rs:host/tests/kernel_graph_log.rs > every_graph_change_is_one_entry_and_replay_rebuilds_the_graph"
+origin = "docs/internals/kernel-semantics.md:62"
+behavior = "接線的每次變動都追加一筆，重放紀錄等於當下的圖"
+mutation = "unwire-not-logged"
+why = "unwire 後紀錄裡接線還在，重放出來多一條"
+at = "host/tests/kernel_graph_log.rs:132"
+top = "host/tests/kernel_graph_log.rs:88"
+at_note = "第 132 行呼叫 assert_replay_matches，斷言在輔助函式第 88 行，就是「重放等於當下的圖」"
+asserts = 8
+proved = "最後一次重放比對（unwire 之後）"
+
+[[mutation]]
+id = "unsubscribe-not-logged"
+how = "拿掉 listener 時漏記 Unsubscribed"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "            self.graph_log.append(GraphChange::Unsubscribed { id });"
+new = ""
+
+[[proof]]
+id = "gl-2"
+test = "rs:host/tests/kernel_graph_log.rs > a_disposed_subscriber_loses_its_edge_and_the_log_records_it"
+origin = "docs/internals/kernel-semantics.md:63"
+behavior = "登記者卸載時訂閱邊被刪，紀錄多一筆註銷"
+mutation = "unsubscribe-not-logged"
+why = "邊從圖上消失了，但紀錄裡沒有那一筆"
+at = "host/tests/kernel_graph_log.rs:147"
+asserts = 3
+proved = "第 3 個：紀錄有一筆 Unsubscribed"
+
+[[mutation]]
+id = "failed-apply-keeps-listeners"
+how = "失敗的 fiber 回滾時不註銷它的 listener"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                Entry::Listener(lid) => self.remove_listener(lid),"
+new = "                Entry::Listener(lid) => {\n                    if self.fiber(id).is_some_and(|f| f.error.is_none()) {\n                        self.remove_listener(lid)\n                    }\n                }"
+
+[[proof]]
+id = "gl-3"
+test = "rs:host/tests/kernel_graph_log.rs > a_failed_apply_rolls_back_its_subscription_edge_too"
+origin = "docs/internals/kernel-semantics.md:63"
+behavior = "apply 失敗回滾時，已登記的訂閱邊也刪掉"
+mutation = "failed-apply-keeps-listeners"
+why = "bad 停在 Failed，圖上還留著它的訂閱"
+at = "host/tests/kernel_graph_log.rs:162"
+asserts = 3
+proved = "第 2 個：圖上沒有訂閱"
+
+[[mutation]]
+id = "released-wires-not-logged"
+how = "fiber 收掉時一起清掉的接線沒記 Unwired"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "        for w in gone {\n            self.graph_log.append(GraphChange::Unwired {\n                consumer: w.consumer,\n                service: w.service,\n            });\n        }"
+new = "        drop(gone);"
+
+[[proof]]
+id = "gl-4"
+test = "rs:host/tests/kernel_graph_log.rs > unbinding_and_released_wires_are_logged_so_replay_stays_equal"
+origin = "docs/internals/kernel-semantics.md:62"
+behavior = "消費者收掉時清掉的接線也記進紀錄，重放仍等於當下的圖"
+mutation = "released-wires-not-logged"
+why = "圖上接線清掉了，重放出來還在"
+at = "host/tests/kernel_graph_log.rs:194"
+top = "host/tests/kernel_graph_log.rs:88"
+at_note = "第 194 行呼叫 assert_replay_matches，斷言在輔助函式第 88 行"
+asserts = 3
+proved = "重放比對"
+
+[[mutation]]
+id = "log-newest-first"
+how = "紀錄往前面插，舊的筆位置跟著往後移"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/graph.rs"
+old = "        self.entries.push(GraphEntry { seq, change });"
+new = "        self.entries.insert(0, GraphEntry { seq, change });"
+
+[[proof]]
+id = "gl-5"
+test = "rs:host/tests/kernel_graph_log.rs > the_log_only_grows_and_earlier_entries_never_change"
+origin = "docs/internals/kernel-semantics.md:62"
+behavior = "紀錄只往後追加，早先的筆原樣留在原位"
+mutation = "log-newest-first"
+why = "後來的紀錄開頭是新的筆，跟先前那一份的前綴不同"
+at = "host/tests/kernel_graph_log.rs:205"
+asserts = 3
+proved = "第 2 個：舊的筆原樣"
+
+[[mutation]]
+id = "subscribed-logged-twice"
+how = "登記 listener 時 Subscribed 記了兩筆"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/event.rs"
+old = "        self.graph_log.append(GraphChange::Subscribed {\n            owner,\n            id,\n            event: E::NAME,\n        });\n"
+new = "        for _ in 0..2 {\n            self.graph_log.append(GraphChange::Subscribed {\n                owner,\n                id,\n                event: E::NAME,\n            });\n        }\n"
+
+[[proof]]
+id = "gl-6"
+test = "rs:host/tests/kernel_graph_log.rs > replay_with_a_skipped_entry_gives_a_different_graph"
+origin = "docs/internals/kernel-semantics.md:62"
+origin_note = "文件寫重放等於當下的圖、每次變動一筆；沒有逐字寫「少任何一筆就不等」"
+behavior = "紀錄沒有多餘的筆：少重放任何一筆，圖就跟當下不同"
+mutation = "subscribed-logged-twice"
+why = "圖上一條訂閱，紀錄有兩筆一樣的 Subscribed；略過其中一筆重放，剛好等於當下的圖"
+at = "host/tests/kernel_graph_log.rs:227"
+asserts = 1
+rows = 2
+proved = "唯一的斷言（迴圈裡）"
+
+[[mutation]]
+id = "hidden-provider-reported-denied"
+how = "沒有看得到的提供者時，拿全部提供者（含擁有者看不到的）當「被拒」回報"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                        return owned\n                            .first()\n                            .map_or(Resolve::Missing, |u| Resolve::Denied(*u))"
+new = "                        return self\n                            .providers_of(id, name)\n                            .first()\n                            .map_or(Resolve::Missing, |u| Resolve::Denied(*u))"
+
+[[proof]]
+id = "gl-7"
+test = "rs:host/tests/kernel_graph_log.rs > the_snapshot_shows_the_graph_and_the_stuck_edges"
+origin = "docs/internals/kernel-semantics.md:60"
+behavior = "快照的卡住邊：擁有者看不到的提供者等於不存在，原因是沒有提供者"
+mutation = "hidden-provider-reported-denied"
+why = "bob 的提供者對 alice 不可見，卻被當成政策拒絕回報"
+at = "host/tests/kernel_graph_log.rs:255"
+asserts = 6
+proved = "第 5 個：原因是 NoProvider"
+
+[[mutation]]
+id = "stuck-lists-every-dependency"
+how = "卡住的邊沒有篩掉：不管 fiber 是否在等、依賴是否解析得到都列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "            if f.state != State::Pending\n                || !f.alive"
+new = "            if !f.alive"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                    Resolve::Found(_) => continue,"
+new = "                    Resolve::Found(_) => StuckReason::NoProvider,"
+
+[[proof]]
+id = "gl-8"
+test = "rs:host/tests/kernel_graph_log.rs > a_bound_edge_is_not_a_stuck_edge"
+origin = "docs/internals/kernel-semantics.md:62"
+behavior = "已經綁上的依賴不在卡住的邊裡"
+mutation = "stuck-lists-every-dependency"
+why = "c 是 Active 且綁著 p1，仍被列出"
+at = "host/tests/kernel_graph_log.rs:276"
+asserts = 2
+proved = "第 2 個：stuck 是空的"
+
+[[mutation]]
+id = "stuck-includes-optional"
+how = "卡住的邊沒濾掉選配依賴"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "            for decl in f.inject.iter().filter(|(name, _)| !f.optional(name)) {"
+new = "            for decl in f.inject.iter() {"
+
+[[proof]]
+id = "gl-9"
+test = "rs:host/tests/kernel_graph_log.rs > a_missing_optional_dependency_is_not_a_stuck_edge"
+origin = "docs/internals/kernel-semantics.md:45"
+behavior = "缺著的選配依賴不列在快照的卡住邊裡"
+mutation = "stuck-includes-optional"
+why = "多列了選配的 other"
+at = "host/tests/kernel_graph_log.rs:292"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "stuck-includes-sealed"
+how = "卡住的邊沒濾掉被封住的 fiber"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                || f.disabled.is_some()\n                || self.is_sealed(id)"
+new = "                || f.disabled.is_some()"
+
+[[proof]]
+id = "gl-10"
+test = "rs:host/tests/kernel_graph_log.rs > a_sealed_row_is_not_a_stuck_edge"
+origin = "none"
+origin_note = "文件與模組註解只說卡住的邊是停在 PENDING 的消費者；封住的列不列是 fiber.rs 的程式行為，沒寫下來"
+behavior = "封住的列不列在卡住的邊裡，封住當下就生效"
+mutation = "stuck-includes-sealed"
+why = "封住後 ca 還沒 run、仍是 Pending，照樣被列"
+at = "host/tests/kernel_graph_log.rs:325"
+asserts = 3
+proved = "第 3 個：封住當下只列 cb"
