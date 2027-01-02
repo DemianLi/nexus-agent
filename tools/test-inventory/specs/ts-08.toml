@@ -795,11 +795,11 @@ new = "preferred_versions: vec![ProtocolVersion::V_2025_11_25],"
 
 [[mutation]]
 id = "cp-lifecycle-no-legacy"
-how = "協定協商漏了退回舊版"
+how = "握手只走新協定的 discover，沒有退回舊版 initialize"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/mcp/connection.rs"
-old = "legacy_version: Some(ProtocolVersion::V_2025_11_25),"
-new = "legacy_version: None,"
+old = "    ClientLifecycleMode::Auto {\n        preferred_versions: vec![ProtocolVersion::V_2026_07_28],\n        legacy_version: Some(ProtocolVersion::V_2025_11_25),\n    }\n"
+new = "    ClientLifecycleMode::Discover {\n        preferred_versions: vec![ProtocolVersion::V_2026_07_28],\n    }\n"
 
 [[mutation]]
 id = "cp-servers-first-only"
@@ -827,11 +827,11 @@ new = "            if live.peer.modern {\n                let _ = peer.send_noti
 
 [[mutation]]
 id = "cp-call-error-rewrapped"
-how = "組合行程轉回呼叫的錯誤時自己在訊息前面加了字"
+how = "葉子經橋拿回宿主判的失敗時，自己在訊息前面加了字"
 [[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/composition/mcp_port.rs"
-old = "                self.by_leaf.remove(&leaf);\n                self.out.push_back(Out::Finish(leaf, outcome));\n            }\n            Some(Route::Open"
-new = "                self.by_leaf.remove(&leaf);\n                let outcome = outcome.map_err(|e| error(e.code, format!(\"組合行程：{}\", e.message)));\n                self.out.push_back(Out::Finish(leaf, outcome));\n            }\n            Some(Route::Open"
+path = "harness/apps/harness/src/composition-mcp-bridge.ts"
+old = "          ...(onChunk !== undefined && { onChunk: (piece: string) => onChunk(piece) }),\n        },\n      );\n"
+new = "          ...(onChunk !== undefined && { onChunk: (piece: string) => onChunk(piece) }),\n        },\n      ).then((value) =>\n        isRecord(value) && isRecord(value.failure)\n          ? { ...value, failure: { ...value.failure, message: `組合行程：${String(value.failure.message)}` } }\n          : value,\n      );\n"
 
 [[mutation]]
 id = "cp-default-composition-on"
@@ -995,13 +995,13 @@ at = "src/per-thread.integration.composition.test.ts:584"
 id = "cp-14"
 test = "ts:src/per-thread.integration.composition.test.ts > per-thread：serve 的 composition 開關（#3419） > 開關開，舊協定：取消一次工具呼叫，server 那一側的那則請求被中止（#2570、#2699）"
 origin = "docs/internals/mcp-host.md:795"
-behavior = "舊協定的 HTTP：取消後 server 收到通知、POST 被中止"
+behavior = "舊協定的 HTTP：取消後 server 那一側的那則請求被中止"
 feature = "舊協定"
 mutation = "cp-cancel-notice-modern-only"
-why = "舊協定漏送通知，server 沒收到 notifications/cancelled；新協定照送"
+why = "舊協定漏送通知，那則 POST 也就沒被中止（舊協定靠通知，見 mcp-host.md:795），等到期限仍是 false；新協定照送"
 asserts = 3
-proved = "第三個斷言（收到取消通知）"
-at = "src/per-thread.integration.composition.test.ts:589"
+proved = "第二個斷言（被中止）"
+at = "src/per-thread.integration.composition.test.ts:584"
 
 [[proof]]
 id = "cp-15"
@@ -1026,3 +1026,139 @@ asserts = 5
 rows = 1
 proved = "第二個斷言（沒有組合行程）"
 at = "src/per-thread.integration.composition.test.ts:720"
+
+[[note]]
+run = "ts-08-0042"
+why = "改壞後仍綠：超過 16 MiB 是宿主判的失敗，放在 mcp_call 收尾值的 failure 裡，不走組合行程 on_result 的 Err 那一路。改到葉子端轉回那個值的地方"
+
+[[note]]
+run = "ts-08-0046"
+why = "改壞後仍綠：rmcp 的 Auto 沒給 legacy_version 照樣退回舊版握手，行為沒變。換成只走 Discover"
+
+[[note]]
+run = "ts-08-0049"
+why = "紅在 584 而不是 589：舊協定漏送通知時那則 POST 也不會被中止，584 就是名稱講的「那則請求被中止」，把 at 改成它"
+
+# ── per-thread.integration.conversation-search.test.ts（2） ──
+
+[[mutation]]
+id = "se-jsonl-written-latin1"
+how = "對話行程自己寫日誌時編碼寫成 latin1，中文存壞"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "handle.writeFile(lines)"
+new = "handle.writeFile(lines, 'latin1')"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "await handle.writeFile(chunk, 'utf8');"
+new = "await handle.writeFile(chunk, 'latin1');"
+
+[[mutation]]
+id = "se-composition-log-root-off"
+how = "啟動器交給組合行程的會話日誌根目錄多接了一層，前台找不到"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "const sessionLogRoot = composition === undefined ? undefined : resolvedSessionLog;"
+new = "const sessionLogRoot =\n    composition === undefined ? undefined : resolvedSessionLog && join(resolvedSessionLog, 'composition');"
+
+[[proof]]
+id = "se-1"
+test = "ts:src/per-thread.integration.conversation-search.test.ts > per-thread 的對話檢索（composition: false） > 剛問完的馬上搜得到；重啟後對話沒有行程，照樣搜得到、展開、讀得到、算得出統計，也沒有起行程"
+origin = "harness/apps/harness/src/serve-run.ts:1879"
+behavior = "前台讀落盤的日誌回答檢索，組合模式關時對話行程寫的那份搜得到"
+feature = "composition: false"
+mutation = "se-jsonl-written-latin1"
+why = "中文用 latin1 寫下去，關鍵字搜不到那一題；組合模式開著時由組合行程寫，不受影響"
+asserts = 7
+proved = "剛問完就搜得到那一個"
+at = "src/per-thread.integration.conversation-search.test.ts:65"
+
+[[proof]]
+id = "se-2"
+test = "ts:src/per-thread.integration.conversation-search.test.ts > per-thread 的對話檢索（composition: true） > 剛問完的馬上搜得到；重啟後對話沒有行程，照樣搜得到、展開、讀得到、算得出統計，也沒有起行程"
+origin = "harness/apps/harness/src/serve-run.ts:1879"
+behavior = "組合模式開著時，組合行程寫的日誌前台照樣搜得到"
+feature = "composition: true"
+mutation = "se-composition-log-root-off"
+why = "組合行程寫到另一個目錄，前台找不到那一題；關著時不帶這個旗標，不受影響"
+asserts = 7
+proved = "剛問完就搜得到那一個"
+at = "src/per-thread.integration.conversation-search.test.ts:65"
+
+# ── per-thread.integration.delete-loading.test.ts（2） ──
+
+[[mutation]]
+id = "dl-jsonl-lease-kept"
+how = "對話行程收尾時漏放寫租約"
+[[mutation.edits]]
+path = "harness/apps/harness/src/jsonl-session-store.ts"
+old = "    this.#lease = undefined;\n    try {\n      await lease?.release();\n    } catch (error: unknown) {\n      failures.push(error);\n    }"
+new = "    this.#lease = undefined;\n    void lease;"
+
+[[mutation]]
+id = "dl-composition-log-not-closed"
+how = "組合行程收到 log_close 沒把那份日誌丟掉，寫租約一直握著"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = "                self.sessions.remove(&log);\n"
+new = ""
+
+[[proof]]
+id = "dl-1"
+test = "ts:src/per-thread.integration.delete-loading.test.ts > 載入中刪除（composition: false） > 長對話打開之後馬上刪：不必等到時限，原處也不再長出來"
+origin = "harness/apps/harness/src/front-wire.ts:895"
+behavior = "刪除時請載入中的對話行程放手，放手後刪得掉"
+feature = "composition: false"
+mutation = "dl-jsonl-lease-kept"
+why = "對話行程放手後租約還握著，刪除等到時限仍拿不到，回的不是成功"
+asserts = 3
+rows = 3
+proved = "第一個斷言（刪除成功）"
+at = "src/per-thread.integration.delete-loading.test.ts:47"
+
+[[proof]]
+id = "dl-2"
+test = "ts:src/per-thread.integration.delete-loading.test.ts > 載入中刪除（composition: true） > 長對話打開之後馬上刪：不必等到時限，原處也不再長出來"
+origin = "harness/apps/harness/src/front-wire.ts:895"
+behavior = "刪除時請載入中的對話行程放手，放手後刪得掉"
+feature = "composition: true"
+mutation = "dl-composition-log-not-closed"
+why = "組合行程不放那份日誌的租約，刪除等到時限仍拿不到，回的不是成功"
+asserts = 3
+rows = 3
+proved = "第一個斷言（刪除成功）"
+at = "src/per-thread.integration.delete-loading.test.ts:47"
+
+# ── per-thread.integration.failure-report.test.ts（2） ──
+
+[[mutation]]
+id = "fr-redactor-noop"
+how = "遮蔽器的 scrubText 原樣回傳，手上知道的值沒遮"
+[[mutation.edits]]
+path = "harness/packages/nexus-mcp-pool/src/redact.ts"
+old = "scrubText: (text) => replaceSpans(text, all),"
+new = "scrubText: (text) => text,"
+
+[[proof]]
+id = "fr-1"
+test = "ts:src/per-thread.integration.failure-report.test.ts > per-thread：測試失敗時印日誌與稽核檔 > 同一檔幾條失敗：各印自己的日誌與稽核檔一次，憑證遮掉；憑證檔解不開的那條不印"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:2"
+origin_note = "這條守的是測試輔助的失敗報告，docs/ 沒寫；行為寫在那支 fixture 的檔頭"
+behavior = "失敗報告裡手上知道的憑證值都遮掉"
+mutation = "fr-redactor-noop"
+why = "憑證檔的值與登入密碼沒被遮，印出原值，遮過的那一行出現 0 次"
+asserts = 13
+proved = "第三個斷言（值都遮掉的那一行）"
+at = "src/per-thread.integration.failure-report.test.ts:48"
+
+[[proof]]
+id = "fr-2"
+test = "ts:src/per-thread.integration.failure-report.test.ts > per-thread：測試失敗時印日誌與稽核檔 > 通過的那條：什麼都不多印"
+origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:2"
+origin_note = "同上：檔頭寫「測試失敗時印的內容」，通過時不印寫在這裡的「失敗時」"
+behavior = "通過的測試不印日誌與稽核檔"
+mutation = "fr-redactor-noop"
+verdict = "uncertain"
+why = "通過時不印是 fixture 用 onTestFailed 登記決定的（per-thread.fixture.ts，屬測試），產品只走到 serve 與遮蔽器，都不決定印不印。拿遮蔽器改壞實際跑過仍綠：沒有可改的產品碼能只弄壞這個行為"
+asserts = 5
+proved = "無：改產品看不見"
