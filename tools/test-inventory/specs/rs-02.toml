@@ -306,3 +306,363 @@ at = "host/src/host/plugins.rs:194"
 at_note = "`unwrap_err` 就是「要拒絕」的那個檢查"
 asserts = 2
 proved = "第 1 個斷言（要拒絕）"
+
+# ── host/src/host_protocol.rs（10 條）──
+
+[[mutation]]
+id = "hp-version-bumped"
+how = "協定版本加了一版，向量檔（與 TS 那邊）沒跟著改"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host_protocol.rs"
+old = "pub const HOST_PROTOCOL_VERSION: u32 = 5;"
+new = "pub const HOST_PROTOCOL_VERSION: u32 = 6;"
+
+[[proof]]
+id = "hp-1"
+test = "rs:host/src/lib.rs > host_protocol::tests::limits_and_version_match_the_vector_file"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:2"
+behavior = "版本與各上限兩邊照同一份向量檔"
+mutation = "hp-version-bumped"
+why = "版本是 6，向量檔是 5"
+at = "host/src/host_protocol.rs:463"
+asserts = 5
+proved = "第 1 個斷言（協定版本）"
+
+[[mutation]]
+id = "hp-cancel-order"
+how = "`cancel` 編出來的鍵序寫反：`id` 在 `side` 前面"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host_protocol.rs"
+old = '''
+            entry("type", Value::from("cancel")),
+            entry("side", side_str(*side)),
+            entry("id", Value::from(*id)),'''
+new = '''
+            entry("type", Value::from("cancel")),
+            entry("id", Value::from(*id)),
+            entry("side", side_str(*side)),'''
+
+[[proof]]
+id = "hp-2"
+test = "rs:host/src/lib.rs > host_protocol::tests::valid_vectors_decode_and_encode_byte_for_byte"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:240"
+behavior = "框的外層鍵照固定順序，解了再編跟向量逐位元組相同"
+mutation = "hp-cancel-order"
+why = "cancel 那一筆重編的位元組跟向量不同"
+at = "host/src/host_protocol.rs:491"
+asserts = 4
+proved = "客戶端訊息裡 cancel 那一筆的重編位元組"
+rows = 14
+
+[[mutation]]
+id = "hp-quarantined-name"
+how = "`quarantined` 的線上名字打成別的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host_protocol.rs"
+old = '''RejectCode::Quarantined => "quarantined",'''
+new = '''RejectCode::Quarantined => "quarantine",'''
+
+[[proof]]
+id = "hp-3"
+test = "rs:host/src/lib.rs > host_protocol::tests::reject_codes_match_the_vector_file"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:95"
+behavior = "拒絕碼的名字與順序跟向量檔的 `rejectCodes` 相同"
+mutation = "hp-quarantined-name"
+why = "第二個名字跟向量檔不同"
+at = "host/src/host_protocol.rs:509"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "hp-unknown-code-retry"
+how = "認不得的拒絕碼當成 `retry_later`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host_protocol.rs"
+old = '''
+                    .and_then(RejectCode::parse)
+                    .ok_or(DecodeError("不認得的拒絕碼"))?,'''
+new = '''
+                    .and_then(RejectCode::parse)
+                    .unwrap_or(RejectCode::RetryLater),'''
+
+[[proof]]
+id = "hp-4"
+test = "rs:host/src/lib.rs > host_protocol::tests::a_rejection_without_a_known_code_does_not_decode"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:85"
+behavior = "認不得的拒絕碼不猜成其中一種，整框解不開"
+mutation = "hp-unknown-code-retry"
+why = "`later` 被解成 RetryLater，`is_err` 不成立"
+at = "host/src/host_protocol.rs:520"
+asserts = 1
+proved = "第 1 筆（code 是 later）"
+rows = 3
+
+[[proof]]
+id = "hp-5"
+test = "rs:host/src/lib.rs > host_protocol::tests::duplicate_keys_decode_to_the_last_one"
+origin = "harness/native/sandbox-spawner/host/src/json.rs:3"
+behavior = "重複的鍵取後者"
+why = "取後者整個是 `serde_json` 解進 Map 時做的，`json::parse` 與 `decode_client_message` 拿到的已經是去重後的 Map，產品沒有一行決定取哪一個。要改壞只能把解析換成自己寫的訪問器，那是為了改壞另寫一套，不像真的程式錯誤，所以沒有跑改壞"
+asserts = 2
+proved = "無：產品沒有可改壞的地方"
+verdict = "uncertain"
+
+[[mutation]]
+id = "hp-limit-counts-header"
+how = "框長上限多算了 4 位元組的長度欄位"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/protocol.rs"
+old = '''
+    if len > max {
+        return Err(DecodeError("框太大"));
+    }
+    if buf.len() < 4 + len {'''
+new = '''
+    if len > max + 4 {
+        return Err(DecodeError("框太大"));
+    }
+    if buf.len() < 4 + len {'''
+
+[[proof]]
+id = "hp-6"
+test = "rs:host/src/lib.rs > host_protocol::tests::invalid_frames_are_errors_or_wait_for_more"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:14"
+behavior = "超過一框上限是錯，沒到齊就等"
+mutation = "hp-limit-counts-header"
+why = "上限加 1 的長度欄位回 Ok(None)（繼續等），不是框太大"
+at = "host/src/host_protocol.rs:542"
+asserts = 3
+proved = "「長度欄位超過上限」那一筆"
+rows = 5
+
+[[mutation]]
+id = "hp-id-unbounded"
+how = "`id` 漏了上限檢查"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host_protocol.rs"
+old = '''
+        .filter(|&n| n <= MAX_ID)
+        .ok_or'''
+new = "        .ok_or"
+
+[[proof]]
+id = "hp-7"
+test = "rs:host/src/lib.rs > host_protocol::tests::invalid_messages_are_rejected_with_the_listed_reason"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:246"
+behavior = "不合法的訊息照表列的原因拒絕"
+mutation = "hp-id-unbounded"
+why = "「id 超過 2^53-1」解成功，得到 Ok"
+at = "host/src/host_protocol.rs:556"
+asserts = 2
+proved = "「id 超過 2^53-1」那一筆"
+rows = 27
+
+[[mutation]]
+id = "hp-error-extra-field"
+how = "`error` 物件只擋欄位太少，多出來的放行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host_protocol.rs"
+old = "if all.len() != 2 {"
+new = "if all.len() < 2 {"
+
+[[proof]]
+id = "hp-8"
+test = "rs:host/src/lib.rs > host_protocol::tests::invalid_host_messages_are_rejected_with_the_listed_reason"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:246"
+behavior = "宿主訊息欄位多了也拒絕"
+mutation = "hp-error-extra-field"
+why = "「error 多出欄位」解成功，得到 Ok"
+at = "host/src/host_protocol.rs:567"
+asserts = 2
+proved = "「error 多出欄位」那一筆"
+rows = 8
+
+[[mutation]]
+id = "hp-denied-name"
+how = "`denied` 的線上名字抄成上一行的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host_protocol.rs"
+old = '''ErrorCode::Denied => "denied",'''
+new = '''ErrorCode::Denied => "service_error",'''
+
+[[proof]]
+id = "hp-9"
+test = "rs:host/src/lib.rs > host_protocol::tests::every_error_code_round_trips"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:36"
+behavior = "每個錯誤碼寫出去再解回來是自己"
+mutation = "hp-denied-name"
+why = "Denied 寫成 service_error，解回來是 ServiceError"
+at = "host/src/host_protocol.rs:574"
+asserts = 2
+proved = "迴圈裡的斷言，Denied 那一筆"
+rows = 8
+
+[[mutation]]
+id = "hp-missing-type-panics"
+how = "少了 `type` 的訊息直接 `expect`，不回錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host_protocol.rs"
+old = '''.ok_or(DecodeError("少了 type"))?'''
+new = '''.expect("少了 type")'''
+
+[[proof]]
+id = "hp-10"
+test = "rs:host/src/lib.rs > host_protocol::tests::every_truncation_and_bit_flip_decodes_without_panicking"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:246"
+behavior = "外來輸入解不開回錯，不 panic"
+mutation = "hp-missing-type-panics"
+why = "位元翻轉把 `type` 鍵改名後，解碼 panic"
+at = "host/src/host_protocol.rs:608"
+asserts = 3
+proved = "「解碼不 panic」（第一個走到的解碼呼叫）"
+top = "host/src/host_protocol.rs:175"
+at_note = "這條測的就是不 panic：紅在呼叫解碼的那一行，panic 在產品裡"
+
+# ── host/src/json.rs（7 條）──
+
+[[mutation]]
+id = "js-debug-strings"
+how = "字串值用 Rust 的 Debug 格式寫，不是 JSON 的跳脫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/json.rs"
+old = '''
+    // 寫進 Vec 不會有 IO 錯誤，純量編碼不會失敗。
+'''
+new = '''
+    if let Value::String(text) = value {
+        out.extend_from_slice(format!("{text:?}").as_bytes());
+        return;
+    }
+'''
+
+[[proof]]
+id = "js-1"
+test = "rs:host/src/lib.rs > json::tests::round_trips_and_escapes_like_json_stringify"
+origin = "harness/native/sandbox-spawner/host/src/json.rs:45"
+behavior = "字串的跳脫跟 `JSON.stringify` 一樣"
+mutation = "js-debug-strings"
+why = '''控制字元寫成 `\u{1}`，跟 `\u0001` 不同'''
+at = "host/src/json.rs:116"
+asserts = 5
+proved = "第 3 個斷言（重編的字串逐字相同）"
+
+[[mutation]]
+id = "js-fields-sorted"
+how = "`encode_fields` 也照碼位排鍵，不照呼叫端排的順序"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/json.rs"
+old = '''
+    let mut out = vec![b'{'];
+    for (i, (key, value)) in fields.iter().enumerate() {'''
+new = '''
+    let mut out = vec![b'{'];
+    let mut fields = fields.to_vec();
+    fields.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    for (i, (key, value)) in fields.iter().enumerate() {'''
+
+[[proof]]
+id = "js-2"
+test = "rs:host/src/lib.rs > json::tests::keys_sort_except_where_fields_are_laid_out_by_hand"
+origin = "harness/native/sandbox-spawner/host/src/json.rs:3"
+behavior = "`encode` 排鍵，`encode_fields` 照給的順序"
+mutation = "js-fields-sorted"
+why = "`a` 排到 `type` 前面"
+at = "host/src/json.rs:131"
+asserts = 3
+proved = "第 2 個斷言（手排的順序照舊）"
+
+[[mutation]]
+id = "js-no-sort"
+how = "`encode` 漏了排鍵，照插入順序寫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/json.rs"
+old = '''
+            sorted.sort_unstable_by(|a, b| a.0.cmp(b.0));
+'''
+new = ""
+
+[[proof]]
+id = "js-3"
+test = "rs:host/src/lib.rs > json::tests::keys_sort_by_code_point_whatever_the_insertion_order"
+origin = "harness/native/sandbox-spawner/host/src/json.rs:3"
+behavior = "物件鍵照碼位順序，跟插入順序無關"
+mutation = "js-no-sort"
+why = "寫出來是插入順序 é、z、A…"
+at = "host/src/json.rs:147"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "js-4"
+test = "rs:host/src/lib.rs > json::tests::duplicate_keys_take_the_last_one"
+origin = "harness/native/sandbox-spawner/host/src/json.rs:3"
+behavior = "重複的鍵取後者"
+why = "取後者整個是 `serde_json` 解進 Map 時做的，`json::parse` 沒有一行決定取哪一個。要改壞只能另寫一套解析，不像真的程式錯誤，所以沒有跑改壞"
+asserts = 1
+proved = "無：產品沒有可改壞的地方"
+verdict = "uncertain"
+
+[[mutation]]
+id = "js-depth-off-by-one"
+how = "層數比較寫成 `>=`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/json.rs"
+old = "if depth(&value) > MAX_DEPTH {"
+new = "if depth(&value) >= MAX_DEPTH {"
+
+[[proof]]
+id = "js-5"
+test = "rs:host/src/lib.rs > json::tests::depth_limit_is_exact"
+origin = "harness/native/sandbox-spawner/host/src/json.rs:12"
+behavior = "巢狀最多 `MAX_DEPTH` 層：剛好那麼多收，多一層不收"
+mutation = "js-depth-off-by-one"
+why = "剛好 32 層被拒"
+at = "host/src/json.rs:165"
+asserts = 5
+proved = "第 1 個斷言（剛好上限收下）"
+
+[[mutation]]
+id = "js-trailing-ignored"
+how = "只解第一個值，漏了檢查文件後面還有沒有東西"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/json.rs"
+old = "    let value = serde_json::from_slice(input).map_err(|err| match err.classify() {"
+new = '''
+    let first = serde_json::Deserializer::from_slice(input).into_iter::<Value>().next();
+    let value: Value = first.unwrap_or_else(|| serde_json::from_slice(input)).map_err(|err| match err.classify() {'''
+
+[[proof]]
+id = "js-6"
+test = "rs:host/src/lib.rs > json::tests::rejects_what_it_does_not_take"
+origin = "harness/native/sandbox-spawner/host/src/json.rs:24"
+behavior = "文件之後不能再有別的"
+mutation = "js-trailing-ignored"
+why = "後面多東西的輸入被收下，不是「不是合法的 JSON」"
+at = "host/src/json.rs:194"
+asserts = 1
+proved = "後面多了東西的那幾筆裡第一個走到的"
+rows = 15
+
+[[mutation]]
+id = "js-whole-floats-to-int"
+how = "整數值的小數收成整數（想跟 JavaScript 一樣不分 1 跟 1.0）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/json.rs"
+old = "    if depth(&value) > MAX_DEPTH {"
+new = '''
+    let value = match value.as_f64() {
+        Some(f) if value.is_f64() && f.fract() == 0.0 && (0.0..9e15).contains(&f) => Value::from(f as u64),
+        _ => value,
+    };
+    if depth(&value) > MAX_DEPTH {'''
+
+[[proof]]
+id = "js-7"
+test = "rs:host/src/lib.rs > json::tests::numbers_keep_integers_and_take_decimals"
+origin = "harness/native/sandbox-spawner/host/src/json.rs:45"
+behavior = "帶小數點的是浮點數，不當整數；整數原樣留著"
+mutation = "js-whole-floats-to-int"
+why = "`1.0` 變成整數 1，`as_u64` 拿得到值"
+at = "host/src/json.rs:208"
+asserts = 7
+proved = "第 3 個斷言（1.0 不算整數）"
