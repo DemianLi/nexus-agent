@@ -128,6 +128,12 @@ describe('「上一次的結果不明」的面板', () => {
     }
   });
 
+  it('主對話那一筆的時間那一行不以「・」結尾', async () => {
+    const { panel } = await open([unknownFrame()]);
+    const line = within(panel).getByTestId('unknown-item').querySelector('p')!;
+    expect(line.textContent).toMatch(/・沒有收到結果$/u);
+  });
+
   it('別的工具：後果的字不同', async () => {
     const { panel } = await open([unknownFrame([OLD], { tool: 'mcp__db__insert' })]);
     expect(panel.textContent).toContain('眼前這次照一般規則走，需要時會再請你核准');
