@@ -132,13 +132,14 @@ new = "        let id = data[\"id\"].as_str().unwrap_or_default();\n"
 [[proof]]
 id = "ap-4"
 test = "rs:host/src/lib.rs > composition::approval_port::tests::an_audit_event_without_an_id_does_not_match"
-origin = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs:22"
+origin = "none"
 behavior = "沒有 id 的稽核事件對不上，而且講的是缺 id"
 mutation = "ap-missing-id-becomes-empty"
 why = "改壞後回的是「approval/decided  沒有開著的詢問」，不是缺 id"
 at = "host/src/composition/approval_port.rs:339"
 asserts = 1
 proved = "唯一的斷言"
+origin_note = "檔頭第 22 行只寫 decided 的 id 要開著，沒寫缺 id 的事件怎麼講；docs/ 也沒有"
 
 [[mutation]]
 id = "ap-unknown-method-judged"
@@ -192,7 +193,7 @@ new = "            .filter_map(|item| item.as_str().map(String::from).map(Ok))\n
 [[proof]]
 id = "le-2"
 test = "rs:host/src/lib.rs > composition::leaf_exec::payload_tests::report_takes_sites_only_as_a_list_of_strings"
-origin = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs:10"
+origin = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs:9"
 behavior = "`report` 的 `sites` 只收字串陣列"
 mutation = "le-sites-drops-non-strings"
 why = "`[1]` 被收成空清單，report 解得出來，拿不到「sites 要是字串陣列」"
@@ -743,7 +744,7 @@ new = "answers.iter().find(|answer| key(answer).0 == item.key().0)?;"
 [[proof]]
 id = "qs-10"
 test = "rs:host/src/lib.rs > composition::questions::tests::the_same_call_id_in_two_questions_is_told_apart"
-origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:30"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:31"
 behavior = "一筆用日誌與序號認，呼叫編號相同也分得開"
 mutation = "qs-10-m"
 why = "`a` 第 5 行的回答被第 1 題收下"
@@ -781,7 +782,7 @@ new = "self.0.iter().rposition(|q| q.choices.is_some())?;"
 [[proof]]
 id = "qs-12"
 test = "rs:host/src/lib.rs > composition::questions::tests::a_full_book_drops_the_oldest_answered_question_and_never_a_waiting_one"
-origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:73"
+origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:72"
 behavior = "滿了丟最早開的那一題答過的"
 mutation = "qs-12-m"
 why = "丟掉的是第 7 題，第 3 題還在"
@@ -1209,13 +1210,14 @@ new = "let mut inherited = source.map(Source::read).transpose()?;\n        let m
 [[proof]]
 id = "ag-13"
 test = "rs:host/src/lib.rs > composition::approval_gate::tests::a_source_is_read_only_when_it_is_needed"
-origin = "docs/internals/process-model.md:204"
+origin = "none"
 behavior = "要查抄來的核准時才讀來源"
 mutation = "ag-13-m"
 why = "來源不在，整批直接失敗"
 at = "host/src/composition/approval_gate.rs:517"
 asserts = 1
 proved = "唯一的斷言"
+origin_note = "docs/internals/process-model.md:204 只寫有 allowed-once 而來源讀不到時失敗，沒寫不需要時不讀"
 
 [[mutation]]
 id = "ag-14-m"
@@ -1619,13 +1621,14 @@ new = "}) if self.in_flight.contains(&id) => {"
 [[proof]]
 id = "hl-16"
 test = "rs:host/src/lib.rs > composition::host_link::tests::host_frames_only_count_for_the_clients_own_calls_in_flight_and_a_result_counts_once"
-origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:46"
+origin = "none"
 behavior = "一個呼叫的結果只算一次，之後的框不再成事件"
 mutation = "hl-16-m"
 why = "第二份結果與之後的塊也交成事件"
 at = "host/src/composition/host_link.rs:976"
 asserts = 6
 proved = "第 3 個：只有兩筆事件"
+origin_note = "host_link.rs 的註解與 docs/ 都沒寫一個呼叫的結果只算一次"
 
 [[mutation]]
 id = "hl-17-m"
@@ -1658,7 +1661,7 @@ new = "!self.read_paused"
 [[proof]]
 id = "hl-18"
 test = "rs:host/src/lib.rs > composition::host_link::tests::a_failed_greeting_drops_without_down_and_a_pause_only_stops_reading_while_up"
-origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:86"
+origin = "none"
 behavior = "暫停只停讀連上之後的資料"
 mutation = "hl-18-m"
 why = "問候時暫停，讀端沒有進 poll"
@@ -1666,6 +1669,7 @@ at = "host/src/composition/host_link.rs:1026"
 asserts = 6
 proved = "迴圈第 1 筆：問候中暫停不影響讀端"
 rows = 2
+origin_note = "host_link.rs:86 只寫消化不了時不讀宿主送來的，沒寫問候階段不受影響"
 
 [[mutation]]
 id = "hl-12-m3"
@@ -1941,7 +1945,7 @@ test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_subagent_opene
 origin = "none"
 behavior = "目錄先記、日誌後開的子代理不算讀不到"
 mutation = "uc-11-m"
-why = "子代理一直算讀不到，主對話那段變成說不清而列出"
+why = "子代理一直算讀不到，A 停在核准的那一筆變成說不清而被列出"
 at = "host/src/composition/unknown_calls.rs:1997"
 asserts = 1
 proved = "唯一的斷言"
@@ -2133,7 +2137,7 @@ new = "        .position(|(_, event)| *event"
 [[proof]]
 id = "uc-21"
 test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_fork_of_a_fork_owns_only_what_comes_after_the_last_mark"
-origin = "docs/internals/mcp-host.md:294"
+origin = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs:890"
 behavior = "只有最後一個分叉記號之後的是自己派的"
 mutation = "uc-21-m"
 why = "上一代分叉派的 B 也去讀"
@@ -2190,7 +2194,7 @@ new = "ambiguous: blind,"
 [[proof]]
 id = "uc-24"
 test = "rs:host/src/lib.rs > composition::unknown_calls::tests::random_conversations_lose_nothing_and_read_the_same_every_way"
-origin = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs:4"
+origin = "docs/internals/mcp-host.md:289"
 behavior = "隨機的對話不漏送出過的呼叫，逐行、重讀、接回、分叉結果一致"
 mutation = "uc-24-m"
 why = "送出過的呼叫被別筆的核准蓋掉而漏列"
@@ -2202,3 +2206,43 @@ rows = 1500
 [[note]]
 run = "rs-01-0109"
 why = "改壞編不過（`sum()` 推不出型別），補上 `sum::<u64>()`"
+
+[[note]]
+run = "rs-01-0008"
+why = "規格的出處不對：原本指的那一行沒寫這個行為，改成 none。紅的結果本身沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0088"
+why = "規格的出處不對：原本指的那一行沒寫這個行為，改成 none。紅的結果本身沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0078"
+why = "規格的出處不對：原本指的那一行沒寫這個行為，改成 none。紅的結果本身沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0062"
+why = "規格的出處不對：原本指的那一行沒寫這個行為，改成 none。紅的結果本身沒有問題，照新規格重跑"
+
+[[note]]
+run = "rs-01-0010"
+why = "出處指錯行：第 10 行是 `tree`，`report` 與 `sites` 在第 9 行。照新規格重跑"
+
+[[note]]
+run = "rs-01-0042"
+why = "出處指錯行：第 30 行是 `impl Item {`，「認這一筆的鍵：日誌與序號」在第 31 行"
+
+[[note]]
+run = "rs-01-0032"
+why = "出處指錯行：第 73 行是函式簽名，滿了丟哪一題寫在第 72 行"
+
+[[note]]
+run = "rs-01-0100"
+why = "出處改成直接寫「分叉帶來的那一段是原對話派的，不讀」的註解"
+
+[[note]]
+run = "rs-01-0116"
+why = "出處改成寫「送出去了卻不知道做完沒有的都算出來」的那一段；原本指的只寫兩條路走同一套"
+
+[[note]]
+run = "rs-01-0105"
+why = "`why` 跟實得的值對不上：多列的是子代理 A 停在核准那一筆（`[\"A 0\"]`），不是主對話的"
