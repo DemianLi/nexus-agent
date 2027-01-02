@@ -2388,7 +2388,7 @@ id = "r-12"
 test = "rs:host/tests/kernel_commit_replacement.rs > a_replacement_the_candidate_cannot_bind_does_not_make_it_wait"
 origin = "docs/internals/kernel-semantics.md:106"
 behavior = "綁不到的替代不讓候選等"
-mutation = "wait-on-any-doomed"
+mutation = "auto-ignores-owner"
 why = "c 多等了一個綁不到的；預期提交或綁定結果改變"
 at = "host/tests/kernel_commit_replacement.rs:607"
 asserts = 2
@@ -2399,7 +2399,7 @@ id = "r-13"
 test = "rs:host/tests/kernel_commit_replacement.rs > a_replacement_the_policy_denies_does_not_make_the_candidate_wait"
 origin = "docs/internals/kernel-semantics.md:106"
 behavior = "政策不准綁的替代不讓候選等"
-mutation = "wait-on-any-doomed"
+mutation = "auto-ignores-owner"
 why = "同上，政策版"
 at = "host/tests/kernel_commit_replacement.rs:650"
 asserts = 2
@@ -2582,17 +2582,17 @@ test = "rs:host/tests/kernel_commit_replacement.rs > removing_one_of_two_provide
 origin = "docs/internals/kernel-semantics.md:106"
 behavior = "拿掉兩個提供者之一，候選綁留下的那個"
 mutation = "removes-not-disposed"
-why = "候選綁上要拿掉的那一個（先掛的），讀到 1"
-at = "host/tests/kernel_commit_replacement.rs:1252"
+why = "拿掉的 p 沒收掉、仍被算成看得到的提供者，候選分不出要綁哪一個，整份退回：沒能綁上留下的那一個"
+at = "host/tests/kernel_commit_replacement.rs:1251"
 asserts = 2
-proved = "第 2 個：讀到 9"
+proved = "第 1 個：提交成功"
 
 [[proof]]
 id = "r-30"
 test = "rs:host/tests/kernel_commit_replacement.rs > a_provider_that_failed_itself_counts_through_what_it_declared"
 origin = "docs/internals/kernel-semantics.md:109"
 behavior = "自己掛失敗的提供者靠宣告仍算有提供"
-mutation = "rep-member-error-ignored"
+mutation = "failed-provider-not-counted"
 why = "宣告不算時下游只缺服務；但掛失敗的 p 候選本來就讓提交失敗"
 at = "host/tests/kernel_commit_replacement.rs:1260"
 asserts = 4
@@ -2880,7 +2880,7 @@ id = "r-55"
 test = "rs:host/tests/kernel_commit_replacement.rs > two_candidates_that_optionally_need_each_other_still_switch"
 origin = "docs/internals/kernel-semantics.md:46"
 behavior = "互相選配的兩列，提交有結果"
-mutation = "cycles-not-cut"
+mutation = "give-up-not-recorded"
 why = "停著的候選讓提交一直在忙，50 次 run 沒有結果"
 at = "host/tests/kernel_commit_replacement.rs:2171"
 asserts = 3
@@ -3228,3 +3228,47 @@ how = "提交時沒先切掉繞成圈的選配依賴"
 path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
 old = "        self.plan_level(root, &rows, \"\", &mut plan)?;"
 new = "        let _ = rows;\n        self.plan_level(root, &tree.rows, \"\", &mut plan)?;"
+
+[[note]]
+run = "rs-04-0190"
+why = "紅在 1251 不是 1252：拿掉的沒被排除時候選看到兩個、歧義，提交先失敗。仍是「綁不到留下的那一個」，改 at"
+
+[[mutation]]
+id = "auto-ignores-owner"
+how = "自動解析的候選不看擁有者"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                                && super::binding::may_bind(\n                                    &consumer.subject,\n                                    &i.subject,\n                                    i.share.as_ref(),\n                                )\n"
+new = ""
+
+[[note]]
+run = "rs-04-0188"
+why = "綠：理由同前一次，多等也被放行"
+
+[[note]]
+run = "rs-04-0189"
+why = "綠：同上"
+
+[[mutation]]
+id = "failed-provider-not-counted"
+how = "掛失敗的列不算有人提供"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        if provider == consumer\n            || self.under_doomed(provider)"
+new = "        if provider == consumer\n            || p.state == State::Failed\n            || self.under_doomed(provider)"
+
+[[note]]
+run = "rs-04-0187"
+why = "綠：宣告不算時擋不住的那一種同樣被候選失敗蓋住"
+
+[[mutation]]
+id = "give-up-not-recorded"
+how = "放行等不到的選配依賴時忘了記下來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            commit\n                .given_up\n                .extend(names.map(|name| (first, name.clone())));\n"
+new = "            let _ = (commit, names);\n"
+
+[[note]]
+run = "rs-04-0191"
+why = "紅在 support::settle 的「沒有穩定」（從測試第 2172 行走進去）：不切圈時切換後兩列互相重載不停。在輔助函式裡，工具對不回行號，記不下來"
