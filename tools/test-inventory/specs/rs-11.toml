@@ -497,10 +497,10 @@ test = "rs:tests/supervisor.rs > an_unknown_outcome_answer_and_its_receipt_pass_
 origin = "harness/native/sandbox-spawner/README.md:67"
 behavior = "前台的「結果不明」回答原樣轉給組合行程（含每一筆的順序），回條原樣回前台"
 mutation = "answers-reordered"
-why = "組合行程收到的各筆順序變了"
-at = "tests/supervisor.rs:4386"
+why = "組合行程收到的各筆順序變了，「answered」那一則回條把選擇照收到的順序帶回，跟原本的順序不同"
+at = "tests/supervisor.rs:4381"
 asserts = 3
-proved = "第 4 個：組合行程收到的回答原樣"
+proved = "迴圈裡的回條比對（第 3 筆 answered）"
 
 [[mutation]]
 id = "approve-to-any-composition"
@@ -616,21 +616,13 @@ at = "tests/supervisor.rs:4481"
 asserts = 5
 proved = "第 1 個：down 的死因"
 
-[[mutation]]
-id = "leaf-ready-binds-directly"
-how = "成對的葉子送 `ready` 也直接送 `bind`"
-[[mutation.edits]]
-path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
-old = "if conversation.phase == Phase::Starting && conversation.pair.is_none() =>"
-new = "if conversation.phase == Phase::Starting =>"
-
 [[proof]]
 id = "rs11-032"
 test = "rs:tests/supervisor.rs > a_leaf_ready_on_the_control_channel_does_not_bind"
 origin = "harness/native/sandbox-spawner/README.md:114"
 behavior = "成對時葉子在控制通道送的 ready 不觸發 bind"
-mutation = "leaf-ready-binds-directly"
-why = "葉子自己的 ready 就讓監督行程直接 bind，葉子收到兩次"
+mutation = "leaf-ready-also-sends-bind"
+why = "葉子自己的 ready 讓監督行程多送一次 bind，葉子收到兩次（控制通道一次、橋上一次）"
 at = "tests/supervisor.rs:4516"
 asserts = 3
 proved = "唯一值斷言：只收過一次 bind"
@@ -802,10 +794,12 @@ test = "rs:tests/supervisor.rs > a_warm_pair_past_the_start_deadline_is_collecte
 origin = "harness/native/sandbox-spawner/README.md:118"
 behavior = "預熱的一對逾時也被收、之後補一對"
 mutation = "warm-pair-exempt"
-why = "預熱的那一對永遠不被收"
-at = "tests/supervisor.rs:4729"
+why = "預熱的那一對永遠不被收，池子也就沒有空位補下一對，等不到第二對的葉子"
+at = "tests/supervisor.rs:4727"
+at_note = "logged_pid 裡有 assert!(wait_until)：第二對（補上的那一對）的葉子 pid 一直沒出現就紅，驗的是名稱的「補一對」"
+top = "tests/supervisor.rs:532"
 asserts = 3
-proved = "第 1 個：第一對的葉子被收"
+proved = "第 2 對的葉子有起來（補一對）"
 
 [[mutation]]
 id = "paired-deadline-covers-bound"
@@ -826,3 +820,23 @@ at = "tests/supervisor.rs:4745"
 top = "tests/supervisor.rs:443"
 asserts = 3
 proved = "第 1 個：還是同一個 up"
+
+[[mutation]]
+id = "leaf-ready-also-sends-bind"
+how = "成對的葉子送 `ready` 時，監督行程也從控制通道對它送 `bind`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            match report {\n                // 成對時 `ready` 與 `bound` 看組合行程的"
+new = "            match report {\n                ConversationReport::Ready\n                    if conversation.phase == Phase::Starting && conversation.pair.is_some() =>\n                {\n                    if let Some(thread_id) = conversation.thread.clone() {\n                        let bind = ConversationCommand::Bind { thread_id };\n                        conversation\n                            .proc\n                            .chan\n                            .send(&encode_conversation_command(&bind));\n                    }\n                }\n                // 成對時 `ready` 與 `bound` 看組合行程的"
+
+[[note]]
+run = "rs-11-0027"
+why = "原改壞讓葉子的 phase 被寫成跟一對的狀態不同，監督行程的除錯檢查 check_pairs 直接 panic，紅在前台斷線、不是紅在數 bind 次數；換成只多送一次 bind、不動狀態"
+
+[[note]]
+run = "rs-11-0034"
+why = "預期紅在 gone(first)，實際更早紅在等第二對的 pid：收不掉就沒有補，第二對永遠不起。那一步驗的就是名稱的「補一對」，改 at"
+
+[[note]]
+run = "rs-11-0039"
+why = "預期紅在最後的「收到的內容」那一行，實際先紅在迴圈裡的回條比對：假組合行程把收到的選擇照順序放進 answered 的回條。那一行驗的就是名稱的「原樣轉送」，改 at"
