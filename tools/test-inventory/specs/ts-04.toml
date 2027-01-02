@@ -44,11 +44,15 @@ new = "return createHostBridge();"
 
 [[mutation]]
 id = "connect-without-socket"
-how = "`connectHost` 漏了沒有 socket 就返回的那一行，照樣建客戶端"
+how = "`connectHost` 沒有 socket 時不返回，退到預設的相對路徑 `host.sock` 照樣建客戶端"
 [[mutation.edits]]
 path = "harness/apps/harness/src/host-client.ts"
 old = "  if (options.hostSocket === undefined) return undefined;\n"
 new = ""
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-client.ts"
+old = "socketPath: options.hostSocket,"
+new = "socketPath: options.hostSocket ?? 'host.sock',"
 
 [[mutation]]
 id = "connect-token-lost"
@@ -129,7 +133,7 @@ test = "ts:src/host-client.test.ts > connectHost > 沒有 --host-socket 就不�
 origin = "harness/apps/harness/src/host-client.ts:49"
 behavior = "沒有 `--host-socket` 就不連，回 `undefined`"
 mutation = "connect-without-socket"
-why = "沒有 socket 也建出一個客戶端回傳"
+why = "沒有 socket 也建出一個客戶端回傳，不是 undefined"
 at = "src/host-client.test.ts:39"
 asserts = 1
 proved = "唯一的斷言"
@@ -155,3 +159,7 @@ why = "上限 5 秒時第五次嘗試在 3.0 秒，超過 1.5 秒起算的 1.2 �
 at = "src/host-client.test.ts:101"
 asserts = 1
 proved = "唯一的斷言"
+
+[[note]]
+run = "ts-04-0003"
+why = "只刪掉返回那一行時 `HostClient` 拿到 undefined 的路徑，`net.connect` 當場拋錯，紅在 expect 的引數那一行（38），沒走到斷言。換成退到預設路徑的改壞，讓它回出一個客戶端"
