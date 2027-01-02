@@ -594,6 +594,7 @@ mutation = "startup-read-marked-next-thread"
 why = "thread-title 改了值卻標成 next-thread"
 at = "src/per-thread.integration.serve-plugin-snapshot.test.ts:123"
 asserts = 11
+literal_note = "next-thread 是快照 sync 的三個值之一，改壞是把兩個分支對調成另一個值，對任何起動期讀的列都一樣，不認這個案例"
 proved = "thread-title 標 restart"
 
 [[proof]]
@@ -634,3 +635,105 @@ rows = 2
 [[note]]
 run = "ts-10-0030"
 why = "改壞只弄掉前台啟動那一次的記錄，但對話行程（options.conversation 有值，startupSnapshotWritten 是 false）反過來記了一行，總數還是 1。換成讓前台記兩次"
+
+[[note]]
+run = "ts-10-0031"
+why = "結論不變，只是改壞多了測試裡也有的字面值而沒寫 literal_note；補上重跑"
+
+# ── per-thread.integration.self-disable-journal.test.ts（5 條）──
+
+[[mutation]]
+id = "snapshot-ignores-entry-disabled"
+how = "快照判停用只看宣告，漏了交給組裝的那一顆是停用的（自我停用）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-snapshot.ts"
+old = ": declared.disabled === true || entry?.disabled === true"
+new = ": declared.disabled === true"
+
+[[mutation]]
+id = "self-disable-memory-forgotten"
+how = "自我停用的記憶比對永遠不成立：每次重疊清單都把那一列放回去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "    const remembered = this.#selfDisabled.get(id);\n    return (\n      remembered !== undefined &&"
+new = "    const remembered = this.#selfDisabled.get(id);\n    return (\n      remembered === '' &&"
+
+[[mutation]]
+id = "fold-applies-self-disabled"
+how = "折紀錄時把 self-disabled 當成停用那一列的改動"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-journal.ts"
+old = "      case 'self-disabled':\n        // 同上：樹上只在行程裡停著，清單不變。\n"
+new = "      case 'self-disabled':\n        patches.push({ id: record.id, disabled: true });\n"
+
+[[mutation]]
+id = "dispose-reports-held-rows"
+how = "樹收掉時把還停著的列又回報一次"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "    if (this.#disposed) return;\n    this.#disposed = true;\n"
+new = "    if (this.#disposed) return;\n    this.#disposed = true;\n    for (const key of this.#selfDisabled.keys()) {\n      this.onSelfDisable?.({ id: key.replace('include:', ''), module: this.#modules.get(key) ?? key });\n    }\n"
+
+[[mutation]]
+id = "list-disable-reported-as-self"
+how = "清單停用的列（樹上原本開著的）也當成自我停用回報"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "    const forced = this.#needsRetry(root, input);\n"
+new = "    for (const row of input.rows) {\n      if (!row.disabled) continue;\n      try {\n        if (root.loader.resolve(treeId(row.id)).options.disabled !== true) {\n          this.onSelfDisable?.({ id: row.id, module: row.module });\n        }\n      } catch {\n        // 樹上還沒有這一列。\n      }\n    }\n    const forced = this.#needsRetry(root, input);\n"
+
+[[proof]]
+id = "sd-a"
+test = "ts:src/per-thread.integration.self-disable-journal.test.ts > 自我停用只記一筆、只掛一次（驗收 A、B） > 開三條 thread：apply 只跑一次；紀錄多一筆 self-disabled（id、name、actor serve）；快照判成 disabled"
+origin = "docs/internals/plugin-contract.md:778"
+behavior = "自我停用的列在快照上判成 disabled"
+mutation = "snapshot-ignores-entry-disabled"
+why = "啟動時那一份的列是停用的但宣告沒寫停用，漏看就判成 mounted"
+at = "src/per-thread.integration.self-disable-journal.test.ts:128"
+asserts = 9
+proved = "快照 running.state 是 disabled"
+rows = 3
+
+[[proof]]
+id = "sd-c"
+test = "ts:src/per-thread.integration.self-disable-journal.test.ts > 宣告改了才重試（驗收 C） > 改它自己的設定：下一條 thread 重掛、又停用，再記一筆；改別的列不會讓它重試"
+origin = "docs/internals/plugin-contract.md:778"
+behavior = "宣告沒變就不重掛，改別的列不讓它重試"
+mutation = "self-disable-memory-forgotten"
+why = "改 echo 之後重疊清單時記憶對不上，quitter 重掛，apply 多跑一次"
+at = "src/per-thread.integration.self-disable-journal.test.ts:163"
+asserts = 11
+proved = "改別的列之後 apply 仍只跑過 1 次"
+
+[[proof]]
+id = "sd-d"
+test = "ts:src/per-thread.integration.self-disable-journal.test.ts > 重啟之後那一列重新試一次（驗收 D） > 重啟：apply 又跑一次、又自己停用，記一筆新的"
+origin = "docs/internals/plugin-contract.md:778"
+behavior = "自我停用只在行程裡，重啟後那一列重新試一次"
+mutation = "fold-applies-self-disabled"
+why = "重啟時清單照紀錄把 quitter 停掉，apply 不再跑，仍是 1"
+at = "src/per-thread.integration.self-disable-journal.test.ts:189"
+asserts = 4
+proved = "重啟後 apply 跑第 2 次"
+
+[[proof]]
+id = "sd-e"
+test = "ts:src/per-thread.integration.self-disable-journal.test.ts > 關機不誤寫（驗收 E） > serve 正常關機：紀錄逐位元組不變"
+origin = "docs/internals/plugin-contract.md:778"
+behavior = "正常關機不在紀錄裡多寫東西"
+mutation = "dispose-reports-held-rows"
+why = "收樹時 quitter 又回報一次自我停用，紀錄多一筆"
+at = "src/per-thread.integration.self-disable-journal.test.ts:211"
+asserts = 3
+proved = "最後一個：紀錄逐位元組不變"
+
+[[proof]]
+id = "sd-h"
+test = "ts:src/per-thread.integration.self-disable-journal.test.ts > 只有自己停用才有事件（驗收 H） > 寫入口的 disable（樹上的 echo）：不產生 self-disabled；紀錄與快照的存檔那一側都是 disabled"
+origin = "docs/internals/plugin-contract.md:778"
+behavior = "只有插件自己停用才產生 self-disabled"
+mutation = "list-disable-reported-as-self"
+why = "寫入口停用 echo 後重疊清單，echo 被當成自我停用記一筆"
+at = "src/per-thread.integration.self-disable-journal.test.ts:233"
+asserts = 7
+proved = "最後一個：沒有 self-disabled"
