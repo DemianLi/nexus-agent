@@ -800,6 +800,10 @@ why = "同 rs-04-0033：紅在 simulate 的「失敗時舊樹被動了」（634�
 id = "candidates-see-only-replacements"
 how = "解析時只把「頂替舊列」的候選暫存的服務算給別的候選看"
 [[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "    successors: HashMap<FiberId, FiberId>,\n    kept_rows: Vec<(FiberId, u32)>,"
+new = "    pub successors: HashMap<FiberId, FiberId>,\n    kept_rows: Vec<(FiberId, u32)>,"
+[[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
 old = "                    if *n == name\n"
 new = "                    if *n == name\n                        && commit.successors.values().any(|c| self.store.get(*uid).is_some_and(|i| i.owner == *c))\n"
@@ -807,3 +811,7 @@ new = "                    if *n == name\n                        && commit.succ
 [[note]]
 run = "rs-04-0042"
 why = "綠：候選看不到彼此暫存的服務時提交照樣切換（缺的清單是空的，當成只缺服務），切換後消費者綁上變 Active"
+
+[[note]]
+run = "rs-04-0045"
+why = "編不過：successors 是 commit.rs 私有欄位，改壞要一起放寬可見度"
