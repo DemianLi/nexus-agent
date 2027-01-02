@@ -1799,6 +1799,7 @@ behavior = "逐出的 down 不算回答"
 mutation = "evicted-settles-waiters"
 why = "在等的 ensure 被逐出的 down 了結"
 at = "src/supervisor-client.test.ts:130"
+literal_note = "改壞用的 down 是結果的種類名，對任何逐出的 down 一樣處理，不看 thread 或 socket"
 asserts = 4
 proved = "第 1 個：還沒了結"
 
@@ -1936,6 +1937,7 @@ behavior = "shutdown 的 down 不重送"
 mutation = "shutdown-guard-only-stops-return"
 why = "了結了，但多重送一則"
 at = "src/supervisor-client.test.ts:222"
+literal_note = "shutdown 是死因的列舉值，產品原本那一行就在比它；改壞只是把它從整個條件挪到 return 上"
 asserts = 2
 proved = "第 2 個：只送一則"
 
@@ -2136,25 +2138,16 @@ at = "src/supervisor-client.test.ts:389"
 asserts = 3
 proved = "第 2 個：監聽拆了"
 
-[[mutation]]
-id = "down-rejects-all-approvals"
-how = "行程結束時不分 thread，把在等的核准全拒掉"
-[[mutation.edits]]
-path = "harness/apps/harness/src/supervisor-client.ts"
-old = "          if (approval.threadId !== event.threadId) continue;\n"
-new = ""
-
 [[proof]]
 id = "ts14-103"
 test = "ts:src/supervisor-client.test.ts > SupervisorClient > 那條 thread 先 down 的 approve 丟錯，別條的照等"
 origin = "harness/apps/harness/src/supervisor-client.ts:209"
-behavior = "行程結束只拒那條 thread 的核准，別條照等"
-mutation = "down-rejects-all-approvals"
-why = "t2 的核准也被 t1 的 down 拒掉"
-at = "src/supervisor-client.test.ts:405"
-at_note = "紅在等 t2 那一則的那一行：它被拒絕就在這裡拋，這一行就是「照等」的驗法"
+behavior = "那條 thread 的行程先結束時，在等的核准丟錯，錯裡講得出是哪一種死因"
+mutation = "process-down-reported-as-channel-gone"
+why = "t1 的核准仍被拒，但拿到的是通道斷了，沒有 crash。另一半「別條照等」試過拿掉 thread 篩選（run 0141），測試因 t2 被拒而失敗，但堆疊對不回測試的行"
+at = "src/supervisor-client.test.ts:401"
 asserts = 1
-proved = "別條照等到自己的回條"
+proved = "唯一的斷言：先 down 的那則以死因丟錯"
 
 [[mutation]]
 id = "none-receipt-counts-as-recorded"
@@ -2191,6 +2184,7 @@ behavior = "行程結束（含逐出）時在等的核准丟錯"
 mutation = "evicted-counts-as-approved"
 why = "逐出時 approve 反而成功"
 at = "src/supervisor-client.test.ts:417"
+literal_note = "evicted 是死因的列舉值，產品別處就在比它；改壞對任何逐出一樣，不看這個案例的輸入"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -2457,6 +2451,7 @@ feature = "第一框是別的事件（up）"
 mutation = "bad-first-frame-still-applied"
 why = "那顆 up 進了行程表"
 at = "src/supervisor-client.test.ts:620"
+literal_note = "hello 是框的種類名，改壞對任何不是 hello 的第一框一樣套用"
 asserts = 4
 proved = "第 2 個：表上沒有"
 
@@ -2612,3 +2607,23 @@ why = "沒給回呼就不回"
 at = "src/supervisor-client.test.ts:691"
 asserts = 1
 proved = "唯一的斷言"
+
+[[note]]
+run = "ts-14-0141"
+why = "拿掉 thread 篩選後測試確實失敗（t2 的核准被 t1 的 down 拒掉），但失敗來自已經存著的 Promise，堆疊只到產品 supervisor-client.ts:372，對不回測試哪一行，不能算紅在自己的斷言。換成只弄壞前一半、紅在 :401 斷言的改壞"
+
+[[note]]
+run = "ts-14-0117"
+why = "紅如預期的 :130；check 要求為改壞裡的字面值補 literal_note，指紋改了，重跑"
+
+[[note]]
+run = "ts-14-0120"
+why = "同 0117（:222）"
+
+[[note]]
+run = "ts-14-0140"
+why = "同 0117（:417）"
+
+[[note]]
+run = "ts-14-0149"
+why = "同 0117（:620）"
