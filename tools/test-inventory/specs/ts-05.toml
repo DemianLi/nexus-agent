@@ -849,3 +849,429 @@ why = "第一版拿猜的版本 0.0.0 去跑，整套格子跑下去超過這條
 [[note]]
 run = "ts-05-0045"
 why = "第一版把帶 -beta 的版本原文給內核，內核那邊一路等到整條 60 秒逾時，只紅在逾時。改成預發版本的範圍被拒"
+
+# ── kernel-conformance.integration.test.ts ──
+
+[[mutation]]
+id = "leaf-unload-never-aborts"
+how = "葉子卸載一列時沒有 abort 它的 signal"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = "    scope.controller.abort();\n"
+new = ""
+
+[[proof]]
+id = "ci-1"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > fixture（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:258"
+behavior = "符合契約的這顆插件跑全部格子要全過（ran 為真、failures 是空的）；卸載時 signal 要 abort"
+mutation = "leaf-unload-never-aborts"
+why = "unload 那一格報「卸載時沒有 abort signal」，failures 不是空的"
+at = "src/kernel-conformance.integration.test.ts:45"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "echo-config-not-strict"
+how = "echo 的設定 schema 寫成收下未知鍵的 object"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-echo/src/index.ts"
+old = "export const echoConfigSchema = z.strictObject({"
+new = "export const echoConfigSchema = z.object({"
+
+[[proof]]
+id = "ci-2"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > echo（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:258"
+behavior = "出貨的 echo 插件跑全部格子要全過"
+mutation = "echo-config-not-strict"
+why = "manifest 那一格拒收不是 strictObject 的設定，failures 不是空的"
+at = "src/kernel-conformance.integration.test.ts:56"
+asserts = 2
+proved = "第 1 個：failures 是空的"
+
+[[mutation]]
+id = "leaf-never-gives-events"
+how = "宣告了 subscribes 的列，葉子沒有給 events handle"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = "const events = (module.subscribes ?? []).length > 0 ? ['events'] : [];"
+new = "const events: string[] = [];"
+
+[[proof]]
+id = "ci-3"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 宣告了 subscribes 的列：多拿一個 events handle，十格全綠（#3467）"
+origin = "harness/apps/harness/src/kernel-conformance.ts:11"
+behavior = "宣告了 subscribes 的列多拿一個 events handle，全部格子要過"
+mutation = "leaf-never-gives-events"
+why = "apply 沒拿到 events，訂閱不了，failures 不是空的"
+at = "src/kernel-conformance.integration.test.ts:94"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "suite-skips-subscribes-match"
+how = "套件漏比葉子收的 subscribes 跟 manifest 的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "fail('manifest', '葉子收的 subscribes 跟 manifest.subscribes 不一樣');"
+new = "void 0;"
+
+[[proof]]
+id = "ci-4"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 葉子收的 subscribes 跟 manifest 的不一樣：manifest 那一格不合格（#3467）"
+origin = "none"
+origin_note = "套件檔頭的格表沒寫要比 subscribes，只有產品裡的訊息字串與測試名稱"
+behavior = "葉子收的 subscribes 跟 manifest 不一樣時 manifest 那一格不合格"
+mutation = "suite-skips-subscribes-match"
+why = "沒有任何一條 failures 是 manifest 那一格"
+at = "src/kernel-conformance.integration.test.ts:101"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "stale-pointer-count-ignored"
+how = "換世代檢查只在舊指標比列數還多時才報"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "if (Number(stale) !== 0) {"
+new = "if (Number(stale) > Number(rows)) {"
+
+[[proof]]
+id = "ci-5"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 換世代不原子撤除的內核：stale-pointers 那一格紅並指名；同一支二進位不開突變時全綠（#3587）"
+origin = "harness/apps/harness/src/kernel-conformance.ts:18"
+behavior = "換世代後還有指向舊世代的東西時，stale-pointers 那一格紅並指名那一列"
+mutation = "stale-pointer-count-ignored"
+why = "一列留一個舊指標不超過列數，不報，找不到 stale-pointers 那一格"
+at = "src/kernel-conformance.integration.test.ts:118"
+asserts = 5
+proved = "第 4 個：那一格的訊息指名列"
+
+[[mutation]]
+id = "contract-skip-reported-ran"
+how = "contract 不是 v2、提早回去時回報成跑過了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "不是 'v2'：新套件不跑，它走舊的 checkConformance`,\n    );\n    return { ran: false, failures };"
+new = "不是 'v2'：新套件不跑，它走舊的 checkConformance`,\n    );\n    return { ran: true, failures };"
+
+[[proof]]
+id = "ci-6"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 判斷表（設計 14.2） > contract: v1-cordis：新套件不跑（ran 為 false），結果指名 contract 那一格"
+origin = "harness/apps/harness/src/kernel-conformance.ts:9"
+behavior = "contract 是 v1-cordis 時新套件不跑（ran 為 false），指名 contract 那一格"
+mutation = "contract-skip-reported-ran"
+why = "ran 是 true"
+at = "src/kernel-conformance.integration.test.ts:127"
+asserts = 2
+proved = "第 1 個：ran 是 false"
+
+[[mutation]]
+id = "missing-contract-defaults-v2"
+how = "缺 contract 欄當成 v2"
+[[mutation.edits]]
+path = "harness/packages/nexus-sdk/src/manifest.ts"
+old = "return manifest.contract ?? 'v1-cordis';"
+new = "return manifest.contract ?? 'v2';"
+
+[[proof]]
+id = "ci-7"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 判斷表（設計 14.2） > 沒有 contract 欄：同樣不跑（缺欄當 v1-cordis）"
+origin = "harness/packages/nexus-sdk/src/manifest.ts:104"
+behavior = "缺 contract 欄當 v1-cordis，新套件不跑"
+mutation = "missing-contract-defaults-v2"
+literal_note = "`v2` 是另一個契約的名字，改壞是預設值寫錯，不是認這個案例"
+why = "缺欄的 manifest 被當 v2 跑下去，ran 是 true"
+at = "src/kernel-conformance.integration.test.ts:134"
+asserts = 2
+proved = "第 1 個：ran 是 false"
+
+[[mutation]]
+id = "invalid-manifest-filed-as-contract"
+how = "manifest 驗不過時記到 contract 那一格"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "fail('manifest', error.message);"
+new = "fail('contract', error.message);"
+
+[[proof]]
+id = "ci-8"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 判斷表（設計 14.2） > v2 但沒有 manifest：不過，指名 manifest 那一格"
+origin = "harness/apps/harness/src/kernel-conformance.ts:10"
+behavior = "manifest 不在場時不過，指名 manifest 那一格"
+mutation = "invalid-manifest-filed-as-contract"
+why = "check 是 contract"
+at = "src/kernel-conformance.integration.test.ts:141"
+asserts = 3
+proved = "第 2 個：只有 manifest 那一格"
+
+[[mutation]]
+id = "unload-leak-not-checked"
+how = "卸載後只檢查活資源有沒有比掛載前少"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "if (after !== before)\n"
+new = "if (after < before)\n"
+
+[[proof]]
+id = "ci-9"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 判斷表（設計 14.2） > v2 但有一格紅：不過，指名那一顆那一格——登記的東西卸載後沒收回（unload）"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "卸載後活資源沒回到掛載前，unload 那一格紅並指名"
+mutation = "unload-leak-not-checked"
+why = "漏掉的登記不報，failures 是空的"
+at = "src/kernel-conformance.integration.test.ts:150"
+asserts = 3
+proved = "第 2 個：只有 unload"
+
+[[mutation]]
+id = "no-increase-accepted"
+how = "掛上後活資源沒變多也當作量得到"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "if (during <= before) {"
+new = "if (during < before) {"
+
+[[proof]]
+id = "ci-10"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 判斷表（設計 14.2） > v2 但沒有斷言可做：掛上後活資源沒變多，量不到卸載，同樣不過（unload）"
+origin = "harness/apps/harness/src/kernel-conformance.ts:75"
+behavior = "掛上後活資源沒變多就是量不到卸載，unload 不合格"
+mutation = "no-increase-accepted"
+why = "unload 那一格不再紅，其他格（stale）另外紅，清單裡沒有 unload"
+at = "src/kernel-conformance.integration.test.ts:158"
+asserts = 2
+proved = "第 1 個：有 unload"
+
+[[mutation]]
+id = "mount-failure-reason-dropped"
+how = "掛不上來時訊息漏了葉子回報的原因"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "fail('unload', `掛不上來：${failed.message ?? '(沒有訊息)'}`);"
+new = "fail('unload', '掛不上來');"
+
+[[proof]]
+id = "ci-11"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 判斷表（設計 14.2） > 宣告了 handle 卻沒有綁定：葉子造不出來，那一列 failed（unload）"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "handle 沒有綁定時那一列掛不上，訊息講得出是哪個 handle"
+mutation = "mount-failure-reason-dropped"
+why = "訊息只剩「掛不上來」，不含 tools"
+at = "src/kernel-conformance.integration.test.ts:167"
+asserts = 2
+proved = "第 2 個：訊息含 tools"
+
+[[mutation]]
+id = "strict-object-check-loosened"
+how = "strictObject 的判斷只看是不是 object"
+[[mutation.edits]]
+path = "harness/packages/nexus-sdk/src/manifest.ts"
+old = "return def?.type === 'object' && def.catchall?._zod?.def?.type === 'never';"
+new = "return def?.type === 'object';"
+
+[[proof]]
+id = "ci-12"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 判斷表（設計 14.2） > 設定 schema 不是 strictObject 就收下不認得的鍵：不過（manifest）"
+origin = "harness/packages/nexus-sdk/src/manifest.ts:180"
+behavior = "設定 schema 必須是 strictObject，否則 manifest 那一格不過"
+mutation = "strict-object-check-loosened"
+why = "寬鬆的 schema 被收下，失敗落在 config 那一格，沒有 manifest"
+at = "src/kernel-conformance.integration.test.ts:178"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "refine-loss-ignored"
+how = "表單帶不出來的限制裡漏掉 refine 不查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-config-form.ts"
+old = "  for (const loss of losses) {\n    const key"
+new = "  for (const loss of losses) {\n    if (loss.kind === 'refine') continue;\n    const key"
+
+[[proof]]
+id = "ci-13"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 判斷表（設計 14.2） > 真插件的設定加一條 refine：只有 config-form 紅，指名那一列"
+origin = "harness/apps/harness/src/kernel-conformance.ts:13"
+behavior = "設定加了表單帶不出來的 refine 時只有 config-form 紅，指名那一列"
+mutation = "refine-loss-ignored"
+why = "refine 不報，failures 是空的"
+at = "src/kernel-conformance.integration.test.ts:195"
+asserts = 3
+proved = "第 1 個：只有 config-form"
+literal_note = "`refine` 是產品自己的限制種類名，改壞是整類漏查，不是只認這個欄位"
+
+[[mutation]]
+id = "config-identity-not-checked"
+how = "套件漏比葉子收的 config 是不是 manifest.config"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "fail('manifest', '葉子收的 config 不是 manifest.config 同一個物件：schema 不能有第二份');"
+new = "void 0;"
+
+[[proof]]
+id = "ci-14"
+test = "ts:src/kernel-conformance.integration.test.ts > 新一致性套件：真的內核加真的葉子（#3028） > 判斷表（設計 14.2） > 葉子收的 config 不是 manifest.config 同一個物件：不過（manifest）"
+origin = "harness/apps/harness/src/kernel-conformance.ts:10"
+behavior = "葉子收的設定 schema 就是 manifest 的 config 同一個物件"
+mutation = "config-identity-not-checked"
+why = "沒有任何一格紅，清單是空的"
+at = "src/kernel-conformance.integration.test.ts:206"
+asserts = 1
+proved = "唯一的斷言"
+
+# ── kernel-conformance.integration.model-providers.test.ts ──
+
+[[mutation]]
+id = "live-model-drops-catalog"
+how = "live-model 的 apply 沒回傳型錄"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-model-live/src/index.ts"
+old = "      [MODEL_CATALOG_SERVICE.name]: services.catalog,\n"
+new = ""
+
+[[proof]]
+id = "mp-1"
+test = "ts:src/kernel-conformance.integration.model-providers.test.ts > 模型供應端的新一致性套件：真的內核加真的葉子 > live-model（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:258"
+behavior = "出貨的 live-model 跑全部格子要全過"
+feature = "live-model 這顆供應端"
+mutation = "live-model-drops-catalog"
+why = "宣告提供型錄卻沒回傳，掛不上來；cli-script 不碰這支檔，照樣全過"
+at = "src/kernel-conformance.integration.model-providers.test.ts:33"
+asserts = 2
+proved = "第 1 個：failures 是空的"
+
+[[mutation]]
+id = "script-model-returns-wrong-key"
+how = "cli-script 的 apply 把服務回在寫錯的鍵上"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-model-script/src/index.ts"
+old = "return { [MODEL_PROVIDER_SERVICE.name]: scriptModelProvider(config) };"
+new = "return { provider: scriptModelProvider(config) };"
+
+[[proof]]
+id = "mp-2"
+test = "ts:src/kernel-conformance.integration.model-providers.test.ts > 模型供應端的新一致性套件：真的內核加真的葉子 > cli-script（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:258"
+behavior = "出貨的 cli-script 跑全部格子要全過"
+feature = "cli-script 這顆供應端"
+mutation = "script-model-returns-wrong-key"
+why = "回傳了沒宣告的鍵，掛不上來；live-model 不碰這支檔，照樣全過"
+at = "src/kernel-conformance.integration.model-providers.test.ts:33"
+asserts = 2
+proved = "第 1 個：failures 是空的"
+
+[[mutation]]
+id = "missing-provide-filled"
+how = "宣告提供卻沒回傳的服務，葉子補一個空物件"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = "    if (typeof value !== 'object' || value === null) {\n      fail(`${plugin} 的 manifest 宣告提供 ${token}，apply 卻沒有回傳它`);\n    }\n    return { name: token, version, value };"
+new = "    return { name: token, version, value: (value ?? {}) as object };"
+
+[[proof]]
+id = "mp-3"
+test = "ts:src/kernel-conformance.integration.model-providers.test.ts > 模型供應端的新一致性套件：真的內核加真的葉子 > 突變：live-model 的 apply 少回 model.catalog → 紅"
+origin = "docs/internals/plugin-contract.md:219"
+behavior = "manifest.provides 宣告的服務掛上後要讀得到；少回一個套件要紅"
+mutation = "missing-provide-filled"
+why = "少回的型錄被補成空物件，整套全過，failures 是 0 條"
+at = "src/kernel-conformance.integration.model-providers.test.ts:57"
+asserts = 2
+proved = "第 2 個：有失敗"
+
+# ── kernel-conformance.integration.submit-record.test.ts ──
+
+[[mutation]]
+id = "leaf-release-skips-first"
+how = "葉子收掉一列時漏收第一筆登記"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = "for (const dispose of scope.disposers.splice(0).reverse()) {"
+new = "for (const dispose of scope.disposers.splice(1).reverse()) {"
+
+[[proof]]
+id = "sr-1"
+test = "ts:src/kernel-conformance.integration.submit-record.test.ts > submit-record 的新一致性套件：真的內核加真的葉子（#3465） > contract: v2 全格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:258"
+behavior = "出貨的 submit-record 跑全部格子要全過；卸載後登記收乾淨"
+mutation = "leaf-release-skips-first"
+why = "第一筆登記沒收回，unload 那一格紅"
+at = "src/kernel-conformance.integration.submit-record.test.ts:43"
+asserts = 2
+proved = "第 1 個：failures 是空的"
+
+[[mutation]]
+id = "leaf-gives-every-handle"
+how = "葉子把手上所有 handle 工廠都造給插件，不管宣告"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = "for (const name of new Set([...handleNames, 'log', ...events])) {"
+new = "for (const name of new Set([...handleNames, ...Object.keys(this.#options.handles), 'log', ...events])) {"
+
+[[proof]]
+id = "sr-2"
+test = "ts:src/kernel-conformance.integration.submit-record.test.ts > submit-record 的新一致性套件：真的內核加真的葉子（#3465） > 突變：把 tools 從 manifest 拿掉、apply 仍用 → 掛不上來，unload 紅"
+origin = "harness/apps/harness/src/kernel-conformance.ts:11"
+behavior = "只拿得到宣告過的 handle：沒宣告 tools 卻用，掛不上來"
+mutation = "leaf-gives-every-handle"
+why = "沒宣告也拿到 tools，掛得上，紅的只剩 handles 那一格，沒有 unload"
+at = "src/kernel-conformance.integration.submit-record.test.ts:59"
+asserts = 3
+proved = "第 2 個：有 unload"
+
+# ── kernel-conformance.integration.system-prompt.test.ts ──
+
+[[mutation]]
+id = "leaf-never-reports-provided"
+how = "葉子掛上後沒把插件提供的服務交出去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = "      this.#options.onProvide?.(scopeFor('provides'), services);\n"
+new = ""
+
+[[proof]]
+id = "sp-1"
+test = "ts:src/kernel-conformance.integration.system-prompt.test.ts > system-prompt 的新一致性套件：真的內核加真的葉子（#3801） > contract: v2 全格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:258"
+behavior = "出貨的 system-prompt 跑全部格子要全過；它的活資源是提供出去的服務"
+mutation = "leaf-never-reports-provided"
+why = "服務沒交出去，活資源沒變多，unload 那一格紅"
+at = "src/kernel-conformance.integration.system-prompt.test.ts:24"
+asserts = 2
+proved = "第 1 個：failures 是空的"
+
+[[proof]]
+id = "sp-2"
+test = "ts:src/kernel-conformance.integration.system-prompt.test.ts > system-prompt 的新一致性套件：真的內核加真的葉子（#3801） > 突變：manifest 宣告提供 systemPrompt、apply 卻不回傳它 → 紅"
+origin = "docs/internals/plugin-contract.md:219"
+behavior = "manifest 宣告提供 systemPrompt、apply 不回傳要紅"
+mutation = "missing-provide-filled"
+why = "沒回傳的服務被補成空物件，整套全過，failures 是 0 條"
+at = "src/kernel-conformance.integration.system-prompt.test.ts:37"
+asserts = 2
+proved = "第 2 個：有失敗"
+
+# ── kernel-conformance.integration.goal-driver.test.ts ──
+
+[[mutation]]
+id = "completed-goal-still-scheduled"
+how = "排程器只擋被擋住的目標，完成了的照樣排下一輪"
+[[mutation.edits]]
+path = "harness/apps/harness/src/goal-driver.ts"
+old = "if (goal.phase !== 'active') return { kind: 'idle', reason: 'not-active' };"
+new = "if (goal.phase === 'blocked') return { kind: 'idle', reason: 'not-active' };"
+
+[[proof]]
+id = "gd-1"
+test = "ts:src/kernel-conformance.integration.goal-driver.test.ts > 組合模式的 goal 續行排程器 > 說一句話：排程器自己續行到模型標達成，之後不再開輪"
+origin = "harness/apps/harness/src/goal-driver.ts:131"
+behavior = "目標標成達成後排程器不再排下一輪（連預約都沒有）"
+mutation = "completed-goal-still-scheduled"
+why = "達成後又預約了續行，領走時被丟掉所以輪次看不出來，預約清單多出第三份以後"
+at = "src/kernel-conformance.integration.goal-driver.test.ts:138"
+asserts = 11
+proved = "第 10 個：預約只有兩輪"
+literal_note = "`blocked` 是產品自己的相位名"
