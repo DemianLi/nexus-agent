@@ -295,3 +295,88 @@ why = "斷言在輔助函式裡，改壞確實紅了（讀端已關那個斷言�
 [[note]]
 run = "rs-06-0014"
 why = "紅在 tests/common/host.rs 的 ready_without_table（宿主 panic，收不到 Ready），經輔助函式；prove.py 從回溯拿到的路徑少了 host/ 前綴，at 是空的。這條自己沒有斷言，換改壞也紅在輔助函式。是工具的問題，算未證明，交覆核"
+
+# ── pair_fds.rs（1 條）──
+
+[[mutation]]
+id = "pf-dup-failure-silent"
+how = "複製不出 fd 時只退避就回，漏了報一筆 Refused"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/pair.rs"
+old = "                self.events.push(PairEvent::Refused {\n                    pid,\n                    reason: \"開不了 fd\".to_string(),\n                });"
+new = "                let _ = pid;"
+
+[[proof]]
+id = "pf-dup-fail"
+test = "rs:host/tests/pair_fds.rs > a_connection_that_cannot_be_duplicated_is_closed_and_reported"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:45"
+behavior = "收下卻複製不出 fd 的連線直接關掉、報一筆 Refused，借的 fd 都還掉，退避後再看 listener"
+mutation = "pf-dup-failure-silent"
+why = "事件清單是空的，沒有 Refused"
+at = "host/tests/pair_fds.rs:47"
+asserts = 4
+rows = 2
+proved = "第 1 個：報 Refused（剩 1 個 fd 那一輪）"
+
+# ── proxy.rs（2 條）──
+
+[[mutation]]
+id = "px-scheme-swapped"
+how = "https 與 http 拿錯對方的代理"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/proxy.rs"
+old = "            \"https\" => self.https_proxy.as_ref(),\n            \"http\" => self.http_proxy.as_ref(),"
+new = "            \"https\" => self.http_proxy.as_ref(),\n            \"http\" => self.https_proxy.as_ref(),"
+
+[[proof]]
+id = "px-vectors"
+test = "rs:host/tests/proxy.rs > 共用樣本_proxy_for_url"
+origin = "harness/native/sandbox-spawner/host/src/proxy.rs:2"
+behavior = "每個網址走哪個代理跟共用樣本一致（https 走 httpsProxy、http 走 httpProxy）"
+mutation = "px-scheme-swapped"
+why = "https 的網址拿到 httpProxy，跟樣本要的不同"
+at = "host/tests/proxy.rs:26"
+asserts = 2
+rows = 37
+proved = "迴圈裡的 assert_eq：第一筆走代理而兩個代理不同的樣本"
+
+[[mutation]]
+id = "px-secrets-not-decoded"
+how = "要遮的字串只收網址裡的原樣，漏了解碼後的帳密"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/proxy.rs"
+old = "                if decoded != part {"
+new = "                if decoded == part {"
+
+[[proof]]
+id = "px-secrets"
+test = "rs:host/tests/proxy.rs > 要遮的字串與_debug_不印網址"
+origin = "harness/native/sandbox-spawner/host/src/proxy.rs:77"
+behavior = "要遮的字串含代理帳密的原樣與解碼後兩種"
+mutation = "px-secrets-not-decoded"
+why = "清單裡沒有解碼後的 nexus@user"
+at = "host/tests/proxy.rs:76"
+asserts = 4
+rows = 4
+proved = "第 1 個（迴圈）：第 2 筆，解碼後的帳號"
+
+# ── leaf_bridge.rs（1 條）──
+
+[[mutation]]
+id = "lb-stale-ignores-expectation"
+how = "判過時只看世代號，不看序號與種類跟期望合不合"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "        if strict && (report.era != x.era || !expected) {"
+new = "        let _ = expected;\n        if strict && report.era != x.era {"
+
+[[proof]]
+id = "lb-invariants"
+test = "rs:host/tests/leaf_bridge.rs > the_bridge_carries_the_protocol_and_the_invariants_hold"
+origin = "docs/internals/kernel-semantics.md:224"
+behavior = "經真的橋跑故障注入，五條不變量都守得住、靜止後收斂"
+mutation = "lb-stale-ignores-expectation"
+why = "重送或重排的舊回報照收，葉子端與內核的狀態對不上，出現違反"
+at = "host/tests/leaf_bridge.rs:30"
+asserts = 5
+proved = "第 1 個：沒有任何違反"
