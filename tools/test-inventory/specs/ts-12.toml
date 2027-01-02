@@ -1381,6 +1381,7 @@ why = "工具起得來但讀不到根外的檔，結束碼是 2"
 at = "src/sandbox-spawner.integration.test.ts:165"
 asserts = 1
 proved = "唯一的斷言"
+literal_note = "danger-full-access 是產品的模式名，改的是它對到 spawner 哪一種政策，不是認這個案例"
 
 [[proof]]
 id = "si-6"
@@ -1454,3 +1455,7 @@ why = "改壞讓 rg 根本起不來，紅在前面的 throw（162），不是讀
 [[note]]
 run = "ts-12-0081"
 why = "改壞讓之後每次都失敗，poll 的 5 秒等於整條逾時，只紅在逾時不是斷言；換成弄壞跑到一半那一支的結局"
+
+[[note]]
+run = "ts-12-0088"
+why = "紅在預期行；補 literal_note 後重跑"
