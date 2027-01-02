@@ -630,20 +630,20 @@ why = "往下失效照 HashSet 順序只走一遍仍綠：漏掉的孫輩委派�
 # ── kernel_cycles.rs ──
 
 [[mutation]]
-id = "never-give-up-optional"
-how = "候選等不到的選配依賴永遠不放棄等"
+id = "waiting-candidates-all-healthy"
+how = "缺服務的候選一律放行，必要依賴繞成一圈的也切換"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
-old = "        if self.give_up_waiting(&members) {\n            return true;\n        }\n"
-new = ""
+old = "            .filter(|m| !orphaned.iter().any(|(id, _)| id == *m))\n"
+new = "            .filter(|_| false)\n"
 
 [[proof]]
 id = "cy-1"
 test = "rs:host/tests/kernel_cycles.rs > every_small_tree_settles_from_a_cold_start_whatever_finishes_first"
 origin = "docs/internals/kernel-semantics.md:107"
 behavior = "每一棵小樹冷啟動都收斂；只有必要依賴繞成一圈的整份退回"
-mutation = "never-give-up-optional"
-why = "等著選配依賴的候選一直停在等待，提交失敗，而這棵樹沒有必要依賴的圈"
+mutation = "waiting-candidates-all-healthy"
+why = "必要依賴繞成一圈的樹也切換成功，應該整份退回"
 at = "host/tests/kernel_cycles.rs:387"
 asserts = 5
 proved = "第 4 個：切換與否跟「必要依賴沒繞圈」一致"
@@ -829,9 +829,9 @@ origin = "docs/internals/kernel-semantics.md:105"
 behavior = "切邊變了而必要依賴不在的列停在等待，不擋提交"
 mutation = "cut-change-treated-as-config-change"
 why = "停在等待的候選被當成不健康，整份退回"
-at = "host/tests/kernel_cycles.rs:617"
+at = "host/tests/kernel_cycles.rs:626"
 asserts = 11
-proved = "其中第一個 commit 成功的斷言"
+proved = "換版本又調順序那一次提交成功（第一次切邊真的換了的地方）"
 
 [[mutation]]
 id = "cut-counts-as-awaited"
@@ -911,20 +911,20 @@ asserts = 4
 proved = "第 3 個：重起之後停得下來"
 
 [[mutation]]
-id = "load-cuts-under-root-subject"
-how = "load 算切邊時一律用根主體，不用掛上去那一層的"
+id = "load-replaces-cut-list"
+how = "每次 load 用這一批的切邊蓋掉之前的，沒有累加"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
-old = "        let (rows, cuts) = cuts::cut_cycles(rows, &subject);"
-new = "        let _ = subject;\n        let (rows, cuts) = cuts::cut_cycles(rows, &Subject::root());"
+old = "        self.0.cuts.extend(cuts);"
+new = "        self.0.cuts = cuts;"
 
 [[proof]]
 id = "cy-12"
 test = "rs:host/tests/kernel_cycles.rs > each_load_adds_its_own_cuts_under_the_subject_it_is_loaded_into"
 origin = "docs/internals/kernel-semantics.md:48"
 behavior = "每批 load 用掛上去那一層的主體算邊，切掉的累加"
-mutation = "load-cuts-under-root-subject"
-why = "第二批裡 a 與 h/b 被當成不同主體，h/b 那一條沒切"
+mutation = "load-replaces-cut-list"
+why = "第二批的切邊蓋掉第一批的，清單裡沒有 d 那一條"
 at = "host/tests/kernel_cycles.rs:816"
 asserts = 3
 proved = "第 3 個：兩批的切邊都在"
@@ -948,3 +948,72 @@ at = "host/tests/kernel_cycles.rs:836"
 asserts = 5
 proved = "第 3 個：同一列兩條照宣告順序"
 
+
+[[mutation]]
+id = "missing-service-candidates-fail"
+how = "只缺服務的候選也算不健康，整份退回"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "            .filter(|m| !orphaned.iter().any(|(id, _)| id == *m))\n"
+new = "            .filter(|_| true)\n"
+
+[[proof]]
+id = "cy-2-4"
+test = "rs:host/tests/kernel_cycles.rs > every_swap_between_two_row_trees_ends_like_a_cold_start"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "換樹要換得成：大多數熱換不該被退回、停在舊樹上"
+mutation = "missing-service-candidates-fail"
+why = "許多應該切換的熱換被退回，沒有變成後一棵冷啟動的樣子"
+at = "host/tests/kernel_cycles.rs:458"
+asserts = 2
+proved = "換得成的次數下限（逐次比對寫在輔助函式 swap 裡，工具認不出位置）"
+rows = 2500
+
+[[proof]]
+id = "cy-3-4"
+test = "rs:host/tests/kernel_cycles.rs > sampled_swaps_between_three_row_trees_end_like_a_cold_start"
+origin = "docs/internals/kernel-semantics.md:107"
+behavior = "抽樣的熱換要換得成：超過四分之一切換成功"
+mutation = "missing-service-candidates-fail"
+why = "許多應該切換的熱換被退回，沒有變成後一棵冷啟動的樣子"
+at = "host/tests/kernel_cycles.rs:506"
+asserts = 1
+proved = "換得成的次數下限（逐次比對寫在輔助函式 swap 裡，工具認不出位置）"
+rows = 20000
+
+
+[[note]]
+run = "rs-05-0035"
+why = "預期 617（拿掉 b）那一步就退回，實際前三步照過：那幾步 a 的切邊沒有變，第一次切邊真的換了是 626 的「換版本又調順序」，紅在它的 commit 斷言"
+
+[[note]]
+run = "rs-05-0036"
+why = "用根主體算邊後第二批的圈沒切，停不下來，紅在 815。改用更貼「累加」的改壞（load-replaces-cut-list），紅在清單比對那一行"
+
+[[note]]
+run = "rs-05-0038"
+why = "永遠不放棄等選配依賴仍綠：這棵樹上停在等待的候選只缺選配，健康判定照樣放行。改用 waiting-candidates-all-healthy"
+
+[[note]]
+run = "rs-05-0039"
+why = "綁著的列不跟著重建仍綠：切換後它原地重載，最後的樣子一樣"
+
+[[note]]
+run = "rs-05-0044"
+why = "同 rs-05-0039，切換後原地重載，最後樣子一樣"
+
+[[note]]
+run = "rs-05-0040"
+why = "紅在輔助函式 commit 的斷言（第 265 行），工具認不出測試本體的行"
+
+[[note]]
+run = "rs-05-0041"
+why = "紅在輔助函式 swap 第 428 行的比對，工具認不出測試本體的行"
+
+[[note]]
+run = "rs-05-0045"
+why = "紅在輔助函式 swap 第 427 行的比對，工具認不出測試本體的行"
+
+[[note]]
+run = "rs-05-0046"
+why = "紅在輔助函式 swap 第 428 行的比對，工具認不出測試本體的行"
