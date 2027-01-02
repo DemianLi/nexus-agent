@@ -1910,3 +1910,379 @@ why = "作廢：上一次 prove.py 被外層的 590 秒逾時中斷，副本裡�
 [[note]]
 run = "rs-11-0116"
 why = "作廢：上一次 prove.py 被外層的 590 秒逾時中斷，副本裡留著沒還原的改壞（sweep.rs 的 dead()），這一筆是在那份髒副本上跑的。刪掉副本重跑；why 補了一句讓它重跑"
+
+[[mutation]]
+id = "run-dir-writable"
+how = "對話行程的 Landlock 寫入清單多放了整個 run 目錄"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".chain(std::iter::once(bytes(tmpdir)))\n"
+new = ".chain(std::iter::once(bytes(tmpdir)))\n            .chain(std::iter::once(bytes(&self.args.run_dir)))\n"
+
+[[mutation]]
+id = "shared-dir-writable-for-all"
+how = "沒看這條是不是共用根就把共用目錄給寫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".filter(|_| shared)\n"
+new = ".filter(|_| true || shared)\n"
+
+[[mutation]]
+id = "shared-never-takes-slot"
+how = "名額滿時不收預熱的行程讓位"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if self.collect_warm() {\n                freeing += 1;"
+new = "if false && self.collect_warm() {\n                freeing += 1;"
+
+[[mutation]]
+id = "shared-noted-without-landlock"
+how = "沒有 Landlock 時也把共用根的 thread 記起來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "self.args.shared_write.is_some() && self.conversation_abi >= 1"
+new = "self.args.shared_write.is_some()"
+
+[[mutation]]
+id = "shared-noted-without-flag"
+how = "沒給 `--shared-write` 也把共用根的 thread 記起來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "self.args.shared_write.is_some() && self.conversation_abi >= 1"
+new = "self.conversation_abi >= 1"
+
+[[mutation]]
+id = "shared-always-noted"
+how = "只要前台說是共用根就記起來，什麼都不看"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "self.args.shared_write.is_some() && self.conversation_abi >= 1"
+new = "true"
+
+[[mutation]]
+id = "shared-takes-warm-pair"
+how = "成對時共用根的 thread 也拿預熱的一對"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if self.shared_threads.contains(thread) {\n            return false;"
+new = "if self.shared_threads.contains(thread) && self.args.composition.is_none() {\n            return false;"
+
+[[mutation]]
+id = "tmpdir-not-removed"
+how = "對話行程收掉時沒刪它的暫存目錄"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let _ = std::fs::remove_dir_all(&conversation.tmpdir);\n"
+new = ""
+
+[[mutation]]
+id = "partial-abi-unconfined"
+how = "Landlock ABI 不是完整版就不套規則"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if self.args.conversation_write.is_empty() || self.conversation_abi < 1 {"
+new = "if self.args.conversation_write.is_empty()\n            || self.conversation_abi < crate::LANDLOCK_WANTED_ABI\n        {"
+
+[[mutation]]
+id = "missing-write-root-skipped"
+how = "建規則時略過打不開的寫根"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            .conversation_write\n            .iter()\n            .map(|p| bytes(p))"
+new = "            .conversation_write\n            .iter()\n            .filter(|p| p.exists())\n            .map(|p| bytes(p))"
+
+[[mutation]]
+id = "oom-raised-for-every-child"
+how = "每個子行程都調高 oom_score_adj，不只對話行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "let oom_score_adj = confine.oom_score_adj.map(CStr::to_owned);"
+new = "let oom_score_adj = confine\n        .oom_score_adj\n        .map(CStr::to_owned)\n        .or_else(|| Some(OOM_SCORE_ADJ_PATH.to_owned()));"
+
+[[mutation]]
+id = "oom-not-raised"
+how = "起對話行程時沒帶 oom_score_adj"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "oom_score_adj: Some(&self.oom_score_adj_path),"
+new = "oom_score_adj: None,"
+
+[[mutation]]
+id = "oom-inherited-lowered"
+how = "繼承值比常數高時也蓋掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "value >= KILL_FIRST_OOM_SCORE_ADJ)"
+new = "value == KILL_FIRST_OOM_SCORE_ADJ)"
+
+[[mutation]]
+id = "oom-announced-per-spawn"
+how = "每起一個對話行程就再宣告一次寫不進去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                let generation = self.next_generation();\n                self.conversations.push(Conversation {"
+new = "                self.announce_conversation_oom_score_adj();\n                let generation = self.next_generation();\n                self.conversations.push(Conversation {"
+
+[[mutation]]
+id = "evicted-leaf-keeps-composition"
+how = "逐出葉子之後把組合行程留著"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "                    | DeathCause::Stalled\n"
+new = "                    | DeathCause::Stalled\n                    | DeathCause::Evicted\n"
+
+[[mutation]]
+id = "leaf-socket-not-removed"
+how = "葉子收屍時只刪不成對的 socket，漏了葉子自己那一個"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        let _ = std::fs::remove_file(\n            conversation\n                .leaf_socket\n                .as_ref()\n                .unwrap_or(&conversation.socket),\n        );"
+new = "        if conversation.leaf_socket.is_none() {\n            let _ = std::fs::remove_file(&conversation.socket);\n        }"
+
+[[mutation]]
+id = "pair-sockets-partly-removed"
+how = "組合行程收屍時只刪前台那個 socket"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "for socket in self.pair_sockets(composition.serial) {"
+new = "for socket in self.pair_sockets(composition.serial).into_iter().take(1) {"
+
+[[mutation]]
+id = "shutdown-kills-host"
+how = "停機時對宿主直接 SIGKILL，沒給它收尾"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "host.proc.begin_stop(now, self.args.eof_grace);\n                    true"
+new = "host.proc.kill_now();\n                    true"
+
+[[proof]]
+id = "rs11-094"
+test = "rs:tests/supervisor.rs > a_conversation_can_only_write_its_write_roots_its_tmpdir_and_sockets_in_the_run_dir"
+origin = "harness/native/sandbox-spawner/README.md:61"
+behavior = "對話行程寫得到的只有寫根、自己的暫存目錄，run 目錄只能建 socket"
+mutation = "run-dir-writable"
+why = "run 目錄裡建得了一般檔"
+at = "tests/supervisor.rs:6289"
+asserts = 19
+proved = "run 目錄的一般檔寫不進去"
+
+[[proof]]
+id = "rs11-095"
+test = "rs:tests/supervisor.rs > only_a_shared_root_thread_can_write_the_shared_dir_and_it_never_takes_a_warm_one"
+origin = "harness/native/sandbox-spawner/README.md:61"
+behavior = "只有共用根的 thread 寫得了共用目錄"
+mutation = "shared-dir-writable-for-all"
+why = "一般 thread 也寫得進共用目錄"
+at = "tests/supervisor.rs:6338"
+asserts = 6
+proved = "一般 thread 寫共用目錄回 EACCES"
+
+[[proof]]
+id = "rs11-096"
+test = "rs:tests/supervisor.rs > a_shared_root_thread_takes_the_slot_of_a_warm_conversation_when_full"
+origin = "harness/native/sandbox-spawner/README.md:61"
+behavior = "名額滿時共用根 thread 收掉預熱的行程讓位，自己起新的"
+mutation = "shared-never-takes-slot"
+why = "不讓位，old 拿到 capacity"
+at = "tests/supervisor.rs:6359"
+top = "tests/supervisor.rs:443"
+asserts = 4
+proved = "第 1 個：old 有 up"
+
+[[proof]]
+id = "rs11-097"
+test = "rs:tests/supervisor.rs > without_landlock_a_shared_root_thread_still_takes_the_warm_one"
+origin = "harness/native/sandbox-spawner/README.md:61"
+behavior = "沒有 Landlock 時共用根 thread 照拿預熱的"
+mutation = "shared-noted-without-landlock"
+why = "被記成共用根、另起一個"
+at = "tests/supervisor.rs:6383"
+asserts = 2
+proved = "第 1 個：拿到預熱的"
+
+[[proof]]
+id = "rs11-098"
+test = "rs:tests/supervisor.rs > without_the_shared_write_flag_a_shared_root_thread_still_takes_the_warm_one"
+origin = "harness/native/sandbox-spawner/README.md:61"
+behavior = "沒給 --shared-write 時共用根 thread 照拿預熱的"
+mutation = "shared-noted-without-flag"
+why = "另起一個"
+at = "tests/supervisor.rs:6403"
+asserts = 2
+proved = "第 1 個：拿到預熱的"
+
+[[proof]]
+id = "rs11-099"
+test = "rs:tests/supervisor.rs > a_shared_root_thread_does_not_take_a_warm_pair"
+origin = "harness/native/sandbox-spawner/README.md:61"
+behavior = "成對時共用根 thread 不拿預熱的一對"
+mutation = "shared-takes-warm-pair"
+why = "拿了預熱的一對"
+at = "tests/supervisor.rs:6421"
+asserts = 3
+proved = "第 1 個：up 是新的一對"
+
+[[proof]]
+id = "rs11-100"
+test = "rs:tests/supervisor.rs > without_a_shared_dir_the_flag_changes_nothing"
+origin = "harness/native/sandbox-spawner/README.md:61"
+behavior = "沒有共用目錄時 shared_root 旗標沒有作用"
+mutation = "shared-always-noted"
+why = "另起一個、沒拿預熱的"
+at = "tests/supervisor.rs:6431"
+asserts = 2
+proved = "第 2 個：拿到預熱的"
+
+[[proof]]
+id = "rs11-101"
+test = "rs:tests/supervisor.rs > the_tmpdir_goes_away_with_its_conversation"
+origin = "harness/native/sandbox-spawner/README.md:60"
+behavior = "對話行程結束時它的暫存目錄一起刪"
+mutation = "tmpdir-not-removed"
+why = "目錄留著"
+at = "tests/supervisor.rs:6447"
+asserts = 4
+proved = "最後一個：目錄不在了"
+
+[[proof]]
+id = "rs11-102"
+test = "rs:tests/supervisor.rs > an_old_kernel_abi_is_partial_audited_and_still_confines_writes"
+origin = "harness/native/sandbox-spawner/README.md:61"
+behavior = "舊 ABI 只有部分強制、寫稽核，仍擋住寫根外的寫入"
+mutation = "partial-abi-unconfined"
+why = "舊 ABI 下沒套規則，寫得到外面"
+at = "tests/supervisor.rs:6465"
+asserts = 2
+proved = "寫根外回 EACCES"
+
+[[proof]]
+id = "rs11-103"
+test = "rs:tests/supervisor.rs > an_unopenable_write_root_refuses_to_start_the_conversation"
+origin = "harness/native/sandbox-spawner/README.md:61"
+behavior = "寫根打不開時拒起對話行程，稽核寫明規則建不起來"
+mutation = "missing-write-root-skipped"
+why = "打不開的寫根被略過，行程照起"
+at = "tests/supervisor.rs:6484"
+asserts = 2
+proved = "稽核理由"
+
+[[proof]]
+id = "rs11-104"
+test = "rs:tests/supervisor.rs > paired_leaves_raise_oom_score_adj_and_nothing_else_moves"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:46"
+behavior = "成對時只有葉子調高 oom_score_adj，其他都不動"
+mutation = "oom-raised-for-every-child"
+why = "前台、宿主、組合行程也被調高"
+at = "tests/supervisor.rs:6557"
+top = "tests/supervisor.rs:6531"
+at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+asserts = 5
+proved = "輔助函式：其他行程沒被動到"
+
+[[proof]]
+id = "rs11-105"
+test = "rs:tests/supervisor.rs > unpaired_conversations_raise_oom_score_adj_and_nothing_else_moves"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:46"
+behavior = "不成對的對話行程調高 oom_score_adj"
+mutation = "oom-not-raised"
+why = "對話行程沒被調高"
+at = "tests/supervisor.rs:6583"
+top = "tests/supervisor.rs:6529"
+at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+asserts = 1
+proved = "輔助函式：對話行程是 800"
+
+[[proof]]
+id = "rs11-106"
+test = "rs:tests/supervisor.rs > an_inherited_oom_score_adj_above_the_constant_is_not_lowered"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:88"
+behavior = "繼承值高於常數時不往下蓋"
+mutation = "oom-inherited-lowered"
+why = "900 被蓋成 800"
+at = "tests/supervisor.rs:6601"
+asserts = 2
+proved = "葉子仍是 900"
+
+[[proof]]
+id = "rs11-107"
+test = "rs:tests/supervisor.rs > an_unwritable_oom_score_adj_is_announced_once_and_conversations_still_start"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:541"
+behavior = "寫不進 oom_score_adj 只宣告一次，對話照起"
+mutation = "oom-announced-per-spawn"
+why = "每起一個行程又宣告一次"
+at = "tests/supervisor.rs:6637"
+rows = 2
+asserts = 3
+proved = "稽核只有一行"
+
+[[proof]]
+id = "rs11-108"
+test = "rs:tests/supervisor.rs > nothing_is_left_after_a_released_conversation"
+origin = "harness/native/sandbox-spawner/README.md:60"
+behavior = "release 逐出之後不留任何行程、fd、檔案"
+mutation = "tmpdir-not-removed"
+why = "暫存目錄留著"
+at = "tests/supervisor.rs:6963"
+at_note = "斷言在 #[track_caller] 的輔助函式裡，回報在這一行"
+asserts = 1
+proved = "回到基線"
+
+[[proof]]
+id = "rs11-109"
+test = "rs:tests/supervisor.rs > nothing_is_left_after_an_idle_conversation_is_evicted"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:81"
+behavior = "閒置逐出之後整對收乾淨"
+mutation = "evicted-leaf-keeps-composition"
+why = "組合行程留著"
+at = "tests/supervisor.rs:6976"
+at_note = "斷言在 #[track_caller] 的輔助函式裡，回報在這一行"
+asserts = 1
+proved = "回到基線"
+
+[[proof]]
+id = "rs11-110"
+test = "rs:tests/supervisor.rs > a_killed_leaf_leaves_only_its_composition"
+origin = "harness/native/sandbox-spawner/README.md:113"
+behavior = "葉子死後只留組合行程，葉子的行程、pipe、socket、暫存目錄都收掉"
+mutation = "leaf-socket-not-removed"
+why = "葉子的 socket 檔留著"
+at = "tests/supervisor.rs:6986"
+at_note = "斷言在 #[track_caller] 的輔助函式裡，回報在這一行"
+asserts = 8
+proved = "葉子的東西收乾淨"
+
+[[proof]]
+id = "rs11-111"
+test = "rs:tests/supervisor.rs > nothing_is_left_after_a_leafless_composition_is_collected"
+origin = "harness/native/sandbox-spawner/README.md:115"
+behavior = "沒有葉子的組合行程被收後什麼都不留"
+mutation = "pair-sockets-partly-removed"
+why = "組合行程的 socket 檔留著"
+at = "tests/supervisor.rs:7021"
+at_note = "斷言在 #[track_caller] 的輔助函式裡，回報在這一行"
+asserts = 1
+proved = "回到基線"
+
+[[proof]]
+id = "rs11-112"
+test = "rs:tests/supervisor.rs > nothing_is_left_after_a_killed_composition"
+origin = "harness/native/sandbox-spawner/README.md:116"
+behavior = "組合行程被殺後整對收乾淨"
+mutation = "pair-sockets-partly-removed"
+why = "被殺的組合行程自己清不了 socket，監督行程又沒刪"
+at = "tests/supervisor.rs:7029"
+at_note = "斷言在 #[track_caller] 的輔助函式裡，回報在這一行"
+asserts = 1
+proved = "回到基線"
+
+[[proof]]
+id = "rs11-113"
+test = "rs:tests/supervisor.rs > nothing_is_left_after_shutdown"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:72"
+behavior = "停機後不留行程與執行目錄的檔"
+mutation = "shutdown-kills-host"
+why = "宿主被 SIGKILL，來不及刪 host.sock"
+at = "tests/supervisor.rs:7037"
+at_note = "斷言在 #[track_caller] 的輔助函式裡，回報在這一行"
+asserts = 1
+proved = "沒有剩下的行程與檔"
