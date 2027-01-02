@@ -1009,3 +1009,201 @@ proved = "唯一的斷言"
 [[note]]
 run = "ts-04-0029"
 why = "紅在 `at`，但改壞多了字面值 `refine` 而沒寫 `literal_note`，`check.py` 不收。補上理由重跑，改壞沒動"
+
+# ── kernel-conformance.integration.batch1.test.ts ──
+
+[[mutation]]
+id = "echo-not-registered"
+how = "echo 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-echo/src/index.ts"
+old = "handles.tools.register(createEchoTool(config.prefix));"
+new = "void createEchoTool(config.prefix);"
+
+[[mutation]]
+id = "diagram-not-registered"
+how = "diagram 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-diagram/src/index.ts"
+old = "handles.tools.register(createDiagramTool());"
+new = "void createDiagramTool();"
+
+[[mutation]]
+id = "memory-not-registered"
+how = "memory 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-memory/src/index.ts"
+old = "for (const source of config.sources) handles.memory.addSource(source);"
+new = "for (const source of config.sources) void source;"
+
+[[mutation]]
+id = "ask-user-not-registered"
+how = "ask-user 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-ask-user/src/index.ts"
+old = "    handles.tools.register(\n      createAskUserTool"
+new = "    void (\n      createAskUserTool"
+
+[[mutation]]
+id = "agent-instructions-not-registered"
+how = "agent-instructions 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-agent-instructions/src/index.ts"
+old = "    handles.agentLoop.preStep(\n"
+new = "    [].push(\n"
+
+[[mutation]]
+id = "time-context-not-registered"
+how = "time-context 的 `apply` 漏了把東西登記出去"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-time-context/src/index.ts"
+old = "    handles.agentLoop.preStep(\n"
+new = "    [].push(\n"
+
+[[mutation]]
+id = "leaf-gives-every-handle"
+how = "葉子薄層不照內核指名給，手上有工廠的 handle 全給插件"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = "for (const name of new Set([...handleNames, 'log', ...events])) {"
+new = "for (const name of new Set([...handleNames, ...Object.keys(this.#options.handles), 'log', ...events])) {"
+
+[[mutation]]
+id = "conf-row-not-named"
+how = "套件記失敗時漏了帶列名"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "failures.push({ check, message: `列 ${target.row}：${message}` });"
+new = "failures.push({ check, message });"
+
+[[mutation]]
+id = "hooks-schema-identity-not-checked"
+how = "宣告的 hook schema 是不是 `HOOKS` 那一份沒有比"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance-hooks.ts"
+old = "if (contract !== known[name]) {"
+new = "if (known[name] === undefined) {"
+
+[[mutation]]
+id = "conf-residue-only-shrink"
+how = "卸載後只查活資源有沒有變少，多出來沒收回的放過"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-conformance.ts"
+old = "if (after !== before)"
+new = "if (after < before)"
+
+[[proof]]
+id = "b1-1"
+test = "ts:src/kernel-conformance.integration.batch1.test.ts > 批 1 的新一致性套件：真的內核加真的葉子（#3409） > echo（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "echo 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "echo 這一顆插件"
+mutation = "echo-not-registered"
+why = "echo 什麼都沒登記出去，`unload` 格紅，`failures` 不是空的；同一個宣告別的插件不受影響"
+at = "src/kernel-conformance.integration.batch1.test.ts:150"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b1-2"
+test = "ts:src/kernel-conformance.integration.batch1.test.ts > 批 1 的新一致性套件：真的內核加真的葉子（#3409） > diagram（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "diagram 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "diagram 這一顆插件"
+mutation = "diagram-not-registered"
+why = "diagram 什麼都沒登記出去，`unload` 格紅，`failures` 不是空的；同一個宣告別的插件不受影響"
+at = "src/kernel-conformance.integration.batch1.test.ts:150"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b1-3"
+test = "ts:src/kernel-conformance.integration.batch1.test.ts > 批 1 的新一致性套件：真的內核加真的葉子（#3409） > memory（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "memory 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "memory 這一顆插件"
+mutation = "memory-not-registered"
+why = "memory 什麼都沒登記出去，`unload` 格紅，`failures` 不是空的；同一個宣告別的插件不受影響"
+at = "src/kernel-conformance.integration.batch1.test.ts:150"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b1-4"
+test = "ts:src/kernel-conformance.integration.batch1.test.ts > 批 1 的新一致性套件：真的內核加真的葉子（#3409） > ask-user（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "ask-user 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "ask-user 這一顆插件"
+mutation = "ask-user-not-registered"
+why = "ask-user 什麼都沒登記出去，`unload` 格紅，`failures` 不是空的；同一個宣告別的插件不受影響"
+at = "src/kernel-conformance.integration.batch1.test.ts:150"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b1-5"
+test = "ts:src/kernel-conformance.integration.batch1.test.ts > 批 1 的新一致性套件：真的內核加真的葉子（#3409） > agent-instructions（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "agent-instructions 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "agent-instructions 這一顆插件"
+mutation = "agent-instructions-not-registered"
+why = "agent-instructions 什麼都沒登記出去，`unload` 格紅，`failures` 不是空的；同一個宣告別的插件不受影響"
+at = "src/kernel-conformance.integration.batch1.test.ts:150"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b1-6"
+test = "ts:src/kernel-conformance.integration.batch1.test.ts > 批 1 的新一致性套件：真的內核加真的葉子（#3409） > time-context（contract: v2）十格全綠，而且真的跑了"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "time-context 過全部格子；其中掛上後要有活資源、卸載回到掛載前"
+feature = "time-context 這一顆插件"
+mutation = "time-context-not-registered"
+why = "time-context 什麼都沒登記出去，`unload` 格紅，`failures` 不是空的；同一個宣告別的插件不受影響"
+at = "src/kernel-conformance.integration.batch1.test.ts:150"
+asserts = 2
+proved = "第一個：沒有任何不合格"
+
+[[proof]]
+id = "b1-7"
+test = "ts:src/kernel-conformance.integration.batch1.test.ts > 批 1 的新一致性套件：真的內核加真的葉子（#3409） > 突變：兩個會紅（卡的〈判斷表〉） > 把 tools 從 manifest 的 consumes 拿掉、apply 仍用 → 掛不上來，unload 紅"
+origin = "harness/apps/harness/src/kernel-conformance.ts:11"
+behavior = "插件只拿得到 manifest 宣告過的 handle，沒宣告卻用就掛不上來"
+mutation = "leaf-gives-every-handle"
+why = "沒宣告 tools 也拿得到，掛得上來，`unload` 格不紅"
+at = "src/kernel-conformance.integration.batch1.test.ts:165"
+asserts = 5
+proved = "第二個：unload 紅"
+
+[[proof]]
+id = "b1-8"
+test = "ts:src/kernel-conformance.integration.batch1.test.ts > 批 1 的新一致性套件：真的內核加真的葉子（#3409） > 突變：兩個會紅（卡的〈判斷表〉） > time-context 交出不合 schema 的注入訊息 → hooks-schema 紅並指名那一列"
+origin = "harness/apps/harness/src/kernel-conformance.ts:62"
+behavior = "失敗訊息指名那一列"
+mutation = "conf-row-not-named"
+why = "訊息裡沒有「列 time-context」"
+at = "src/kernel-conformance.integration.batch1.test.ts:199"
+asserts = 3
+proved = "第二個：指名那一列"
+
+[[proof]]
+id = "b1-9"
+test = "ts:src/kernel-conformance.integration.batch1.test.ts > 批 1 的新一致性套件：真的內核加真的葉子（#3409） > 突變：兩個會紅（卡的〈判斷表〉） > manifest 少宣告接了的 hook、或換成另一份 schema → hooks-schema 紅"
+origin = "docs/internals/plugin-contract.md:95"
+behavior = "宣告的 schema 不是 `hooks.ts` 那一份要紅"
+mutation = "hooks-schema-identity-not-checked"
+why = "換一份寬鬆的 schema 被放行，`loose.failures` 是空的"
+at = "src/kernel-conformance.integration.batch1.test.ts:219"
+asserts = 2
+proved = "第二個：換成另一份 schema"
+
+[[proof]]
+id = "b1-10"
+test = "ts:src/kernel-conformance.integration.batch1.test.ts > 批 1 的新一致性套件：真的內核加真的葉子（#3409） > 突變：兩個會紅（卡的〈判斷表〉） > dispose 漏收一個 effect（登記了卻沒交 disposer）→ unload 紅，指名活資源沒回到掛載前"
+origin = "harness/apps/harness/src/kernel-conformance.ts:15"
+behavior = "卸載後活資源沒回到掛載前，`unload` 紅"
+mutation = "conf-residue-only-shrink"
+why = "留下來沒收的那一份沒人報，`failures` 是空的"
+at = "src/kernel-conformance.integration.batch1.test.ts:245"
+asserts = 3
+proved = "第二個：只有 unload 紅"
