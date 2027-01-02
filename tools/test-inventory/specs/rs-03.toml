@@ -3098,10 +3098,10 @@ id = "m-7"
 test = "rs:host/tests/host.rs > calls::mcp::憑證太短_與同一個_header_寫兩次_照訊息改就連得上"
 origin = "harness/native/sandbox-spawner/host/src/mcp/named.rs:1"
 behavior = "同一個 header 寫兩次要講成重複"
-why = "訊息不是「寫了兩次」"
+why = "重複 header 的訊息沒講是寫了兩次"
 asserts = 5
 proved = "訊息含照著改的那一句；twice 那一筆"
-mutation = "repeated-header-not-caught-early"
+mutation = "repeated-header-message-drops-repeat"
 at = "host/tests/host.rs:2113"
 rows = 2
 
@@ -3207,10 +3207,10 @@ id = "m-12"
 test = "rs:host/tests/host.rs > calls::mcp::放棄之後_掛著的_open_不藏工具_帶額度的呼叫自己重連"
 origin = "harness/native/sandbox-spawner/host/src/mcp/pool.rs:16"
 behavior = "開著重連的放棄了不藏工具"
-why = "第二個 open 拿到 hidden"
+why = "放棄之後新的 open 拿到 hidden: true"
 asserts = 8
 proved = "放棄後 hidden 仍是 false"
-mutation = "giving-up-hides-tools"
+mutation = "open-reports-hidden-when-gave-up"
 at = "host/tests/host.rs:2296"
 
 [[mutation]]
@@ -4018,3 +4018,59 @@ proved = "日誌不含 FAKE-；proxy 那一筆"
 mutation = "proxy-scheme-error-echoes-url"
 at = "host/tests/host.rs:3905"
 rows = 7
+
+[[mutation]]
+id = "repeated-header-message-drops-repeat"
+how = "重複 header 的訊息只說衝突，沒說是同一個 header 寫了兩次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/config.rs"
+old = "是同一個 header 寫了兩次（名稱不分大小寫），請只留一個"
+new = "衝突，請只留一個"
+
+[[mutation]]
+id = "open-reports-hidden-when-gave-up"
+how = "open 的清單文件把放棄了的那一份也標成藏起"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/bridge.rs"
+old = "        hidden: shared.hidden() && (shared.listed().is_some() || !shared.enabled()),"
+new = "        hidden: shared.gave_up() || (shared.hidden() && (shared.listed().is_some() || !shared.enabled())),"
+
+[[note]]
+run = "rs-03-0175"
+why = "第一版改壞（代入前不查重複 header）仍綠：Server::parse 還有一道同樣的檢查。換成改訊息"
+
+[[note]]
+run = "rs-03-0180"
+why = "紅在輔助函式 read_pieces：第一條掛著的 open 收到藏起的通知，先於第二個 open。換一個只影響新 open 清單的改壞"
+
+[[note]]
+run = "rs-03-0174"
+why = "紅在 open_with 的「open 不該收尾」（組合行程被拒），是要驗的行為；回溯走進測試第 1905 行（同 rs-03-0001：工具認不出 `host/` 套件裡輔助函式的 panic），維持未證明"
+
+[[note]]
+run = "rs-03-0183"
+why = "紅在 open_with 的「open 不該收尾」（整列 server 被拒），是要驗的行為；回溯走進測試第 2201 行（同 rs-03-0001：工具認不出 `host/` 套件裡輔助函式的 panic），維持未證明"
+
+[[note]]
+run = "rs-03-0184"
+why = "紅在 open_with 的「open 不該收尾」（對話行程被拒），是要驗的行為；回溯走進測試第 2254 行（同 rs-03-0001：工具認不出 `host/` 套件裡輔助函式的 panic），維持未證明"
+
+[[note]]
+run = "rs-03-0181"
+why = "紅在 assert_settles 的「還一直在試」，是要驗的行為；回溯走進測試第 2396 行（同 rs-03-0001：工具認不出 `host/` 套件裡輔助函式的 panic），維持未證明"
+
+[[note]]
+run = "rs-03-0155"
+why = "紅在 assert_settles 的「還一直在試」，是要驗的行為；回溯走進測試第 2431 行（同 rs-03-0001：工具認不出 `host/` 套件裡輔助函式的 panic），維持未證明"
+
+[[note]]
+run = "rs-03-0186"
+why = "紅在 assert_settles 的「還一直在試」，是要驗的行為；回溯走進測試第 2484 行（同 rs-03-0001：工具認不出 `host/` 套件裡輔助函式的 panic），維持未證明"
+
+[[note]]
+run = "rs-03-0189"
+why = "紅在 assert_leader_stays_a_zombie 的 Reaping 比對（child_gone: false），是要驗的行為；斷言全在輔助函式（同 rs-03-0001：工具認不出 `host/` 套件裡輔助函式的 panic），維持未證明"
+
+[[note]]
+run = "rs-03-0187"
+why = "紅在 assert_leader_stays_a_zombie 的 Reaping 比對（領頭被自動收掉），是要驗的行為；斷言全在輔助函式（同 rs-03-0001：工具認不出 `host/` 套件裡輔助函式的 panic），維持未證明"
