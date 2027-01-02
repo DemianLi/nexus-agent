@@ -322,6 +322,7 @@ mutation = "body-without-newline-rejected"
 why = "空本文沒有換行，被多出的檢查拋成壞檔；別的向量都至少有一個換行"
 at = "src/session-log-vectors.test.ts:49"
 at_note = "這一行是測試呼叫讀盤的地方：向量要的是讀得起來，讀的時候拋錯就紅在這裡"
+top = "src/jsonl-session-store.ts:1241"
 asserts = 2
 proved = "讀盤讀得起來"
 
@@ -442,6 +443,7 @@ feature = "壞行之後的收尾信封也壞"
 mutation = "later-closer-needs-seq"
 why = "第二行只有 type，沒有 seq，不再算收尾，讀成零顆而不拋"
 at = "src/session-log-vectors.test.ts:52"
+literal_note = "number 是 typeof 的型別名，檢查對任何收尾行一樣，不認這個向量"
 asserts = 2
 proved = "拒絕那一支的 toThrow"
 
@@ -665,6 +667,7 @@ feature = "data 裡的超大數"
 mutation = "non-finite-data-rejected"
 why = "1e400 讀成 Infinity 被拒，零顆"
 at = "src/session-log-vectors.test.ts:58"
+literal_note = "number 是 typeof 的型別名；reviver 對每一個數字一樣判，不認這個向量"
 asserts = 2
 proved = "顆數與有效位元組的 toEqual"
 
@@ -948,6 +951,7 @@ feature = "字串裡的非法 UTF-8"
 mutation = "valid-bytes-from-decoded-string"
 why = "壞位元組解成 U+FFFD 佔三個位元組，多算兩個"
 at = "src/session-log-vectors.test.ts:58"
+literal_note = "utf8 是編碼名稱；每一行都這樣重算，不認這個向量"
 asserts = 2
 proved = "顆數與有效位元組的 toEqual"
 
@@ -1009,6 +1013,7 @@ mutation = "ignorable-flag-not-passed"
 why = "可忽略的那一顆也被拒，拋 unsupported"
 at = "src/session-log-vectors.test.ts:49"
 at_note = "這一行是測試呼叫讀盤的地方：向量要的是讀得起來，讀的時候拋錯就紅在這裡"
+top = "src/jsonl-session-store.ts:1295"
 asserts = 2
 proved = "讀盤讀得起來"
 
@@ -1050,6 +1055,7 @@ mutation = "unknown-kind-checked-without-seq"
 why = "沒有 seq 的那行被當成更新版的事件，拋 unsupported"
 at = "src/session-log-vectors.test.ts:49"
 at_note = "這一行是測試呼叫讀盤的地方：向量要的是讀得起來，讀的時候拋錯就紅在這裡"
+top = "src/jsonl-session-store.ts:1295"
 asserts = 2
 proved = "讀盤讀得起來"
 
@@ -1094,3 +1100,27 @@ proved = "第 2 個：接完的整個檔"
 [[note]]
 run = "ts-14-0024"
 why = "紅的原因正是預期的拋錯；我把位置寫成呼叫 parse() 的 :56，但堆疊最上面落在測試裡的是 parse 箭頭函式呼叫產品那一行 :49。三條同類的一起改成 :49 並重跑"
+
+[[note]]
+run = "ts-14-0025"
+why = "紅在 :49，錯由產品在 jsonl-session-store.ts:1241 拋出（多出的檢查那一行），漏寫 top，補上重跑"
+
+[[note]]
+run = "ts-14-0032"
+why = "紅在 :49，錯由產品的不認得種類那一關拋出，漏寫 top，補上重跑"
+
+[[note]]
+run = "ts-14-0055"
+why = "同 0032，漏寫 top，補上重跑"
+
+[[note]]
+run = "ts-14-0035"
+why = "紅如預期；check 要求為改壞裡的 number 補 literal_note，指紋改了，重跑"
+
+[[note]]
+run = "ts-14-0044"
+why = "同 0035"
+
+[[note]]
+run = "ts-14-0059"
+why = "紅如預期；check 要求為改壞裡的 utf8 補 literal_note，指紋改了，重跑"
