@@ -2015,6 +2015,8 @@ new = "for (const source of config.sources.slice(1)) handles.skillSources.addSou
 
 [[proof]]
 id = "pm-10"
+also_red = ["ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > skill-invocation：一輪腳本對話呼叫到它，內核判 Active"]
+also_red_why = "skill-invocation 這一案把 skills 列一起掛著才有技能可叫，來源沒登記它也紅；這一條紅在自己的技能清單斷言"
 test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459） > skills：一輪腳本對話呼叫到它，內核判 Active"
 origin = "harness/packages/nexus-plugin-skills/src/index.ts:2"
 behavior = "skills 列掛上後來源裡的技能列得出來"
@@ -2104,14 +2106,6 @@ old = "stageAdoption(scope, () => tree.adoptKernelTool(scope.plugin, tool, optio
 new = "stageAdoption(scope, () => {\n            tree.adoptKernelTool(scope.plugin, tool, options);\n            return () => {};\n          });"
 
 [[mutation]]
-id = "gate-release-noop"
-how = "卸載時函式閘門的登記沒有真的收回"
-[[mutation.edits]]
-path = "harness/apps/harness/src/kernel-leaf-host.ts"
-old = "          const gate = tree.authorizeKernelGate(scope.plugin, { listener });\n          return stageAdoption(scope, () => tree.adoptKernelGate(scope.plugin, gate));"
-new = "          const gate = tree.authorizeKernelGate(scope.plugin, { listener });\n          return stageAdoption(scope, () => {\n            tree.adoptKernelGate(scope.plugin, gate);\n            return () => {};\n          });"
-
-[[mutation]]
 id = "result-release-noop"
 how = "卸載時結果觀察者沒有真的收回"
 [[mutation.edits]]
@@ -2172,18 +2166,6 @@ asserts = 16
 proved = "工具消失"
 also_red = ["ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > submit-record：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > ask-user：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > todo：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失", "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > present：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"]
 also_red_why = "這一類登記走同一段收回，一起紅的都是登記了同一類的插件；這一條登記的正是這一類，紅在自己那一類的收回斷言"
-
-[[proof]]
-id = "pu-2"
-test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > submit-record：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
-origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
-behavior = "列收掉之後它登記的東西從樹上收回"
-feature = "submit-record"
-mutation = "gate-release-noop"
-why = "閘門還掛著；只有它登記函式閘門"
-at = "src/kernel-leaf.integration.plugins.test.ts:814"
-asserts = 16
-proved = "閘門收回"
 
 [[proof]]
 id = "pu-3"
@@ -2330,3 +2312,31 @@ asserts = 16
 proved = "投影收回"
 also_red = ["ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > token-meter：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"]
 also_red_why = "這一類登記走同一段收回，一起紅的都是登記了同一類的插件；這一條登記的正是這一類，紅在自己那一類的收回斷言"
+
+[[mutation]]
+id = "gate-rules-release-noop"
+how = "卸載時閘門規則的登記沒有真的收回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "          const gate = tree.authorizeKernelGate(scope.plugin, { ruleSet });\n          return stageAdoption(scope, () => tree.adoptKernelGate(scope.plugin, gate));"
+new = "          const gate = tree.authorizeKernelGate(scope.plugin, { ruleSet });\n          return stageAdoption(scope, () => {\n            tree.adoptKernelGate(scope.plugin, gate);\n            return () => {};\n          });"
+
+[[proof]]
+id = "pu-2"
+test = "ts:src/kernel-leaf.integration.plugins.test.ts > 各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459） > submit-record：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失"
+origin = "harness/apps/harness/src/kernel-leaf-host.ts:102"
+behavior = "列收掉之後它登記的東西從樹上收回"
+feature = "submit-record"
+mutation = "gate-rules-release-noop"
+why = "閘門還掛著；名冊裡只有它登記閘門"
+at = "src/kernel-leaf.integration.plugins.test.ts:814"
+asserts = 16
+proved = "閘門收回"
+
+[[note]]
+run = "ts-05-0105"
+why = "submit-record 的閘門是用 gateRules 登記的，弄壞函式閘門那條收回碰不到它，仍綠。改弄壞 gateRules 的收回"
+
+[[note]]
+run = "ts-05-0125"
+why = "紅在預期的行，但 skill-invocation 那一案也跟著紅（它把 skills 一起掛著），規格沒寫 also_red，補上後重跑"
