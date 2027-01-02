@@ -164,25 +164,23 @@ proved = "第 4 個：子的 authorize 回 Expired"
 # ── kernel_graph_log.rs ──
 
 [[mutation]]
-id = "unwire-not-logged"
-how = "unwire 拿掉接線卻沒記一筆 Unwired"
+id = "bound-not-logged"
+how = "綁定時漏記 Bound"
 [[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
-old = "        if removed {\n            self.graph_log.append(GraphChange::Unwired {\n                consumer,\n                service: service.to_string(),\n            });\n"
-new = "        if removed {\n"
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                self.graph_log.append(GraphChange::Bound {\n                    consumer: id,\n                    service,\n                    provider,\n                    uid,\n                });"
+new = "                let _ = (service, provider);"
 
 [[proof]]
 id = "gl-1"
 test = "rs:host/tests/kernel_graph_log.rs > every_graph_change_is_one_entry_and_replay_rebuilds_the_graph"
 origin = "docs/internals/kernel-semantics.md:62"
-behavior = "接線的每次變動都追加一筆，重放紀錄等於當下的圖"
-mutation = "unwire-not-logged"
-why = "unwire 後紀錄裡接線還在，重放出來多一條"
-at = "host/tests/kernel_graph_log.rs:132"
-top = "host/tests/kernel_graph_log.rs:88"
-at_note = "第 132 行呼叫 assert_replay_matches，斷言在輔助函式第 88 行，就是「重放等於當下的圖」"
+behavior = "綁定圖的每次變動都追加一筆紀錄"
+mutation = "bound-not-logged"
+why = "綁定發生了，紀錄裡沒有 Bound"
+at = "host/tests/kernel_graph_log.rs:109"
 asserts = 8
-proved = "最後一次重放比對（unwire 之後）"
+proved = "第 2 個：紀錄裡有綁定那一筆（重放比對寫在輔助函式，工具認不出位置，沒用它證明）"
 
 [[mutation]]
 id = "unsubscribe-not-logged"
@@ -223,44 +221,55 @@ asserts = 3
 proved = "第 2 個：圖上沒有訂閱"
 
 [[mutation]]
-id = "released-wires-not-logged"
-how = "fiber 收掉時一起清掉的接線沒記 Unwired"
+id = "unbound-not-logged-on-unload"
+how = "消費者卸完解除綁定時漏記 Unbound"
 [[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
-old = "        for w in gone {\n            self.graph_log.append(GraphChange::Unwired {\n                consumer: w.consumer,\n                service: w.service,\n            });\n        }"
-new = "        drop(gone);"
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                self.graph_log.append(GraphChange::Unbound {\n                    consumer: id,\n                    service,\n                });\n                imp.dependents"
+new = "                let _ = service;\n                imp.dependents"
 
 [[proof]]
 id = "gl-4"
 test = "rs:host/tests/kernel_graph_log.rs > unbinding_and_released_wires_are_logged_so_replay_stays_equal"
 origin = "docs/internals/kernel-semantics.md:62"
-behavior = "消費者收掉時清掉的接線也記進紀錄，重放仍等於當下的圖"
-mutation = "released-wires-not-logged"
-why = "圖上接線清掉了，重放出來還在"
-at = "host/tests/kernel_graph_log.rs:194"
-top = "host/tests/kernel_graph_log.rs:88"
-at_note = "第 194 行呼叫 assert_replay_matches，斷言在輔助函式第 88 行"
+behavior = "消費者收掉時的解除綁定記進紀錄"
+mutation = "unbound-not-logged-on-unload"
+why = "綁定從圖上消失，紀錄裡沒有任何 Unbound"
+at = "host/tests/kernel_graph_log.rs:190"
 asserts = 3
-proved = "重放比對"
+proved = "第 3 個：紀錄裡有 Unbound（接線那一半只有重放比對看得到，斷言在輔助函式，工具認不出位置）"
 
 [[mutation]]
-id = "log-newest-first"
-how = "紀錄往前面插，舊的筆位置跟著往後移"
+id = "log-compacts-removed-edges"
+how = "解除綁定與註銷訂閱時把原本那一筆從紀錄裡刪掉（當成壓縮），不追加"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/graph.rs"
-old = "        self.entries.push(GraphEntry { seq, change });"
-new = "        self.entries.insert(0, GraphEntry { seq, change });"
+old = "        let seq = self.entries.len() as u64 + 1;\n"
+new = """        match &change {
+            GraphChange::Unbound { consumer: c, service: s } => {
+                self.entries.retain(|e| !matches!(&e.change, GraphChange::Bound { consumer, service, .. } if consumer == c && service == s));
+                return;
+            }
+            GraphChange::Unsubscribed { id: gone } => {
+                self.entries.retain(|e| !matches!(&e.change, GraphChange::Subscribed { id, .. } if id == gone));
+                return;
+            }
+            _ => {}
+        }
+        let seq = self.entries.len() as u64 + 1;
+"""
 
 [[proof]]
 id = "gl-5"
 test = "rs:host/tests/kernel_graph_log.rs > the_log_only_grows_and_earlier_entries_never_change"
 origin = "docs/internals/kernel-semantics.md:62"
-behavior = "紀錄只往後追加，早先的筆原樣留在原位"
-mutation = "log-newest-first"
-why = "後來的紀錄開頭是新的筆，跟先前那一份的前綴不同"
-at = "host/tests/kernel_graph_log.rs:205"
+behavior = "紀錄只增不減，早先的筆原樣留著"
+mutation = "log-compacts-removed-edges"
+verdict = "uncertain"
+why = "名稱講兩件事，只證明得到一半。「只增」看得見：刪舊筆讓最後的長度變短（第 209 行紅）。「早先的筆不改」沒有守住：first 在只掛提供者時取，那時紀錄是空的，第 205 行比的是兩個空切片；改成往前面插（rs-05-0016）整條仍綠"
+at = "host/tests/kernel_graph_log.rs:209"
 asserts = 3
-proved = "第 2 個：舊的筆原樣"
+proved = "第 3 個：紀錄沒變短"
 
 [[mutation]]
 id = "subscribed-logged-twice"
@@ -363,3 +372,15 @@ why = "封住後 ca 還沒 run、仍是 Pending，照樣被列"
 at = "host/tests/kernel_graph_log.rs:325"
 asserts = 3
 proved = "第 3 個：封住當下只列 cb"
+
+[[note]]
+run = "rs-05-0014"
+why = "紅在輔助函式 assert_replay_matches（第 88 行，由第 132 行呼叫），但 host 套件的回溯路徑是 tests/…，工具拿 host/tests/… 比，認不出測試本體的行。改用紅在本體斷言的改壞（bound-not-logged）"
+
+[[note]]
+run = "rs-05-0016"
+why = "往前面插整條仍綠：first 取在只掛提供者之後，紀錄是空的，第 205 行的前綴比對恆成立。早先的筆不改沒有被守住"
+
+[[note]]
+run = "rs-05-0018"
+why = "同 rs-05-0014：紅在輔助函式（由第 194 行呼叫），工具認不出本體的行。改用紅在第 190 行的改壞（unbound-not-logged-on-unload）"
