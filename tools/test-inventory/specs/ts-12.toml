@@ -639,11 +639,11 @@ new = "        throw new Error(\n          plugins.some((row) => row.id === rule
 
 [[mutation]]
 id = "containment-check-ignores-workspace"
-how = "圍堵必備檢查忘了只在有 --workspace 時做"
+how = "清單必備列的檢查忘了只在有 --workspace 時做"
 [[mutation.edits]]
 path = "harness/apps/harness/src/assembly-root.ts"
-old = "if (workspaceRoot !== undefined && !(rowsMissing && kernelRowsPending)) {"
-new = "if (!(rowsMissing && kernelRowsPending)) {"
+old = "  if (workspaceRoot !== undefined) {\n    for (const rule of ROW_RULES) {"
+new = "  if (true) {\n    for (const rule of ROW_RULES) {"
 
 [[mutation]]
 id = "backend-mode-snapshot"
@@ -791,12 +791,12 @@ test = "ts:src/sandbox-policy.test.ts > sandbox-policy 是清單上的一列（#
 origin = "docs/reference/plugins.md:66"
 behavior = "沒有 --workspace 時可以關掉這一列，照樣起得來"
 mutation = "containment-check-ignores-workspace"
-why = "沒圍堵的組裝也要求服務，createCliAgent 拋"
+why = "沒有 --workspace、關掉 sandbox-policy 那一列的組裝被必備列檢查擋下，createCliAgent 拋"
 at = "src/sandbox-policy.test.ts:157"
 asserts = 1
 proved = "起得來（createCliAgent 不拋）"
 at_note = "紅在組裝本身拋錯，這條驗的就是起得來"
-top = "src/assembly-root.ts:1433"
+top = "src/assembly-root.ts:1214"
 
 [[proof]]
 id = "po-10"
@@ -1019,6 +1019,7 @@ why = "fence 已換、提示句還是 workspace-write"
 at = "src/sandbox-mode.test.ts:99"
 asserts = 6
 proved = "第 5 個：提示句換成 read-only"
+literal_note = "workspace-write 是產品的預設模式名，提示句拿起始值時的後備值，不是認這個案例"
 
 [[proof]]
 id = "md-2"
@@ -1092,3 +1093,11 @@ why = "行號算錯：寫規格時用串接多個檔的行號，少扣前面檔�
 [[note]]
 run = "ts-12-0056"
 why = "行號算錯：寫規格時用串接多個檔的行號，少扣前面檔案的行數。要驗的斷言沒換，改成它在本檔的行號後重跑"
+
+[[note]]
+run = "ts-12-0066"
+why = "紅在預期行，但改壞讓任何沒有 workspace 的組裝都起不來，沒打在「關掉這一列」上；換成必備列檢查不分有沒有 workspace，只有關掉這一列才被擋"
+
+[[note]]
+run = "ts-12-0060"
+why = "紅在預期行；補 literal_note 後重跑"
