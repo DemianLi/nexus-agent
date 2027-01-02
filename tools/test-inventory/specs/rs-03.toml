@@ -357,3 +357,442 @@ why = "第一版改壞是沒寫鍵的 `:` 不算空鍵：那一筆整份被收�
 [[note]]
 run = "rs-03-0019"
 why = "紅在 373，但改壞用了測試裡也有的錯誤碼字串，規格沒寫 literal_note；補寫後規格變了，重跑"
+
+# ── composition_kernel.rs（前段）──
+
+[[mutation]]
+id = "apply-era-off-by-one"
+how = "發 apply 時帶的世代號比現在多一"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = '''
+            let era = x.era;
+            x.rows.insert(row, Slot::Applying(seq));'''
+new = '''
+            let era = x.era + 1;
+            x.rows.insert(row, Slot::Applying(seq));'''
+
+[[proof]]
+id = "ck-1"
+test = "rs:host/tests/composition_kernel.rs > the_row_is_applied_with_its_identity_and_attach_waits_for_it"
+origin = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs:6"
+behavior = "指令帶現在葉子的世代號，跟 `begin` 給的一致"
+why = "apply 帶的世代是 2，begin 給的是 1"
+asserts = 5
+proved = "apply 的世代等於 begin 的世代"
+mutation = "apply-era-off-by-one"
+at = "host/tests/composition_kernel.rs:185"
+
+[[mutation]]
+id = "loading-row-counts-as-settled"
+how = "判收斂時把還在掛（Loading）的列也算停下來了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        Health::Waiting { missing } => !missing.is_empty(),
+        Health::Loading | Health::Unloading | Health::Disposed => false,'''
+new = '''
+        Health::Waiting { missing } => !missing.is_empty(),
+        Health::Loading => true,
+        Health::Unloading | Health::Disposed => false,'''
+
+[[proof]]
+id = "ck-2"
+test = "rs:host/tests/composition_kernel.rs > attach_does_not_go_out_while_the_row_is_still_applying"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:27"
+behavior = "帶 `--tree` 時 `attach` 要等期望樹收斂；還在 apply 的列不算"
+why = "apply 一送出就接著送 attach，葉子在回報前收到它"
+asserts = 3
+proved = "apply 回報之前沒有別的指令"
+mutation = "loading-row-counts-as-settled"
+at = "host/tests/composition_kernel.rs:215"
+at_note = "這一行是迴圈裡收到指令就 panic，就是「不該在這時送」的斷言"
+
+[[mutation]]
+id = "missing-provider-never-settles"
+how = "缺提供者而停在等待的列永遠不算收斂"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        Health::Waiting { missing } => !missing.is_empty(),'''
+new = '''
+        Health::Waiting { missing } => missing.is_empty(),'''
+
+[[proof]]
+id = "ck-3"
+test = "rs:host/tests/composition_kernel.rs > a_row_whose_provider_is_missing_waits_and_does_not_hold_attach_forever"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:13"
+behavior = "缺服務的列停在等待，不拋；它不擋住 attach"
+why = "attach 一直沒來，葉子等不到"
+asserts = 3
+proved = "等到 attach（在 leaf.call 裡驗）"
+mutation = "missing-provider-never-settles"
+at = "host/tests/composition_kernel.rs:239"
+at_note = "這一行叫 leaf.call(\"attach\")，裡面的斷言是「下一個呼叫要是 attach」"
+
+[[mutation]]
+id = "revoke-keeps-era"
+how = "換葉子時換了憑證、清了期望，漏了把世代號加一"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = '''
+            x.era += 1;
+'''
+new = '''
+'''
+
+[[proof]]
+id = "ck-4"
+test = "rs:host/tests/composition_kernel.rs > a_report_from_the_dead_era_is_dropped_and_the_new_era_applies_again"
+origin = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs:12"
+behavior = "葉子重起時 `era` 加一，舊世代的回報從此過時"
+why = "新葉子拿到的世代跟舊的一樣"
+asserts = 6
+proved = "世代往前"
+mutation = "revoke-keeps-era"
+at = "host/tests/composition_kernel.rs:262"
+
+[[mutation]]
+id = "wind-down-does-not-wait"
+how = "收尾時發了 dispose 就走，不等葉子回報"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+            if kernel.quiet() || now >= until {'''
+new = '''
+            if kernel.quiet() || now >= until || true {'''
+
+[[proof]]
+id = "ck-5"
+test = "rs:host/tests/composition_kernel.rs > closing_stdin_disposes_the_row_on_the_leaf_before_the_composition_exits"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:37"
+behavior = "stdin EOF：先對葉子發 `dispose`、等回報再結束"
+why = "沒等葉子收完就結束，葉子回報時橋已經關了"
+asserts = 2
+proved = "結束碼 0"
+mutation = "wind-down-does-not-wait"
+at = "host/tests/composition_kernel.rs:297"
+
+[[mutation]]
+id = "first-sigterm-not-drained"
+how = "收尾前沒把第一次 SIGTERM 的位元組讀掉，收尾迴圈把它當成第二次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+        if term_seen {
+            let mut sink = [0u8; 16];
+            let _ = self.term.read(&mut sink);
+        }'''
+new = '''
+        let _ = term_seen;'''
+
+[[proof]]
+id = "ck-6"
+test = "rs:host/tests/composition_kernel.rs > the_first_sigterm_waits_for_the_leaf_to_dispose"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:37"
+behavior = "第一次 SIGTERM 只開始收尾，要等葉子回報；同一個訊號不能算兩次"
+why = "dispose 一送出行程就結束了"
+asserts = 3
+proved = "300 ms 後行程還在"
+mutation = "first-sigterm-not-drained"
+at = "host/tests/composition_kernel.rs:322"
+
+[[mutation]]
+id = "second-sigterm-ignored"
+how = "收尾期間收到 SIGTERM 只記一行，漏了提前結束"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+                say!("收尾期間又收到 SIGTERM，不等了");
+                return;'''
+new = '''
+                say!("收尾期間又收到 SIGTERM，不等了");
+                let mut sink = [0u8; 16];
+                let _ = self.term.read(&mut sink);'''
+
+[[proof]]
+id = "ck-7"
+test = "rs:host/tests/composition_kernel.rs > a_sigterm_during_wind_down_ends_it_without_waiting_for_the_leaf"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:38"
+behavior = "收尾期間再收到 SIGTERM 就不等了"
+why = "等滿 5 秒時限才結束"
+asserts = 4
+proved = "結束時間短於收尾上限"
+mutation = "second-sigterm-ignored"
+at = "host/tests/composition_kernel.rs:353"
+
+[[mutation]]
+id = "bad-tree-exit-1"
+how = "--tree 讀不過時用一般錯誤的結束碼 1"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+            say!("--tree 不合：{err}\n用法：{USAGE}");
+            return 2;'''
+new = '''
+            say!("--tree 不合：{err}\n用法：{USAGE}");
+            return 1;'''
+
+[[proof]]
+id = "ck-8"
+test = "rs:host/tests/composition_kernel.rs > a_tree_file_that_does_not_parse_stops_the_start_with_exit_2"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:14"
+behavior = "`--tree` 讀不過就不起來，結束碼 2"
+why = "結束碼 1"
+asserts = 1
+proved = "唯一的斷言"
+mutation = "bad-tree-exit-1"
+at = "host/tests/composition_kernel.rs:361"
+
+[[mutation]]
+id = "tree-replied-on-accept"
+how = "提交一被接受就回 tree，不等切換與收斂"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+                self.replaced = self.core.view().replaced_by_commit();
+                self.watch_from(now);'''
+new = '''
+                self.replaced = self.core.view().replaced_by_commit();
+                self.watch_from(now);
+                self.settle_tree(Ok(json!({ "rows": {} })));'''
+
+[[proof]]
+id = "ck-9"
+test = "rs:host/tests/composition_kernel.rs > a_tree_message_adds_a_row_and_replies_once_it_is_active"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:22"
+behavior = "`tree` 在切換後收斂了才回"
+why = "改壞後仍綠：測試只看回覆成功與收到過哪些指令，沒有斷言回覆跟 apply 回報的先後"
+asserts = 2
+proved = "無：「等 Active 才回」這一半改壞後仍綠"
+mutation = "tree-replied-on-accept"
+verdict = "uncertain"
+
+[[mutation]]
+id = "early-tree-refused"
+how = "握手前到的 tree 沒留著，直接當內核還沒跑回錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        if matches!(self.core, Core::Booting(_)) && !self.loaded {'''
+new = '''
+        if false && !self.loaded {'''
+
+[[proof]]
+id = "ck-10"
+test = "rs:host/tests/composition_kernel.rs > a_tree_message_that_arrives_before_the_begin_reply_waits_for_the_handshake"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:36"
+behavior = "比 `begin` 回覆先到的 `tree` 先留著，第一次填樹之後處理"
+why = "回錯，不是成功的名單"
+asserts = 3
+proved = "回覆是成功的名單"
+mutation = "early-tree-refused"
+at = "host/tests/composition_kernel.rs:559"
+
+[[mutation]]
+id = "second-tree-wrong-code"
+how = "第二則 tree 擋下時回一般服務錯誤碼"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+            refuse(pair, ErrorCode::Busy, "上一則 tree 還沒回".to_string());'''
+new = '''
+            refuse(pair, ErrorCode::ServiceError, "上一則 tree 還沒回".to_string());'''
+
+[[proof]]
+id = "ck-11"
+test = "rs:host/tests/composition_kernel.rs > a_second_tree_message_while_one_waits_for_the_handshake_is_busy"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:36"
+behavior = "留著一則時再來的回 `busy`"
+why = "第二則回 service_error"
+asserts = 4
+proved = "第二則的錯誤碼是 busy"
+mutation = "second-tree-wrong-code"
+at = "host/tests/composition_kernel.rs:580"
+
+[[mutation]]
+id = "spec-cache-never-reused"
+how = "manifest 沒變也每次建一份新的 Spec，提交認不出是同一列"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+            Some((manifest, spec)) if *manifest == def.manifest => Arc::clone(spec),'''
+new = '''
+            Some((manifest, spec)) if *manifest == def.manifest && false => Arc::clone(spec),'''
+
+[[proof]]
+id = "ck-12"
+test = "rs:host/tests/composition_kernel.rs > an_identical_tree_message_touches_nothing"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:22"
+behavior = "內容一樣的 `tree` 不動任何一列"
+why = "同樣的清單卻又掛又收"
+asserts = 3
+proved = "第二次沒有指令"
+mutation = "spec-cache-never-reused"
+at = "host/tests/composition_kernel.rs:596"
+
+[[mutation]]
+id = "old-disposed-before-new"
+how = "提交時就先收舊列，不等候選起來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = '''
+        self.carry_wires(&plan.rebuilt, &successors, &doomed);'''
+new = '''
+        self.carry_wires(&plan.rebuilt, &successors, &doomed);
+        for old in &doomed {
+            self.request_dispose(*old);
+        }'''
+
+[[proof]]
+id = "ck-13"
+test = "rs:host/tests/composition_kernel.rs > a_changed_config_mounts_a_new_row_first_and_only_then_disposes_the_old_one"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:22"
+behavior = "換設定時新列先掛起來，切換之後才收舊的"
+why = "dispose 舊列跑到 apply 新列前面"
+asserts = 2
+proved = "指令的順序"
+mutation = "old-disposed-before-new"
+at = "host/tests/composition_kernel.rs:605"
+
+[[mutation]]
+id = "commit-failure-replied-ok"
+how = "提交失敗也回成功的空名單"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+                    self.settle_tree(Err(service_error(error)));'''
+new = '''
+                    let _ = error;
+                    self.settle_tree(Ok(json!({ "rows": {} })));'''
+
+[[proof]]
+id = "ck-14"
+test = "rs:host/tests/composition_kernel.rs > a_candidate_the_leaf_refuses_fails_the_message_and_leaves_the_old_row_alone"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:21"
+behavior = "候選沒能起來就回 `service_error`"
+why = "葉子拒掛，tree 卻回成功"
+asserts = 4
+proved = "回覆是錯"
+mutation = "commit-failure-replied-ok"
+at = "host/tests/composition_kernel.rs:621"
+
+[[mutation]]
+id = "tree-unknown-field-ignored"
+how = "tree 的 payload 多了不認得的頂層欄位也照收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        if !known {
+            refuse('''
+new = '''
+        if !known && false {
+            refuse('''
+
+[[proof]]
+id = "ck-15"
+test = "rs:host/tests/composition_kernel.rs > a_tree_message_with_an_unknown_field_or_a_bad_row_or_host_is_refused"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:18"
+behavior = "`tree` 只收 `rows` 與 `host`，其他欄位拒收"
+why = "帶 extra 欄位的那一筆被收下"
+asserts = 2
+proved = "該被拒；第一筆（多餘欄位）"
+mutation = "tree-unknown-field-ignored"
+at = "host/tests/composition_kernel.rs:647"
+rows = 6
+
+[[mutation]]
+id = "take-skips-authorize"
+how = "取用宿主服務只看列在不在，不問內核授權"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        let outcome = self.core.kernel().authorize(fiber, service, "take");'''
+new = '''
+        let _ = fiber;
+        let outcome: Result<(), String> = Ok(());'''
+
+[[proof]]
+id = "ck-16"
+test = "rs:host/tests/composition_kernel.rs > every_mcp_interface_is_taken_when_declared_and_denied_when_not"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:640"
+behavior = "沒宣告 `provider: host` 的服務不能取"
+why = "沒宣告的列也取得到"
+asserts = 6
+proved = "沒宣告要被拒；第一個服務"
+mutation = "take-skips-authorize"
+at = "host/tests/composition_kernel.rs:719"
+rows = 5
+
+[[mutation]]
+id = "unknown-service-allowed"
+how = "不認得的服務名當成不需授權，直接放行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+        if !HOST_SERVICES.iter().any(|(name, _)| *name == service) {
+            fail('''
+new = '''
+        if !HOST_SERVICES.iter().any(|(name, _)| *name == service) {
+            let _ = pair.finish(id, Ok(Value::Null));
+            return;
+        }
+        if false {
+            fail('''
+
+[[proof]]
+id = "ck-17"
+test = "rs:host/tests/composition_kernel.rs > a_service_that_is_not_a_host_interface_is_denied_even_to_a_row_that_declares_it"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:12"
+behavior = "只認宿主服務表上的名字"
+why = "表外的服務被放行"
+asserts = 2
+proved = "該被拒"
+mutation = "unknown-service-allowed"
+at = "host/tests/composition_kernel.rs:745"
+
+[[mutation]]
+id = "unhosted-provider-declaration-accepted"
+how = "manifest 宣告宿主提供、宿主其實沒有的服務也收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = '''
+                    if !HOST_SERVICES.iter().any(|(known, _)| *known == inject.name) {'''
+new = '''
+                    if false && !HOST_SERVICES.iter().any(|(known, _)| *known == inject.name) {'''
+
+[[proof]]
+id = "ck-18"
+test = "rs:host/tests/composition_kernel.rs > a_provider_host_declaration_for_a_service_the_host_does_not_provide_refuses_the_tree"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:12"
+behavior = "宣告 `provider: host` 的服務宿主沒有提供，整則 tree 拒收"
+why = "tree 回成功"
+asserts = 3
+proved = "該被拒"
+mutation = "unhosted-provider-declaration-accepted"
+at = "host/tests/composition_kernel.rs:759"
+
+[[mutation]]
+id = "any-provider-accepted"
+how = "manifest 的 provider 寫別的值也當沒寫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = '''
+                        Some(other) => {
+                            return Err(at(ConfigError(format!(
+                                "provider 只認 \"host\"，收到「{other}」"
+                            ))))
+                        }'''
+new = '''
+                        Some(_) => false,'''
+
+[[proof]]
+id = "ck-19"
+test = "rs:host/tests/composition_kernel.rs > a_provider_other_than_host_is_refused_by_the_manifest_parser"
+origin = "harness/native/sandbox-spawner/host/src/kernel/service.rs:68"
+behavior = "manifest 的 `provider` 只認 `host`"
+why = "tree 回成功"
+asserts = 2
+proved = "該被拒"
+mutation = "any-provider-accepted"
+at = "host/tests/composition_kernel.rs:775"
