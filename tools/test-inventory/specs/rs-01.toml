@@ -200,3 +200,44 @@ at = "host/src/composition/leaf_exec.rs:359"
 asserts = 6
 rows = 3
 proved = "迴圈裡 `[1]` 那一筆"
+
+# ── composition/log_port.rs ──
+
+[[mutation]]
+id = "lp-audit-any-generation"
+how = "交稽核行時代數的比對寫寬了：舊連線的行也交出去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = "(generation == current).then_some(line)"
+new = "(generation <= current).then_some(line)"
+
+[[proof]]
+id = "lp-1"
+test = "rs:host/src/lib.rs > composition::log_port::tests::audit_lines_of_a_gone_leaf_are_not_handed_over"
+origin = "none"
+origin_note = "log_port.rs 檔頭第 8 行只寫舊連線的呼叫不回，沒寫稽核行；docs/ 也沒有"
+behavior = "葉子斷線後，它那條連線收下的稽核行不再交給組合行程對帳"
+mutation = "lp-audit-any-generation"
+why = "斷線後代數加一，舊行的代數比較小，照樣被交出來，數到 1"
+at = "host/src/composition/log_port.rs:752"
+asserts = 2
+proved = "第 2 個：斷線後數到 0"
+
+[[mutation]]
+id = "lp-always-window"
+how = "上一次寫的期間到的也照樣開一個新窗口"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = "        Some(written) if arrived <= written => Duration::ZERO,"
+new = "        Some(written) if arrived <= written => WINDOW,"
+
+[[proof]]
+id = "lp-2"
+test = "rs:host/src/lib.rs > composition::log_port::tests::lines_that_arrived_during_a_write_do_not_wait"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:5"
+behavior = "上一次寫的期間到的行不再等窗口，接著寫"
+mutation = "lp-always-window"
+why = "寫完之前到的那一批拿到 10 毫秒的等待"
+at = "host/src/composition/log_port.rs:759"
+asserts = 3
+proved = "第 1 個：寫的期間到的等 0"
