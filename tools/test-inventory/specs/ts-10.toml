@@ -426,16 +426,29 @@ why = "拋錯與訊息都在測試工具 shipped-serve.fixture.ts 裡，不准�
 asserts = 1
 proved = "唯一的斷言（只證明到產品沒寫時不起組合行程這一側）"
 
+[[mutation]]
+id = "leash-exits-without-collecting"
+how = "看守程式收到要收的訊號時自己結束、不收 serve；輸出改由自己轉送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-leash.mjs"
+old = "  child.kill('SIGTERM');\n  setTimeout(killGroup, GRACE_MS);"
+new = "  process.exit(0);"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-leash.mjs"
+old = "  stdio: ['ignore', 'inherit', 'inherit'],\n});"
+new = "  stdio: ['ignore', 'pipe', 'pipe'],\n});\nchild.stdout.pipe(process.stdout);\nchild.stderr.pipe(process.stderr);"
+
 [[proof]]
 id = "ss-3"
 test = "ts:src/per-thread.integration.shipped-serve.test.ts > startShippedServe > 監督行程沒有接手：拋，不當成起好了，起來的那個收掉"
-origin = "harness/apps/harness/src/shipped-serve.fixture.ts:127"
-origin_note = "守的是測試工具自己，文件沒寫"
-behavior = "監督行程沒接手時工具要拋，並收掉起來的行程"
-verdict = "uncertain"
-why = "起的是假腳本，沒有產品程式在這條路上：拋錯在 shipped-serve.fixture.ts，收掉走 serve-under-test.fixture.ts，兩個都是測試程式，不准改。看守程式 serve-leash.mjs 改成不收也看不出來：close() 要等子行程的管道關掉才回來，那時假腳本已經自己結束"
+origin = "harness/apps/harness/src/serve-leash.mjs:7"
+origin_note = "出處是看守程式的檔頭"
+behavior = "監督行程沒接手時，起來的那個行程要收掉"
+why = "看守程式收到要收的訊號就自己結束、不收 serve，假 serve 還活著"
 asserts = 2
-proved = "無：沒有可以改壞的產品程式"
+proved = "起來的那個收掉（第 2 個）；「不是 nexus-supervisor」那句拋在 shipped-serve.fixture.ts，是測試工具，證明不到"
+at = "src/per-thread.integration.shipped-serve.test.ts:69"
+mutation = "leash-exits-without-collecting"
 
 [[note]]
 run = "ts-10-0022"
@@ -588,7 +601,7 @@ proved = "啟動的摘要恰好一行"
 [[proof]]
 id = "sn-2"
 test = "ts:src/per-thread.integration.serve-plugin-snapshot.test.ts > serve 的對照快照檔（#1406） > 兩條對話之間改 home 層：重讀後的檔把起動期讀的列標 restart、組裝期的標 next-thread"
-origin = "docs/reference/plugin-files.md:186"
+origin = "docs/reference/plugin-files.md:196"
 behavior = "起動期讀的列改了值標 restart，組裝期的標 next-thread"
 mutation = "startup-read-marked-next-thread"
 why = "thread-title 改了值卻標成 next-thread"
@@ -600,7 +613,7 @@ proved = "thread-title 標 restart"
 [[proof]]
 id = "sn-3"
 test = "ts:src/per-thread.integration.serve-plugin-snapshot.test.ts > serve 的對照快照檔（#1406） > 改回去之後下一條對話：檔回到全部 same"
-origin = "docs/reference/plugin-files.md:186"
+origin = "docs/reference/plugin-files.md:196"
 behavior = "改回去之後那一列回到 same"
 mutation = "pending-mark-never-cleared"
 why = "todo 標過 next-thread 之後改回來仍標著，summary 不是全 same"
@@ -623,7 +636,8 @@ proved = "第 1 個：檔裡沒有秘密"
 [[proof]]
 id = "sn-5"
 test = "ts:src/per-thread.integration.serve-plugin-snapshot.test.ts > serve 的對照快照檔（#1406） > 清單讀不起來的那一條對話：檔照舊，是上一次讀得起來的那一份"
-origin = "docs/reference/plugin-files.md:186"
+origin = "none"
+origin_note = "文件與註解沒寫清單讀不起來時快照照舊"
 behavior = "清單讀不起來時不重寫快照"
 mutation = "unreadable-list-rewrites-snapshot"
 why = "讀不起來時仍重寫，generatedAt 變了，檔跟之前不同"
@@ -713,7 +727,8 @@ proved = "重啟後 apply 跑第 2 次"
 [[proof]]
 id = "sd-e"
 test = "ts:src/per-thread.integration.self-disable-journal.test.ts > 關機不誤寫（驗收 E） > serve 正常關機：紀錄逐位元組不變"
-origin = "docs/internals/plugin-contract.md:778"
+origin = "none"
+origin_note = "文件與註解沒寫正常關機不在紀錄裡多寫；docs/internals/plugin-contract.md 只寫自我停用怎麼發"
 behavior = "正常關機不在紀錄裡多寫東西"
 mutation = "close-rewrites-self-disabled"
 why = "關機時 quitter 再寫一筆 self-disabled，紀錄的位元組變了"
@@ -793,7 +808,7 @@ new = "return { kind: 'dropped', stage: 'requires', message: '契約不相容' }
 [[proof]]
 id = "ee-e"
 test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > E：寫入口停用 echo，serve 的下一條 thread 沒有它，啟用就回來 > 紀錄 +1 行、出貨檔位元組不變；寫入之後立刻開的 thread 就看到新狀態"
-origin = "docs/internals/plugin-contract.md:130"
+origin = "docs/operations/plugins.md:73"
 behavior = "寫入口啟用回來之後，下一條 thread 就有那顆插件"
 mutation = "first-composed-list-reused"
 why = "c 的預熱行程是在停用期間讀的清單，沿用那一版，啟用了仍叫不到"
@@ -815,7 +830,7 @@ proved = "第 3 個：還原後回舊值"
 [[proof]]
 id = "ee-c1"
 test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > C：echo 在啟動試組就掉了 > 設定驗不過：不重試的那一列，用寫入口改回合法值後下一條 thread 重試、echo 回來，樹上那一列不會回不來"
-origin = "harness/apps/harness/src/thread-plugin-list.ts:25"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:19"
 origin_note = "文件沒寫，出處是程式的檔頭"
 behavior = "啟動時因設定掉的列，宣告改了之後下一條 thread 重試"
 mutation = "startup-drops-stay-dropped"
@@ -827,7 +842,7 @@ proved = "改回合法值後 b 叫得到新前綴"
 [[proof]]
 id = "ee-c2"
 test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > C：echo 在啟動試組就掉了 > 設定改回「原來的」宣告（還原成繼承值）也能重試：紀錄裡的覆蓋拿掉後 echo 回來"
-origin = "harness/apps/harness/src/thread-plugin-list.ts:25"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:19"
 origin_note = "文件沒寫，出處是程式的檔頭"
 behavior = "還原成繼承值也算宣告改了，下一條 thread 重試"
 mutation = "config-reset-not-written"
@@ -840,7 +855,7 @@ proved = "第 2 個：b 叫得到 echo"
 [[proof]]
 id = "ee-c3"
 test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > C：echo 在啟動試組就掉了 > 試組在 apply 掉了（設定驗得過）：不重試，寫入口改了宣告後下一條 thread 重試、echo 回來"
-origin = "harness/apps/harness/src/thread-plugin-list.ts:25"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:19"
 origin_note = "文件沒寫，出處是程式的檔頭"
 behavior = "試組在 apply 掉的列，宣告改了之後下一條 thread 重試"
 mutation = "first-composed-list-reused"
@@ -1043,7 +1058,7 @@ rows = 2
 [[proof]]
 id = "lv-5"
 test = "ts:src/per-thread.integration.serve-live-versions.test.ts > 活著的設定版本（#1442） > 設定值不進檔：版本是帶鍵雜湊，秘密字串找不到（驗收 E）"
-origin = "harness/apps/harness/src/plugin-snapshot.ts:46"
+origin = "harness/apps/harness/src/plugin-snapshot.ts:47"
 origin_note = "文件沒寫，出處是程式的檔頭"
 behavior = "版本是帶鍵雜湊，不含設定值"
 mutation = "version-is-the-signature"
@@ -1052,15 +1067,22 @@ at = "src/per-thread.integration.serve-live-versions.test.ts:323"
 asserts = 5
 proved = "第 1 個：檔裡沒有秘密"
 
+[[mutation]]
+id = "unrun-thread-drops-config-rows"
+how = "沒跑過一輪的 thread 只回報沒寫設定的列"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "liveBindings: (threadId: string) => threadPluginList.liveBindings(threadId),"
+new = "liveBindings: (threadId: string) => {\n        const bound = threadPluginList.liveBindings(threadId);\n        const ran = wireHandlerRef.current?.liveSessionEvents(threadId)?.some((event) => event.type === 'turn/start') === true;\n        return ran ? bound : bound?.filter(({ signature }) => !signature.includes('\"config\":{\"'));\n      },"
+
 [[proof]]
 id = "lv-6"
 test = "ts:src/per-thread.integration.serve-live-versions.test.ts > 活著的設定版本（#1442） > 只看歷史、沒跑過一輪的 thread 也綁（驗收 F）"
 origin = "harness/apps/harness/src/plugin-live-versions.ts:21"
 origin_note = "文件沒寫，出處是程式的檔頭"
-top = "src/shipped-serve.fixture.ts:195"
 behavior = "只看過歷史的 thread 也算綁著"
-mutation = "front-never-asks-on-up"
-why = "問到了也丟掉，only-read 不會出現"
+mutation = "unrun-thread-drops-config-rows"
+why = "沒跑過一輪的 thread 只回報沒寫設定的列，only-read 在有設定的那一列上就不出現"
 at = "src/per-thread.integration.serve-live-versions.test.ts:349"
 asserts = 1
 proved = "唯一的斷言"
@@ -1261,7 +1283,7 @@ proved = "第 2 個：有一筆 failed"
 [[proof]]
 id = "fr-5"
 test = "ts:src/per-thread.integration.serve-plugin-failed-record.test.ts > 三個發現點與必掛的列（驗收 F） > 這一條 thread 組裝時必掛的列因紀錄掉了：那條建不起來，伺服器照常，那一筆在拋之前已經寫進去"
-origin = "harness/apps/harness/src/thread-plugin-list.ts:546"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:541"
 origin_note = "文件沒寫，出處是程式的註解"
 behavior = "這一條建不起來之前先把 failed 記進紀錄"
 mutation = "reread-fatal-not-recorded"
@@ -1273,8 +1295,9 @@ proved = "第 2 個：有一筆 failed"
 [[proof]]
 id = "fr-6"
 test = "ts:src/per-thread.integration.serve-plugin-failed-record.test.ts > 組裝時才掉的必掛列（apply 那一步，驗收 F） > 啟動試組：起不來，而那一筆（stage 是 apply）在拋之前已經寫進去"
-origin = "docs/reference/plugin-files.md:172"
-behavior = "啟動試組掉了必掛的列，拋之前先記"
+origin = "none"
+origin_note = "文件與註解沒寫啟動這一步要先記再拋；做這件事的程式在 harness/apps/harness/src/serve-run.ts:1289"
+behavior = "啟動讀清單時掉了必掛的列，拋之前先記"
 mutation = "startup-list-fatal-not-recorded"
 why = "紀錄裡沒有 failed"
 at = "src/per-thread.integration.serve-plugin-failed-record.test.ts:292"
@@ -1284,7 +1307,7 @@ proved = "第 2 個：有一筆 failed"
 [[proof]]
 id = "fr-7"
 test = "ts:src/per-thread.integration.serve-plugin-failed-record.test.ts > 組裝時才掉的必掛列（apply 那一步，驗收 F） > 這一條 thread 組裝時：那條建不起來，伺服器照常，那一筆在拋之前已經寫進去"
-origin = "harness/apps/harness/src/thread-plugin-list.ts:546"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:541"
 origin_note = "文件沒寫，出處是程式的註解"
 behavior = "這一條建不起來之前先把 failed 記進紀錄"
 mutation = "reread-fatal-not-recorded"
@@ -1296,7 +1319,8 @@ proved = "第 3 個：有一筆 failed"
 [[proof]]
 id = "fr-8"
 test = "ts:src/per-thread.integration.serve-plugin-failed-record.test.ts > 寫不進去不擋 thread（驗收 G） > 鎖被別人拿著超過 2 秒：thread 照樣建得起來，日誌記一句沒寫成；放鎖之後下一條補上"
-origin = "docs/internals/plugin-list.md:102"
+origin = "harness/apps/harness/src/plugin-failure-recorder.ts:36"
+origin_note = "出處是程式的檔頭；「寫不成不擋對話」那一半在 docs/internals/plugin-list.md:102"
 behavior = "寫不成只記日誌、不擋對話，日誌那一句不帶原因原文"
 mutation = "unwritten-complaint-carries-reason"
 why = "那一句帶了「故意在 apply 裡壞掉」"
@@ -1342,7 +1366,8 @@ proved = "第 5 個：沒有 failed"
 [[proof]]
 id = "fr-12"
 test = "ts:src/per-thread.integration.serve-plugin-failed-record.test.ts > 權限組合的起始值與 --sandbox 矛盾（#1491） > 啟動試組：起不來，紀錄裡有一筆指名 permission-presets 的 failed（stage 是 apply），內層訊息逐字在"
-origin = "docs/reference/plugin-files.md:172"
+origin = "none"
+origin_note = "文件與註解沒寫啟動試組要先記再拋；做這件事的程式在 harness/apps/harness/src/serve-run.ts:1498"
 behavior = "啟動試組掉了必掛的列，拋之前先記"
 mutation = "startup-trial-fatal-not-recorded"
 why = "紀錄裡沒有 failed"
@@ -1455,8 +1480,7 @@ new = "import {\n  EMBED_PATH_PREFIX,\n  PROCESS_DOWN_METHOD,\n  WIRE_MUX_PATH,\
 [[proof]]
 id = "t-search"
 test = "ts:src/per-thread.integration.test.ts > per-thread：監督行程、前台與對話行程 > 搜尋與 @ 會話候選只讀磁碟：照樣找得到剛講完的，落後多久印出來"
-origin = "harness/apps/harness/src/thread-search.ts:1"
-origin_note = "文件沒寫，出處是程式的檔頭"
+origin = "docs/internals/process-model.md:123"
 at_note = "等搜得到的那一步（until）等不到就拋；名稱裡的「照樣找得到剛講完的」驗的就是這裡"
 behavior = "搜尋讀磁碟，剛講完的回覆找得到"
 mutation = "search-never-rereads"
@@ -1468,7 +1492,7 @@ proved = "回覆搜得到（等它出現那一步）"
 [[proof]]
 id = "t-cold-default"
 test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程冷起動量測（#2852） > loop=default：起行程到 ready，依序 5 次"
-origin = "harness/apps/harness/src/per-thread.integration.test.ts:343"
+origin = "harness/apps/harness/src/per-thread.integration.test.ts:344"
 origin_note = "文件沒寫，出處是測試檔的檔頭"
 feature = "loop=default"
 at_note = "起行程到 ready 的那一步失敗就拋；唯一的斷言只數筆數，名稱驗的是起得到 ready"
@@ -1480,15 +1504,23 @@ asserts = 1
 verdict = "uncertain"
 proved = "起到 ready 那一步"
 
+[[mutation]]
+id = "native-approval-needs-saver"
+how = "要人答覆而沒有存檔點的檢查把 native 的判斷寫反"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/fold.ts"
+old = "options.loop !== 'native' && !hasCheckpointer"
+new = "options.loop === 'native' && !hasCheckpointer"
+
 [[proof]]
 id = "t-cold-native"
 test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程冷起動量測（#2852） > loop=native：起行程到 ready，依序 5 次"
-origin = "harness/apps/harness/src/per-thread.integration.test.ts:343"
+origin = "harness/apps/harness/src/per-thread.integration.test.ts:344"
 origin_note = "文件沒寫，出處是測試檔的檔頭"
 feature = "loop=native"
 at_note = "起行程到 ready 的那一步失敗就拋；唯一的斷言只數筆數，名稱驗的是起得到 ready"
 behavior = "loop=native 的對話行程起得到 ready"
-mutation = "native-also-needs-saver"
+mutation = "native-approval-needs-saver"
 why = "這條量冷起動時間，只印數字、不設門檻，唯一的斷言只數筆數。起不到 ready 時錯是從輔助函式的子行程事件拋的，堆疊沒有測試自己的行，對不上任何斷言"
 at = "src/per-thread.integration.test.ts:353"
 asserts = 1
@@ -1498,8 +1530,8 @@ proved = "起到 ready 那一步"
 [[proof]]
 id = "t-nolog-false"
 test = "ts:src/per-thread.integration.test.ts > per-thread：落盤關掉時起動後的提示（#2529） > 起動之後改了清單：待重啟、掉列、未稽核覆蓋層各講一次（composition: false）"
-origin = "harness/apps/harness/src/thread-plugin-list.ts:5"
-origin_note = "文件沒寫，出處是程式的檔頭"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:10"
+origin_note = "出處是程式的檔頭：第 10 行寫待重啟那一句，掉列記一次在同檔第 20 行；覆蓋層那一句文件與檔頭沒寫"
 feature = "composition: false"
 behavior = "落盤關掉時，改了清單之後待重啟、掉列、覆蓋層各講一次"
 mutation = "direct-front-skips-reread"
@@ -1511,8 +1543,8 @@ proved = "第 3 個：三句各一次"
 [[proof]]
 id = "t-nolog-true"
 test = "ts:src/per-thread.integration.test.ts > per-thread：落盤關掉時起動後的提示（#2529） > 起動之後改了清單：待重啟、掉列、未稽核覆蓋層各講一次（composition: true）"
-origin = "harness/apps/harness/src/thread-plugin-list.ts:5"
-origin_note = "文件沒寫，出處是程式的檔頭"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:10"
+origin_note = "出處是程式的檔頭：第 10 行寫待重啟那一句，掉列記一次在同檔第 20 行；覆蓋層那一句文件與檔頭沒寫"
 feature = "composition: true"
 behavior = "落盤關掉時，改了清單之後待重啟、掉列、覆蓋層各講一次"
 mutation = "composition-front-skips-reread"
@@ -1524,7 +1556,7 @@ proved = "第 3 個：三句各一次"
 [[proof]]
 id = "t-cap-false"
 test = "ts:src/per-thread.integration.test.ts > per-thread：管理者覆寫容量（#4286） > 組合模式 false——maxProcesses: 2：第 3 條先逐出閒置的，沒有閒置的就回 thread_at_capacity"
-origin = "docs/reference/process-model.md:57"
+origin = "docs/reference/capacity.md:30"
 feature = "組合模式 false"
 behavior = "名額滿時第 3 條先逐出閒置的"
 mutation = "single-mode-never-evicts"
@@ -1536,7 +1568,7 @@ proved = "第 3 條開得起來"
 [[proof]]
 id = "t-cap-true"
 test = "ts:src/per-thread.integration.test.ts > per-thread：管理者覆寫容量（#4286） > 組合模式 true——maxProcesses: 2：第 3 條先逐出閒置的，沒有閒置的就回 thread_at_capacity"
-origin = "docs/reference/process-model.md:57"
+origin = "docs/reference/capacity.md:30"
 feature = "組合模式 true"
 behavior = "名額滿時第 3 條先逐出閒置的"
 mutation = "pair-mode-never-evicts"
@@ -1891,7 +1923,7 @@ proved = "第 1 個：沒有警告"
 [[proof]]
 id = "sw-j1"
 test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 會攔工具的列掛不上（composition）：說會擋對話，也真的擋"
-origin = "docs/reference/plugin-files.md:139"
+origin = "docs/reference/plugin-files.md:144"
 feature = "composition"
 behavior = "會攔工具的列掛不上時，警告說所有對話可能打不開並標擋對話"
 mutation = "closing-marks-not-counted"
@@ -1903,11 +1935,11 @@ proved = "第 1 個：標題"
 [[proof]]
 id = "sw-j2"
 test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 會攔工具的列掛不上（no-composition）：說會擋對話，也真的擋"
-origin = "docs/reference/plugin-files.md:138"
+origin = "docs/reference/plugin-files.md:144"
 feature = "no-composition"
 behavior = "非組合模式下警告說修好之前所有對話都打不開"
-mutation = "front-per-thread-warns-as-composition"
-why = "前台照組合模式講，標題變成可能打不開"
+mutation = "per-thread-processes-warn-as-composition"
+why = "前台與對話行程都照組合模式講，不管哪一個先印，標題都變成可能打不開"
 at = "src/per-thread.integration.startup-warning.test.ts:195"
 asserts = 4
 proved = "第 1 個：標題"
@@ -1915,7 +1947,7 @@ proved = "第 1 個：標題"
 [[proof]]
 id = "sw-j3"
 test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 會攔工具的列掛不上（single）：說會擋對話，也真的擋"
-origin = "docs/reference/plugin-files.md:138"
+origin = "docs/reference/plugin-files.md:144"
 feature = "single"
 behavior = "single 下警告說修好之前所有對話都打不開"
 mutation = "single-warns-as-composition"
@@ -2083,14 +2115,22 @@ asserts = 20
 literal_note = "turn/start 是日誌事件的固定型別名，改壞對任何會話日誌一樣，不認這個案例"
 proved = "灌回的歷史開頭就是 native 那一整輪"
 
+[[mutation]]
+id = "pending-calls-all-not-started"
+how = "半途的呼叫補結果時一律當成沒開始執行"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/conversation-replay.ts"
+old = "closer(call, batch.started.has(at))"
+new = "closer(call, false)"
+
 [[proof]]
 id = "sl-3"
 test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > native 停在核准詢問中途就重啟改帶 --agent-loop langgraph：詢問收掉、舊 id 答不了、下一句能說，工具沒有執行"
 origin = "harness/packages/nexus-core/src/conversation-replay.ts:57"
 origin_note = "文件沒寫，出處是程式的檔頭"
 behavior = "停在半途的呼叫補上「結果不明」或「沒開始」"
-mutation = "fresh-history-cache-starts-at-last-turn"
-why = "新行程只推最後一輪，停在詢問的那一輪沒帶過來"
+mutation = "pending-calls-all-not-started"
+why = "補上的呼叫一律當成沒開始，四則訊息都在、只有補的內容不對"
 at = "src/per-thread.integration.session-log.test.ts:333"
 asserts = 20
 literal_note = "turn/start 是日誌事件的固定型別名，改壞對任何會話日誌一樣，不認這個案例"
@@ -2125,7 +2165,7 @@ proved = "第 1 個：--idle-ms 是 0（輔助函式裡的斷言）"
 [[proof]]
 id = "sl-6"
 test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > 落盤寫壞了而監督行程照樣拿到 --idle-ms：對話行程不回報閒置，只在記憶體裡的對話還是不被收（#4161）"
-origin = "harness/apps/harness/src/conversation-control.ts:46"
+origin = "harness/apps/harness/src/conversation-control.ts:47"
 origin_note = "文件沒寫，出處是程式的檔頭"
 top = "src/per-thread.integration.session-log.test.ts:424"
 at_note = "441 行呼叫 unpersistedSurvivesIdle，斷言在 424 行的輔助函式裡"
@@ -2152,11 +2192,12 @@ proved = "模型看到前一句來自日誌"
 [[proof]]
 id = "sl-pair-conversation"
 test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > 兩對：一條對話的行程（'conversation'）被殺，另一條的下行沒斷、行程沒換，接著講得完一輪、前文還在（#4695）"
-origin = "docs/reference/process-model.md:26"
+origin = "docs/design/cordis-rutis-comparison.md:29"
+origin_note = "使用文件沒寫；出處是設計比較表裡講崩潰範圍限一條對話的那一格（講的是 panic）"
 feature = "被殺的是 conversation"
 behavior = "conversation 行程被殺不牽連另一條對話"
 mutation = "dead-conversation-takes-other-pairs"
-why = "對話行程被殺時另一對也被收，快照上另一條不見了"
+why = "對話行程被殺時另一對也被收，另一條的下行在 root 收尾之前就斷了"
 at = "src/per-thread.integration.session-log.test.ts:583"
 asserts = 12
 top = "src/fixtures.ts:569"
@@ -2165,11 +2206,12 @@ proved = "另一條的下行沒斷、接著講得完一輪"
 [[proof]]
 id = "sl-pair-composition"
 test = "ts:src/per-thread.integration.session-log.test.ts > per-thread --agent-loop native：換了對話行程，對話從日誌來 > 兩對：一條對話的行程（'composition'）被殺，另一條的下行沒斷、行程沒換，接著講得完一輪、前文還在（#4695）"
-origin = "docs/reference/process-model.md:26"
+origin = "docs/design/cordis-rutis-comparison.md:29"
+origin_note = "使用文件沒寫；出處是設計比較表裡講崩潰範圍限一條對話的那一格（講的是 panic）"
 feature = "被殺的是 composition"
 behavior = "composition 行程被殺不牽連另一條對話"
 mutation = "dead-composition-takes-other-pairs"
-why = "組合行程被殺時另一對也被收，快照上另一條不見了"
+why = "組合行程被殺時另一對也被收，另一條的下行在 root 收尾之前就斷了"
 at = "src/per-thread.integration.session-log.test.ts:583"
 asserts = 12
 top = "src/fixtures.ts:569"
@@ -2223,8 +2265,8 @@ proved = "第 2 個：墓碑逐字相同"
 [[proof]]
 id = "sl-14"
 test = "ts:src/per-thread.integration.session-log.test.ts > 真的組合行程寫會話日誌（#2571）：這個測試自己當監督行程與葉子 > 續接要補收尾、尾巴撕裂：組合行程接著寫，seq 接續；TS 握著鎖時它寫不下去"
-origin = "harness/apps/harness/src/composition-session-store.ts:1"
-origin_note = "文件沒寫，出處是程式的檔頭"
+origin = "harness/apps/harness/src/composition-session-store.ts:135"
+origin_note = "文件沒寫，出處是程式的註解"
 behavior = "TS 握著鎖時組合行程寫不下去，回具名的 SessionAlreadyOwnedError"
 mutation = "flush-error-not-typed"
 why = "拋的是沒換過型別的錯"
@@ -2288,3 +2330,119 @@ why = "收掉時不排空仍綠：背景窗口在收掉之前就寫完了。這�
 [[note]]
 run = "ts-10-0140"
 why = "預期紅在 810（日誌檔不存在），實際紅在前一個斷言 808：不理寫租約之後組合行程開得了，沒有那句話。808 驗的就是名稱裡的「組合行程開不了」，改 at"
+
+[[note]]
+run = "ts-10-0032"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0033"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0045"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0046"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0050"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0064"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0066"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0067"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0075"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0081"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0086"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0087"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0091"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0092"
+why = "出處那一行沒寫拋之前先記，behavior 寫成試組但實際走讀清單；兩個都改，重跑"
+
+[[note]]
+run = "ts-10-0102"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0103"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0104"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0105"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0110"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0115"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0116"
+why = "舊改壞只弄壞前台，測試取日誌裡先印的那一段，覆核多跑 4 次有 1 次綠；換成前台與對話行程都改壞的那一處，出處也改，重跑"
+
+[[note]]
+run = "ts-10-0117"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0139"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0144"
+why = "舊改壞讓前三則訊息整段不見，紅的不是補的內容（覆核退回）；換成 closer(call, false)，重跑"
+
+[[note]]
+run = "ts-10-0146"
+why = "why 還寫著舊的「快照上另一條不見了」，跟實際紅的訊息不合；改 why 與出處，重跑"
+
+[[note]]
+run = "ts-10-0147"
+why = "why 還寫著舊的「快照上另一條不見了」，跟實際紅的訊息不合；改 why 與出處，重跑"
+
+[[note]]
+run = "ts-10-0148"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-10-0154"
+why = "舊改壞仍綠；照覆核換成 fold.ts 的那一處，出處也改到有文字的那一行，重跑"
+
+[[note]]
+run = "ts-10-0155"
+why = "規格只改了出處（覆核 issuecomment-8311310243 退回的條目與 NOTES），改壞與預期不變，重跑"
