@@ -117,6 +117,26 @@ old = "        } else {\n            say!(\"停機已經開始"
 new = "        } else {\n            say!(\"停機中又收到停止訊號，所有對話行程與宿主當場 SIGKILL\");\n            self.kill_children();\n            say!(\"停機已經開始"
 
 [[mutation]]
+id = "hello-counts-as-ready"
+how = "前台送了 hello 就當成起好了，不等 ready"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                        front.hello = true;\n                        continue;"
+new = "                        front.hello = true;\n                        self.front_ever_ready = true;\n                        continue;"
+
+[[mutation]]
+id = "one-slot-no-budget"
+how = "讀到 EAGAIN 為止、而且每輪只處理第一個有事的通道"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "match self.receive_up_to(READ_BUDGET) {"
+new = "match self.receive_up_to(usize::MAX) {"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    }\n                }\n            }\n            if signals {"
+new = "                    }\n                }\n                break;\n            }\n            if signals {"
+
+[[mutation]]
 id = "one-slot-per-poll"
 how = "poll 回來只處理第一個有事的通道就回到迴圈開頭"
 [[mutation.edits]]
@@ -612,8 +632,8 @@ id = "rs10-028"
 test = "rs:tests/supervisor.rs > a_front_that_dies_after_hello_but_before_ready_leaves_no_orphan"
 origin = "harness/native/sandbox-spawner/README.md:65"
 behavior = "起好之前連續失敗而停機時，對話行程收乾淨"
-mutation = "forget-conversation-stage-no-pdeathsig"
-why = "停機不收對話行程就結束、子行程也沒設 PDEATHSIG，結束時它還活著"
+mutation = "hello-counts-as-ready"
+why = "前台送了 hello 就算起好，之後的失敗不算，停不下來、對話行程一直活著"
 at = "tests/supervisor.rs:1130"
 asserts = 1
 proved = "對話行程不在了"
@@ -682,8 +702,8 @@ id = "rs10-034"
 test = "rs:tests/supervisor.rs > flooding_conversation_does_not_starve_the_others"
 origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:13"
 behavior = "一直寫的對話行程不讓別的餓死：每一輪其他通道照樣輪得到"
-mutation = "one-slot-per-poll"
-why = "每輪只處理第一個有事的通道，排在前面又一直寫的那條每輪都佔走，b 的回報一直沒人讀。餓死只能由期限內收不收得到看出來"
+mutation = "one-slot-no-budget"
+why = "一次讀到 EAGAIN、每輪又只處理第一個有事的通道，排在前面又一直寫的那條每輪都佔走，b 的回報一直沒人讀。餓死只能由期限內收不收得到看出來"
 at = "tests/supervisor.rs:1200"
 asserts = 4
 proved = "狂寫中別的對話照樣起得來"
@@ -716,3 +736,11 @@ why = "拿掉讀取上限仍綠：對方寫得再快，讀端偶爾仍會讀到 
 [[note]]
 run = "rs-10-0036"
 why = "紅在預期的那一行，但 check 指出改壞多了測試裡也有的字面值 `audit.jsonl`，補 literal_note 重跑"
+
+[[note]]
+run = "rs-10-0037"
+why = "停機不收對話行程、也拿掉 PDEATHSIG 仍綠：監督行程結束時管線關掉，假對話行程讀到 EOF 自己結束。改成第三種：hello 就算起好"
+
+[[note]]
+run = "rs-10-0038"
+why = "每輪只處理第一個通道仍綠：狂寫的那條偶爾沒資料的那一輪，別條就輪到了。改成第三種：同時拿掉讀取上限"
