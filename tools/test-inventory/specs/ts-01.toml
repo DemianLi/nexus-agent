@@ -1169,22 +1169,22 @@ proved = "第 3 個：帶 --host-socket"
 
 [[mutation]]
 id = "ci3"
-how = "講過的沒接上依賴沒有略過，每次回覆都再講"
+how = "警告裡缺的服務名寫成這一列自己的"
 [[mutation.edits]]
-path = "harness/apps/harness/src/leaf-tree.ts"
-old = "      if (this.#toldCuts.has(key)) continue;\n"
-new = ""
+path = "harness/apps/harness/src/plugin-host.ts"
+old = "`${id} 的選配依賴 ${service} 沒接上："
+new = "`${id} 的選配依賴 ${id}.svc 沒接上："
 
 [[proof]]
 id = "ci-3"
 test = "ts:src/cli-composition.integration.test.ts > CLI 起組合行程加葉子這一對（#3469） > 兩顆插件互相選配：對話照開，標準錯誤講一次哪一列的哪個服務沒接上（#4699）"
-origin = "harness/apps/harness/src/leaf-tree.ts:172"
-behavior = "沒接上的選配依賴只講沒講過的"
+origin = "harness/apps/harness/src/plugin-host.ts:441"
+behavior = "警告指名哪一列的哪個服務沒接上"
 mutation = "ci3"
-why = "同一句警告印了好幾行"
-at = "src/cli-composition.integration.test.ts:166"
+why = "警告把缺的服務寫成 ring-b.svc，不是 ring-a.svc"
+at = "src/cli-composition.integration.test.ts:167"
 asserts = 4
-proved = "第 3 個：只講一次"
+proved = "第 4 個：指名哪個服務"
 
 [[mutation]]
 id = "ci4"
@@ -1208,11 +1208,11 @@ proved = "第 3 個：row-b 缺 a.svc"
 
 [[mutation]]
 id = "ci5"
-how = "這條組裝路徑把清單上每一列都當成掉了也照開"
+how = "這條組裝路徑把清單上每一列都當成可少掛的交給組裝"
 [[mutation.edits]]
 path = "harness/apps/harness/src/leaf-root.ts"
 old = "await buildCliAgent(host, invocation, assembleOptions);"
-new = "await buildCliAgent(host, invocation, { ...assembleOptions, session: { ...assembleOptions?.session, optionalEntries: new Set(host.plugins) } });"
+new = "await buildCliAgent(host, { ...invocation, optionalEntries: new Set(assembleOptions?.plugins ?? host.plugins) }, assembleOptions);"
 
 [[proof]]
 id = "ci-5"
@@ -1229,11 +1229,11 @@ proved = "第 1 個：起不來；迴圈兩種掉法的第 1 種"
 
 [[mutation]]
 id = "ci6"
-how = "這條組裝路徑把清單上每一列都當成掉了也照開"
+how = "這條組裝路徑把清單上每一列都當成可少掛的交給組裝"
 [[mutation.edits]]
 path = "harness/apps/harness/src/cordis-root.ts"
 old = "await buildCliAgent(config, invocation, options);"
-new = "await buildCliAgent(config, invocation, { ...options, session: { ...options?.session, optionalEntries: new Set(config.plugins) } });"
+new = "await buildCliAgent(config, { ...invocation, optionalEntries: new Set(options?.plugins ?? config.plugins) }, options);"
 
 [[proof]]
 id = "ci-6"
@@ -1368,11 +1368,11 @@ proved = "第 3 個：沒有送 -pid"
 
 [[mutation]]
 id = "ci13"
-how = "比父行程時拿自己的 pid 當宿主的"
+how = "系統的 ps 路徑寫錯"
 [[mutation.edits]]
 path = "harness/apps/harness/src/cli-composition.ts"
-old = "for (const pgid of mcpGroupsToKill(groups, processes, hostPid)) {"
-new = "for (const pgid of mcpGroupsToKill(groups, processes, process.pid)) {"
+old = "const PS = '/bin/ps';"
+new = "const PS = '/bin/pss';"
 
 [[proof]]
 id = "ci-13"
@@ -1381,11 +1381,11 @@ origin = "harness/apps/harness/src/cli-composition.ts:281"
 behavior = "宿主卡住時照回報檔收 MCP server 那幾組"
 feature = "ps 跑得起來"
 mutation = "ci13"
-why = "回報的那一組沒被收，等到上限"
-at = "src/cli-composition.integration.test.ts:412"
+why = "行程表讀不到，沒有走照回報檔收那一條，那一行沒印"
+at = "src/cli-composition.integration.test.ts:410"
 at_note = "這一行是 until：等不到就拋，是這條要驗的斷言"
 asserts = 10
-proved = "第 8 個：回報的組收掉"
+proved = "第 6 個：印了照回報檔收"
 
 [[mutation]]
 id = "ci14"
@@ -1448,11 +1448,11 @@ proved = "唯一的斷言"
 
 [[mutation]]
 id = "ci17"
-how = "組合模式那一輪的逐則輸出沒印"
+how = "逐字稿每則只印前幾個字"
 [[mutation.edits]]
 path = "harness/apps/harness/src/cli.ts"
-old = "if (line !== undefined) printer.log(line);"
-new = "if (line !== undefined && invocation.composition !== true) printer.log(line);"
+old = "`[${label}] ${message.text.trim() || '(呼叫工具)'}`"
+new = "`[${label}] ${message.text.trim().slice(0, 10) || '(呼叫工具)'}`"
 
 [[proof]]
 id = "ci-17"
@@ -1461,7 +1461,7 @@ origin = "harness/apps/harness/src/cli.ts:170"
 behavior = "組合模式照常跑完一輪並印出回覆"
 origin_note = "這一行說明寫的是組合模式；文件沒另外寫回覆照印"
 mutation = "ci17"
-why = "那一輪的回覆沒出現在輸出"
+why = "回覆只印出前十個字，整句沒出現在輸出"
 at = "src/cli-composition.integration.test.ts:479"
 asserts = 3
 proved = "第 3 個：那一輪跑完"
@@ -1490,3 +1490,27 @@ proved = "無：改壞後仍綠"
 [[note]]
 run = "ts-01-0057"
 why = "環境變數被丟掉後改走監督行程旁邊、找不到就拋，所以紅在測試呼叫那一行、最上面是產品的拋錯處（第 143 行）；規格補了 top，改壞不變"
+
+[[note]]
+run = "ts-01-0063"
+why = "beforeAll 跑那一輪就失敗，整組跳過：改壞用到的變數在那支函式裡不存在，不算數。換成逐字稿只印前幾個字"
+
+[[note]]
+run = "ts-01-0067"
+why = "拿掉「講過的略過」仍綠：這一次組裝只回報一次沒接上的依賴，沒有第二次可重複。改成弄壞指名哪個服務"
+
+[[note]]
+run = "ts-01-0068"
+why = "改壞沒打到：可少掛的名單在第一個參數（invocation）裡，原改壞放在第三個參數，等於沒改。改到第一個參數"
+
+[[note]]
+run = "ts-01-0069"
+why = "改壞沒打到：可少掛的名單在第一個參數（invocation）裡，原改壞放在第三個參數，等於沒改。改到第一個參數"
+
+[[note]]
+run = "ts-01-0080"
+why = "收不掉時紅在整條逾時：等待的上限跟測試的逾時一樣長，永遠輪不到那行斷言。換成 ps 路徑寫錯，紅在「印了照回報檔收」"
+
+[[note]]
+run = "ts-01-0064"
+why = "不確定這一條的嘗試，預期就是綠的，見規格的 why"
