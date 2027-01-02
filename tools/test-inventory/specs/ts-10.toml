@@ -1275,7 +1275,7 @@ id = "fr-6"
 test = "ts:src/per-thread.integration.serve-plugin-failed-record.test.ts > 組裝時才掉的必掛列（apply 那一步，驗收 F） > 啟動試組：起不來，而那一筆（stage 是 apply）在拋之前已經寫進去"
 origin = "docs/reference/plugin-files.md:172"
 behavior = "啟動試組掉了必掛的列，拋之前先記"
-mutation = "startup-trial-fatal-not-recorded"
+mutation = "startup-list-fatal-not-recorded"
 why = "紀錄裡沒有 failed"
 at = "src/per-thread.integration.serve-plugin-failed-record.test.ts:292"
 asserts = 3
@@ -1361,3 +1361,7 @@ why = "紀錄裡沒有 failed"
 at = "src/per-thread.integration.serve-plugin-failed-record.test.ts:530"
 asserts = 5
 proved = "第 3 個：有一筆 failed"
+
+[[note]]
+run = "ts-10-0090"
+why = "system-prompt 的壞設定在啟動讀清單時就被必掛稽核接住（StartupError），走不到啟動試組那一條記錄的路，拿掉試組那一行沒有效果。換成拿掉讀清單那一條的記錄"
