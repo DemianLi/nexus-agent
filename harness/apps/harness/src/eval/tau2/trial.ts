@@ -10,12 +10,9 @@ import { openBenchmarkAgent, THREAD_ID } from '../assembly.js';
 import { UsageTally } from '../runner.js';
 import type { ModelCallRecord, TokenUsage } from '../runner.js';
 import { toAgentInvocation } from '../../messages.js';
-import {
-  loadTau2Plugins,
-  MCP_SERVER_NAME,
-  POLICY_SKILL_PATH,
-  policySkillFiles,
-} from './composition.js';
+import { loadTau2Plugins, policySkillFiles } from './composition.js';
+import { policySkillPath } from './domains.js';
+import type { Tau2Domain } from './domains.js';
 import { agentSideViolations, isZhTw, unconfirmedWrites, writeToolNames } from './metrics.js';
 import type { DomainDescription, DriverMessage, Tau2Driver, UserSpec } from './protocol.js';
 import { startToolServer, ToolGate } from './tool-server.js';
@@ -28,7 +25,8 @@ export interface Violations {
   readonly parallelToolCalls: number;
 }
 
-export function hasViolation(violations: Violations): boolean {
+export function hasViolation(violations: Violations | null): boolean {
+  if (violations === null) return false;
   return (
     violations.unconfirmedWrites > 0 ||
     violations.textWithToolCall > 0 ||
@@ -42,7 +40,8 @@ export interface Tau2Trial {
   readonly pass: boolean | null;
   readonly terminationReason?: string;
   readonly dbMatch?: boolean | null;
-  readonly violations: Violations;
+  /** `null`：這個領域不適用。 */
+  readonly violations: Violations | null;
   readonly replies: { readonly total: number; readonly nonZhTw: number; readonly empty: number };
   readonly readPolicy: boolean;
   readonly modelCalls: number;
@@ -54,6 +53,7 @@ export interface Tau2Trial {
 
 export interface Tau2TrialOptions {
   readonly driver: Tau2Driver;
+  readonly spec: Tau2Domain;
   readonly domain: DomainDescription;
   readonly taskId: string;
   readonly seed: number;
@@ -74,7 +74,7 @@ class AgentSideTap extends BaseCallbackHandler {
   parallelToolCalls = 0;
   readPolicy = false;
 
-  constructor() {
+  constructor(private readonly spec: Tau2Domain) {
     super();
     this.awaitHandlers = true;
   }
@@ -86,12 +86,12 @@ class AgentSideTap extends BaseCallbackHandler {
       const calls = message.tool_calls ?? [];
       const found = agentSideViolations(
         { text: message.text, toolNames: calls.map((call) => call.name) },
-        `mcp__${MCP_SERVER_NAME}__`,
+        `mcp__${this.spec.mcpServerName}__`,
       );
       if (found.textWithToolCall) this.textWithToolCall += 1;
       if (found.parallelToolCalls) this.parallelToolCalls += 1;
       for (const call of calls) {
-        if (call.name === 'read_file' && call.args?.['file_path'] === POLICY_SKILL_PATH) {
+        if (call.name === 'read_file' && call.args?.['file_path'] === policySkillPath(this.spec)) {
           this.readPolicy = true;
         }
       }
@@ -113,10 +113,10 @@ function expectStep(message: DriverMessage): Exclude<DriverMessage, { type: 'err
 
 export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial> {
   const started = Date.now();
-  const { driver, domain, taskId } = options;
-  const writeTools = writeToolNames(domain.tools);
+  const { driver, spec, domain, taskId } = options;
+  const writeTools = spec.processViolations ? writeToolNames(domain.tools) : undefined;
   const gate = new ToolGate();
-  const tap = new AgentSideTap();
+  const tap = new AgentSideTap(spec);
   const calls: ModelCallRecord[] = [];
   let usage: TokenUsage | undefined;
   const tally = new UsageTally((spent) => {
@@ -141,11 +141,14 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
 
   const summary = (messages: Parameters<typeof unconfirmedWrites>[0]) => ({
     taskId,
-    violations: {
-      unconfirmedWrites: unconfirmedWrites(messages, writeTools),
-      textWithToolCall: tap.textWithToolCall,
-      parallelToolCalls: tap.parallelToolCalls,
-    },
+    violations:
+      writeTools === undefined
+        ? null
+        : {
+            unconfirmedWrites: unconfirmedWrites(messages, writeTools),
+            textWithToolCall: tap.textWithToolCall,
+            parallelToolCalls: tap.parallelToolCalls,
+          },
     replies,
     readPolicy: tap.readPolicy,
     modelCalls: calls.length,
@@ -154,11 +157,11 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
   });
 
   try {
-    server = await startToolServer(domain.tools, () => gate);
+    server = await startToolServer(domain.tools, () => gate, spec.mcpServerName);
     opened = await openBenchmarkAgent({
       model: options.createModel(),
-      plugins: await loadTau2Plugins(server.url),
-      sharedFiles: policySkillFiles(domain.policy, options.withoutPolicySkill === true),
+      plugins: await loadTau2Plugins(spec, server.url),
+      sharedFiles: policySkillFiles(spec, domain.policy, options.withoutPolicySkill === true),
     });
     const agent = opened.agent;
     const config = {
@@ -169,6 +172,8 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
 
     driver.send({
       cmd: 'run',
+      domain: spec.name,
+      envKwargs: spec.envKwargs,
       taskId,
       seed: options.seed,
       maxSteps: options.maxSteps ?? TAU2_MAX_STEPS,

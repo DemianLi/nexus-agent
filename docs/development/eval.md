@@ -89,9 +89,9 @@ CI 那一條同時擋兩個方向：三個平凡 agent 不准被判成功（`flo
 
 在本機跑時，先把 `NVIDIA_API_KEY` 放進環境變數，不要寫在指令列。它不讀 `.env`。然後執行 `pnpm --filter @nexus/harness run smoke`。
 
-## τ²-bench airline
+## τ²-bench
 
-`eval:tau2` 用出貨組裝當客服，跑 [τ²-bench](https://github.com/sierra-research/tau2-bench) 的 airline 題。模擬使用者講繁體中文，成敗由 τ² 自己的程式判。只有 `communicate_info` 改用它內建的子字串比對，因為預設的評審要另外打 OpenAI 的模型。
+`eval:tau2` 用出貨組裝當客服，跑 [τ²-bench](https://github.com/sierra-research/tau2-bench) 的題。`--domain` 選領域：`airline`（預設）或 `banking_knowledge`（規定散在文件裡，要先查再辦）。模擬使用者講繁體中文，成敗由 τ² 自己的程式判。只有 `communicate_info` 改用它內建的子字串比對，因為預設的評審要另外打 OpenAI 的模型。
 
 這支指令不進 CI，只有轉接層的單元測試照常跑。`--run` 要 key、會花錢。
 
@@ -102,6 +102,8 @@ CI 那一條同時擋兩個方向：三個平凡 agent 不准被判成功（`flo
 ```bash
 UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$PWD/tau2-venv" uv sync --project tau2-bench --frozen --no-dev --no-install-project --no-build --python python3.12
 ```
+
+`banking_knowledge` 查文件要多一個套件，在同一條指令加 `--extra knowledge`。
 
 位置用 `--tau2-root` 和 `--python` 給，或設 `NEXUS_TAU2_ROOT` 和 `NEXUS_TAU2_PYTHON`。
 
@@ -118,21 +120,33 @@ UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$PWD/tau2-venv" uv sync --proj
 
 - `N` 是 POST 的上限，agent、模擬使用者、量 token 的 4 個和重試合在一起算。用完就停，被擋到的那一題不算成敗。
 - agent 固定用出貨的預設模型。
-- `--tasks tune` 是 30 題，改提示詞只看這組。`--tasks holdout`（預設）是 20 題，用來量基準線和決定要不要採用。題號寫死在 `src/eval/tau2/splits.ts`。
+- `--tasks tune` 改提示詞只看這組。`--tasks holdout`（預設）用來量基準線和決定要不要採用。airline 是 30 與 20 題，`banking_knowledge` 是 64 與 32 題。題號寫死在 `src/eval/tau2/splits.ts`，跟 τ² 給的集合不同就停。
+- `banking_knowledge` 不收 `task_102`，它要模型當評審。
 - `--without-policy-skill` 不放政策 skill。pass^1 應該明顯下降，沒有就表示量不出差別。
+
+### `banking_knowledge`
+
+- 查文件固定用 τ² 的 `bm25`，完全離線。它只比對字面，文件是英文，agent 要自己用英文查；沒查到和沒照規定辦是兩件事。
+- 模擬使用者有自己的工具，有些步驟要它自己動手。
+- 對話用的環境和重播評分用的環境吃同一組參數（查文件方式、要記下哪些讀取）。多讀一次評分用不到的資料不影響分數。
+- 三種過程違規是照航空規定設的，報告印「不適用」。
+- `--count` 的每題請求數是假設值，沒有量過。
+- 單一回合連續呼叫太多支工具會碰到出貨組裝的步數上限，那一題記成沒過。
+- 題目是英文的虛構銀行，看得出查找與照辦的能力，看不出對國內法規熟不熟。模擬使用者講繁體中文，分數不能跟 τ² 公布的數字直接比。
 
 ### 跟出貨組裝的差別
 
 - 領域工具走 MCP，核准設成放行。
-- 政策是 `/shared/skills/airline-policy` 這份 skill。
-- 領域包放摘要、什麼時候讀政策、固定的「現在時間」，和寫入前要得到明確同意。
+- 政策是 `/shared/skills/` 底下那個領域的 skill（`airline-policy` 或 `bank-policy`）。
+- 領域包放摘要和什麼時候讀政策。airline 另放固定的「現在時間」和寫入前要得到明確同意；`banking_knowledge` 另放辦事前先查文件、要知道時間就呼叫 `get_current_time`。
 - 拿掉 `time-context`，因為 τ² 的「現在」是固定的。
 - 拿掉 `ask-user`，因為模擬使用者看不到它的提問。
 
 ### 報告
 
 - 列出 token（系統提示詞、內建工具、領域工具分開）、pass^1 與每次的值、終態通過但過程違規的比例、非繁體中文回覆的比例。
-- 過程違規有三種：沒先得到同意就寫入、邊說話邊呼叫工具、一次呼叫多個工具。
+- 過程違規有三種：沒先得到同意就寫入、邊說話邊呼叫工具、一次呼叫多個工具。只有 airline 適用。
+- 檔頭記領域與查文件的方式；沒有領域欄的舊結果檔當成 airline。
 - 「同意」和語言的判定（`src/eval/tau2/metrics.ts`）會出錯。
 - 模擬使用者是量具，不是真人的替身，限制見下面第一節。
 
@@ -151,7 +165,7 @@ UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$PWD/tau2-venv" uv sync --proj
 | T7-02：評審對人的一致率 | 宣稱 LLM 評審「接近人類」 | nexus 的產品與 eval 都沒有 LLM 評審 | 一致率要同時報多數類基準、機會校正後的值（κ 一類）、樣本量與區間、人類參照的定義與人彼此的一致率；只報原始一致率不算數 |
 | T7-03：成對比較要交換位置 | 兩個候選並排、由評審挑一個 | nexus 沒有成對比較的評審 | 逐題用兩種順序各判一次，報前後不一致的比例；合併規則在看結果前定好；換評審模型或提示模板就重量一次 |
 
-**使用者模擬器**（藍圖規則 6）：`eval:tau2`（τ²-bench airline）用 LLM 扮演使用者推進多輪對話。它過了哪些、沒過哪些：
+**使用者模擬器**（藍圖規則 6）：`eval:tau2`（τ²-bench）用 LLM 扮演使用者推進多輪對話。它過了哪些、沒過哪些：
 
 - 固定一顆模擬器模型、temperature 固定 0，結果檔檔頭記它的 id；**沒有**換多個模擬器各跑一次。
 - 模擬器的請求失敗、以及 τ² 判成 `user_error` 收場（空訊息之類格式不合）的題次，記成資料損失，不算 agent 的成敗；模擬器講錯、演錯劇情**沒有**跟 agent 的失敗分開。

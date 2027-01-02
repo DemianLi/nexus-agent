@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,18 +7,21 @@ import { describe, expect, it } from 'vitest';
 
 import { shippedServePlugins } from '../../fixtures.js';
 import { ScriptedChatModel } from '../../scripted-model.js';
+import { loadTau2Plugins, tau2Patch } from './composition.js';
 import {
-  AIRLINE_DOMAIN_PACK,
-  loadTau2Plugins,
-  POLICY_SKILL_PATH,
-  tau2Patch,
-} from './composition.js';
+  AIRLINE,
+  assertSplitsMatch,
+  BANKING_KNOWLEDGE,
+  domainByName,
+  policySkillPath,
+  selectTasks,
+} from './domains.js';
 import { FIXTURE_DOMAIN, fixtureDriver } from './driver.fixture.js';
 import { driverEnvironment } from './driver-process.js';
 import { compositionBytes, composeTau2, measureTokens } from './measure.js';
 import { formatReport, parseResultFile, startResultFile, summarize } from './report.js';
 import type { Tau2TrialLine } from './report.js';
-import { assertSplitsMatch, HOLDOUT_TASKS, selectTasks, TUNE_TASKS } from './splits.js';
+import { BANKING_HOLDOUT_TASKS, BANKING_TUNE_TASKS, HOLDOUT_TASKS, TUNE_TASKS } from './splits.js';
 import { runTau2Suite } from './suite.js';
 
 const SIZES = { system: 1, builtinTools: 2, mcpTools: 3 };
@@ -81,6 +85,7 @@ describe('報告', () => {
       const { stoppedByCap } = await runTau2Suite({
         taskIds: ['2'],
         samples: 2,
+        spec: AIRLINE,
         domain: FIXTURE_DOMAIN,
         seed: 300,
         user: USER,
@@ -108,6 +113,7 @@ describe('報告', () => {
     const { stoppedByCap } = await runTau2Suite({
       taskIds: ['2', '6'],
       samples: 3,
+      spec: AIRLINE,
       domain: FIXTURE_DOMAIN,
       seed: 300,
       user: USER,
@@ -122,20 +128,104 @@ describe('報告', () => {
   });
 });
 
+describe('報告的領域', () => {
+  const header = {
+    type: 'header',
+    formatVersion: 1,
+    tool: 'eval:tau2',
+    startedAt: 'x',
+    provenance: {},
+    argv: [],
+    agentModel: 'a',
+    userModel: 'u',
+    taskSet: 'holdout',
+    taskIds: ['2'],
+    samples: 1,
+    seed: 300,
+    withoutPolicySkill: false,
+    systemPromptVersion: 'x',
+    bytes: SIZES,
+  };
+  const report = (extra: object, trial: Tau2TrialLine): string =>
+    formatReport(
+      parseResultFile(
+        [{ ...header, ...extra }, trial].map((row) => JSON.stringify(row)).join('\n'),
+      ),
+    );
+
+  it('沒有領域欄的舊檔當成 airline', () => {
+    const text = report(
+      {},
+      line(1, {
+        violations: { unconfirmedWrites: 1, textWithToolCall: 0, parallelToolCalls: 0 },
+      }),
+    );
+    expect(text).toContain('τ² airline：');
+    expect(text).toContain('佔通過的 100.0%（1/1）');
+    expect(text).toContain('沒先取得同意就寫入 1');
+    expect(text).not.toContain('查文件');
+  });
+
+  it('banking 的三種過程違規是不適用，不是 0', () => {
+    const text = report(
+      { domain: 'banking_knowledge', retrieval: 'bm25' },
+      line(1, { violations: null }),
+    );
+    expect(text).toContain('τ² banking_knowledge：');
+    expect(text).toContain('查文件：bm25');
+    expect(text).toContain('終態通過、但過程違規：不適用');
+    expect(text).toContain('沒先取得同意就寫入、邊說話邊呼叫、一次多支呼叫：不適用');
+    expect(text).not.toContain('沒先取得同意就寫入 0');
+  });
+});
+
 describe('切分', () => {
   it('調整集與保留集不重疊，合起來是 50 題', () => {
     expect(new Set([...TUNE_TASKS, ...HOLDOUT_TASKS]).size).toBe(50);
     expect([TUNE_TASKS.length, HOLDOUT_TASKS.length]).toEqual([30, 20]);
-    expect(selectTasks('holdout')).toBe(HOLDOUT_TASKS);
-    expect(selectTasks('2, 6')).toEqual(['2', '6']);
-    expect(() => selectTasks('50')).toThrow('50');
+    expect(selectTasks(AIRLINE, 'holdout')).toBe(HOLDOUT_TASKS);
+    expect(selectTasks(AIRLINE, '2, 6')).toEqual(['2', '6']);
+    expect(() => selectTasks(AIRLINE, '50')).toThrow('50');
   });
 
   it('τ² 的切分不同就停', () => {
     expect(() =>
-      assertSplitsMatch({ train: [...TUNE_TASKS], test: [...HOLDOUT_TASKS] }),
+      assertSplitsMatch(AIRLINE, { train: [...TUNE_TASKS], test: [...HOLDOUT_TASKS] }),
     ).not.toThrow();
-    expect(() => assertSplitsMatch(FIXTURE_DOMAIN.splits)).toThrow('splits.ts');
+    expect(() => assertSplitsMatch(AIRLINE, FIXTURE_DOMAIN.splits)).toThrow('splits.ts');
+  });
+
+  it('banking 的兩組照雜湊排序切，task_102 不收', () => {
+    // 題號清單另外寫一次：τ² v2.0.0 的 97 題是 1 到 102 扣掉這五個號碼。
+    const gaps = new Set([9, 11, 13, 30, 42]);
+    const all = Array.from({ length: 102 }, (_, index) => index + 1)
+      .filter((number) => !gaps.has(number))
+      .map((number) => `task_${String(number).padStart(3, '0')}`);
+    const digest = (id: string): string =>
+      createHash('sha256').update(`nexus-banking-v1:${id}`).digest('hex');
+    const ordered = all
+      .filter((id) => id !== 'task_102')
+      .sort((a, b) => digest(a).localeCompare(digest(b)));
+
+    expect([...BANKING_TUNE_TASKS].sort()).toEqual(ordered.slice(0, 64).sort());
+    expect([...BANKING_HOLDOUT_TASKS].sort()).toEqual(ordered.slice(64).sort());
+    expect([...(BANKING_KNOWLEDGE.expectedSplits['all'] ?? [])].sort()).toEqual(all);
+    expect(() => selectTasks(BANKING_KNOWLEDGE, 'task_102')).toThrow('task_102');
+  });
+
+  it('τ² 少給一題或多給一題就停', () => {
+    const all = BANKING_KNOWLEDGE.expectedSplits['all'] ?? [];
+    expect(() => assertSplitsMatch(BANKING_KNOWLEDGE, { all: [...all] })).not.toThrow();
+    expect(() => assertSplitsMatch(BANKING_KNOWLEDGE, { all: all.slice(1) })).toThrow('splits.ts');
+    expect(() => assertSplitsMatch(BANKING_KNOWLEDGE, { all: [...all, 'task_103'] })).toThrow(
+      'splits.ts',
+    );
+  });
+
+  it('認不得的領域就停', () => {
+    expect(domainByName('airline')).toBe(AIRLINE);
+    expect(domainByName('banking_knowledge')).toBe(BANKING_KNOWLEDGE);
+    expect(() => domainByName('retail')).toThrow('retail');
   });
 });
 
@@ -144,6 +234,7 @@ describe('組裝與量測', () => {
     const shipped = await shippedServePlugins();
     expect(() =>
       tau2Patch(
+        AIRLINE,
         shipped.filter((entry) => entry.id !== 'time-context'),
         'http://127.0.0.1:1/mcp',
       ),
@@ -151,7 +242,7 @@ describe('組裝與量測', () => {
   });
 
   it('拿掉的兩列標成停用，領域 MCP 那一列在', async () => {
-    const plugins = await loadTau2Plugins('http://127.0.0.1:1/mcp');
+    const plugins = await loadTau2Plugins(AIRLINE, 'http://127.0.0.1:1/mcp');
     const disabled = plugins.filter((entry) => entry.disabled === true).map((entry) => entry.id);
     expect(disabled).toEqual(expect.arrayContaining(['time-context', 'ask-user']));
     expect(disabled).not.toContain('tau2-airline-mcp');
@@ -159,25 +250,36 @@ describe('組裝與量測', () => {
   });
 
   it('領域包走 system-prompt 的 domainPack，出貨的核心照開', async () => {
-    const plugins = await loadTau2Plugins('http://127.0.0.1:1/mcp');
+    const plugins = await loadTau2Plugins(AIRLINE, 'http://127.0.0.1:1/mcp');
     expect(plugins.find((entry) => entry.id === 'system-prompt')?.config).toMatchObject({
       core: true,
-      domainPack: AIRLINE_DOMAIN_PACK,
+      domainPack: AIRLINE.domainPack,
     });
-    const { systemText } = await composeTau2(FIXTURE_DOMAIN);
+    const { systemText } = await composeTau2(AIRLINE, FIXTURE_DOMAIN);
     expect(systemText).toContain('<role>');
-    expect(systemText).toContain(`<domain_pack>\n${AIRLINE_DOMAIN_PACK}\n</domain_pack>`);
+    expect(systemText).toContain(`<domain_pack>\n${AIRLINE.domainPack}\n</domain_pack>`);
   });
 
   it('不放政策 skill 時，量到的組成也沒有它', async () => {
-    expect((await composeTau2(FIXTURE_DOMAIN)).systemText).toContain(POLICY_SKILL_PATH);
-    expect((await composeTau2(FIXTURE_DOMAIN, undefined, true)).systemText).not.toContain(
-      POLICY_SKILL_PATH,
+    expect((await composeTau2(AIRLINE, FIXTURE_DOMAIN)).systemText).toContain(
+      policySkillPath(AIRLINE),
+    );
+    expect((await composeTau2(AIRLINE, FIXTURE_DOMAIN, undefined, true)).systemText).not.toContain(
+      policySkillPath(AIRLINE),
     );
   });
 
+  it('banking 用自己的 MCP 名稱、政策 skill 與領域包', async () => {
+    const composition = await composeTau2(BANKING_KNOWLEDGE, FIXTURE_DOMAIN);
+    expect(composition.systemText).toContain('/shared/skills/bank-policy/SKILL.md');
+    expect(composition.systemText).toContain(BANKING_KNOWLEDGE.domainPack);
+    expect(composition.systemText).not.toContain('airline');
+    expect(JSON.stringify(composition.mcpTools)).toContain('mcp__bank__cancel_reservation');
+    expect(composition.mcpTools).toHaveLength(2);
+  });
+
   it('內建工具與 MCP 工具分開量', async () => {
-    const composition = await composeTau2(FIXTURE_DOMAIN);
+    const composition = await composeTau2(AIRLINE, FIXTURE_DOMAIN);
     expect(composition.mcpTools).toHaveLength(2);
     expect(composition.builtinTools.length).toBeGreaterThan(0);
     expect(compositionBytes(composition).system).toBeGreaterThan(0);

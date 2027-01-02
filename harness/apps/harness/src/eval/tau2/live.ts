@@ -6,6 +6,7 @@ import { startCountingProxy } from '../../smoke/counting-proxy.js';
 import { shortHash } from '../result-file.js';
 import { startDriverProcess } from './driver-process.js';
 import type { DriverProcessOptions } from './driver-process.js';
+import type { Tau2Domain } from './domains.js';
 import { compositionBytes, composeTau2, measureTokens } from './measure.js';
 import type { DomainDescription } from './protocol.js';
 import { formatReport, parseResultFile, startResultFile, summarize } from './report.js';
@@ -17,6 +18,7 @@ export interface Tau2LiveOptions {
   readonly apiKey: string;
   readonly createModel: (baseUrl: string) => AgentModel;
   readonly paths: Pick<DriverProcessOptions, 'python' | 'tau2Root'>;
+  readonly spec: Tau2Domain;
   readonly domain: DomainDescription;
   readonly agentModel: string;
   readonly userModel: string;
@@ -37,9 +39,9 @@ export interface Tau2LiveOutcome {
 }
 
 export async function runTau2Live(options: Tau2LiveOptions): Promise<Tau2LiveOutcome> {
-  const { approvedRequests, apiKey, domain, agentModel, userModel, taskIds, samples, seed } =
+  const { approvedRequests, apiKey, spec, domain, agentModel, userModel, taskIds, samples, seed } =
     options;
-  const composition = await composeTau2(domain, agentModel, options.withoutPolicySkill);
+  const composition = await composeTau2(spec, domain, agentModel, options.withoutPolicySkill);
   const proxy = await startCountingProxy({
     upstream: options.upstream,
     cap: approvedRequests,
@@ -53,6 +55,10 @@ export async function runTau2Live(options: Tau2LiveOptions): Promise<Tau2LiveOut
     });
     const writer = startResultFile(options.outDir, {
       argv: options.argv,
+      domain: spec.name,
+      ...(spec.envKwargs['retrieval_variant'] === undefined
+        ? {}
+        : { retrieval: spec.envKwargs['retrieval_variant'] }),
       agentModel,
       userModel,
       taskSet: options.taskSet,
@@ -69,6 +75,7 @@ export async function runTau2Live(options: Tau2LiveOptions): Promise<Tau2LiveOut
     const { stoppedByCap } = await runTau2Suite({
       taskIds,
       samples,
+      spec,
       domain,
       seed,
       user: { model: userModel, apiBase: proxy.baseUrl },

@@ -7,7 +7,8 @@ import { tagModelRoute } from '@nexus/core';
 import { ScriptedChatModel } from '../../scripted-model.js';
 import { toAgentInvocation } from '../../messages.js';
 import { openBenchmarkAgent, THREAD_ID } from '../assembly.js';
-import { loadTau2Plugins, MCP_SERVER_NAME, policySkillFiles } from './composition.js';
+import { loadTau2Plugins, policySkillFiles } from './composition.js';
+import type { Tau2Domain } from './domains.js';
 import type { DomainDescription } from './protocol.js';
 import { startToolServer, ToolGate } from './tool-server.js';
 
@@ -21,6 +22,7 @@ const nameOf = (tool: unknown): string =>
   (tool as { function?: { name?: string } }).function?.name ?? '';
 
 export async function composeTau2(
+  spec: Tau2Domain,
   domain: DomainDescription,
   modelId?: string,
   withoutPolicySkill = false,
@@ -28,12 +30,12 @@ export async function composeTau2(
   const model = new ScriptedChatModel({ turns: [{ content: '好。' }] });
   const tagged = modelId === undefined ? model : tagModelRoute(model, { model: modelId });
   const gate = new ToolGate();
-  const server = await startToolServer(domain.tools, () => gate);
+  const server = await startToolServer(domain.tools, () => gate, spec.mcpServerName);
   try {
     const opened = await openBenchmarkAgent({
       model: tagged,
-      plugins: await loadTau2Plugins(server.url),
-      sharedFiles: policySkillFiles(domain.policy, withoutPolicySkill),
+      plugins: await loadTau2Plugins(spec, server.url),
+      sharedFiles: policySkillFiles(spec, domain.policy, withoutPolicySkill),
     });
     try {
       opened.beginTurn('你好');
@@ -55,7 +57,7 @@ export async function composeTau2(
       ? tool
       : convertToOpenAITool(tool as never),
   );
-  const isMcp = (tool: unknown): boolean => nameOf(tool).startsWith(`mcp__${MCP_SERVER_NAME}__`);
+  const isMcp = (tool: unknown): boolean => nameOf(tool).startsWith(`mcp__${spec.mcpServerName}__`);
   return {
     systemText,
     builtinTools: wires.filter((tool) => !isMcp(tool)),

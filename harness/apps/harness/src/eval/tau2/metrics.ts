@@ -43,7 +43,8 @@ export function unconfirmedWrites(
         if (writeTools.has(call.name) && !confirmed) violations += 1;
       }
       if (message.toolCalls.length === 0) assistantSpoke = true;
-    } else if (message.role === 'user') {
+    } else if (message.role === 'user' && message.toolCalls.length === 0) {
+      // 帶工具呼叫的 user 訊息是模擬使用者自己動手，不是對助理的回話。
       userTurns += 1;
       confirmed = userTurns > 1 && assistantSpoke && isAgreement(message.content ?? '');
       assistantSpoke = false;

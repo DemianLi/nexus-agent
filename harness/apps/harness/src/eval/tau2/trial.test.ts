@@ -4,14 +4,14 @@ import { describe, expect, it } from 'vitest';
 
 import { ScriptedChatModel } from '../../scripted-model.js';
 import type { ScriptedTurn } from '../../scripted-model.js';
-import { AIRLINE_DOMAIN_PACK, DOMAIN_PACK_BYTES_LIMIT, POLICY_SKILL_PATH } from './composition.js';
+import { AIRLINE, BANKING_KNOWLEDGE, DOMAIN_PACK_BYTES_LIMIT, policySkillPath } from './domains.js';
 import { FIXTURE_DOMAIN, fixtureDriver } from './driver.fixture.js';
 import { EMPTY_REPLY, runTau2Trial } from './trial.js';
 import type { Tau2TrialOptions } from './trial.js';
 
 const READ_POLICY: ScriptedTurn = {
   content: '',
-  toolCalls: [{ name: 'read_file', args: { file_path: POLICY_SKILL_PATH, limit: 1000 } }],
+  toolCalls: [{ name: 'read_file', args: { file_path: policySkillPath(AIRLINE), limit: 1000 } }],
 };
 const LOOK_UP: ScriptedTurn = {
   content: '',
@@ -27,12 +27,22 @@ const CANCEL: ScriptedTurn = {
 async function run(
   turns: readonly ScriptedTurn[],
   userLines: readonly string[],
-  extra: Partial<Tau2TrialOptions> & { endAfterCalls?: number; endReason?: string } = {},
+  extra: Partial<Tau2TrialOptions> & {
+    endAfterCalls?: number;
+    endReason?: string;
+    userToolBeforeLine?: number;
+  } = {},
 ) {
   const model = new ScriptedChatModel({ turns });
-  const driver = fixtureDriver(userLines, extra.endAfterCalls, extra.endReason);
+  const driver = fixtureDriver(
+    userLines,
+    extra.endAfterCalls,
+    extra.endReason,
+    extra.userToolBeforeLine,
+  );
   const trial = await runTau2Trial({
     driver,
+    spec: AIRLINE,
     domain: FIXTURE_DOMAIN,
     taskId: '2',
     seed: 300,
@@ -75,7 +85,7 @@ describe('τ² 單題迴圈', () => {
 
     const first = textOf(model.prompts[0] ?? []);
     expect(first).toContain('<domain_pack>');
-    expect(first).toContain(POLICY_SKILL_PATH);
+    expect(first).toContain(policySkillPath(AIRLINE));
     expect(
       (model.prompts[0] ?? []).filter(
         (message) => TIME_CONTEXT_MARKER in message.additional_kwargs,
@@ -104,7 +114,7 @@ describe('τ² 單題迴圈', () => {
     );
 
     expect(trial.status).toBe('graded');
-    expect(textOf(model.prompts[0] ?? [])).not.toContain(POLICY_SKILL_PATH);
+    expect(textOf(model.prompts[0] ?? [])).not.toContain(policySkillPath(AIRLINE));
     expect(textOf(model.prompts[1] ?? [])).not.toContain('Fixture Policy');
   });
 
@@ -128,7 +138,7 @@ describe('τ² 單題迴圈', () => {
       ['請幫我取消訂位 ABC123'],
     );
 
-    expect(trial.violations.parallelToolCalls).toBe(1);
+    expect(trial.violations?.parallelToolCalls).toBe(1);
     expect(driver.executed).toHaveLength(2);
     expect(trial.status).toBe('graded');
   });
@@ -165,9 +175,52 @@ describe('τ² 單題迴圈', () => {
     expect(driver.commands.at(-1)).toEqual({ cmd: 'abort' });
   });
 
-  it('領域包在上限內', () => {
-    expect(Buffer.byteLength(AIRLINE_DOMAIN_PACK, 'utf8')).toBeLessThanOrEqual(
-      DOMAIN_PACK_BYTES_LIMIT,
+  it('banking：過程違規不適用，環境參數帶給 τ²，讀的是自己的政策', async () => {
+    const { trial, driver } = await run(
+      [
+        {
+          content: '',
+          toolCalls: [
+            { name: 'read_file', args: { file_path: '/shared/skills/bank-policy/SKILL.md' } },
+          ],
+        },
+        {
+          content: '我幫您取消。',
+          toolCalls: [
+            { name: 'mcp__bank__cancel_reservation', args: { reservation_id: 'ABC123' } },
+          ],
+        },
+        { content: '完成。' },
+      ],
+      ['請幫我取消訂位 ABC123'],
+      { spec: BANKING_KNOWLEDGE },
     );
+
+    expect(trial).toMatchObject({ status: 'graded', violations: null, readPolicy: true });
+    expect(driver.commands[0]).toMatchObject({
+      cmd: 'run',
+      domain: 'banking_knowledge',
+      envKwargs: { retrieval_variant: 'bm25' },
+    });
+  });
+
+  it('模擬使用者自己呼叫工具：對話照常，那則訊息不蓋掉同意', async () => {
+    const { trial } = await run(
+      [{ content: '要取消 ABC123，確定嗎？' }, CANCEL, { content: '完成。' }],
+      ['請幫我取消訂位 ABC123', '好的'],
+      { userToolBeforeLine: 1 },
+    );
+
+    expect(trial).toMatchObject({ status: 'graded', pass: true });
+    expect(trial.violations).toMatchObject({ unconfirmedWrites: 0 });
+    expect(trial.messages).toContainEqual(expect.objectContaining({ role: 'user', content: null }));
+  });
+
+  it('兩個領域包都在上限內', () => {
+    for (const spec of [AIRLINE, BANKING_KNOWLEDGE]) {
+      expect(Buffer.byteLength(spec.domainPack, 'utf8')).toBeLessThanOrEqual(
+        DOMAIN_PACK_BYTES_LIMIT,
+      );
+    }
   });
 });

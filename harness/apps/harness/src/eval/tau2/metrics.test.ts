@@ -83,6 +83,20 @@ describe('寫入前要先取得同意', () => {
     ).toBe(1);
   });
 
+  it('使用者自己呼叫工具的訊息不算回話：同意還在', () => {
+    expect(
+      unconfirmedWrites(
+        [
+          ...asked,
+          user('好的'),
+          { role: 'user', content: null, toolCalls: [{ name: 'x', arguments: {} }], error: false },
+          calls('cancel_reservation'),
+        ],
+        WRITES,
+      ),
+    ).toBe(0);
+  });
+
   it('開場的需求不是同意', () => {
     expect(
       unconfirmedWrites(
