@@ -1,0 +1,43 @@
+# ts-14：TypeScript 127 條（#4844）。格式見 ../README.md。
+
+# ── session-log-spec.test.ts ──
+
+[[mutation]]
+id = "header-key-added-without-regen"
+how = "header 白名單多收一個鍵 `title`，沒有重生 session-log-spec.json"
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-validation.ts"
+old = "  'eventsBeforeV58',\n] as const satisfies"
+new = "  'eventsBeforeV58',\n  'title',\n] as const satisfies"
+
+[[proof]]
+id = "ts14-001"
+test = "ts:src/session-log-spec.test.ts > 和 Rust 寫入端共用的表 > 已提交的 JSON 沒過期（過期了跑：pnpm --filter @nexus/harness run gen-known-event-types）"
+origin = "harness/native/sandbox-spawner/host/src/session_log/spec.rs:1"
+behavior = "提交的 session-log-spec.json 要跟 TypeScript 這一側現在的定義一樣，改了定義沒重生要紅"
+mutation = "header-key-added-without-regen"
+why = "TS 這一側的 headerKeys 多了 title，渲染出來的字串跟提交的 JSON 不同"
+at = "src/session-log-spec.test.ts:19"
+asserts = 1
+proved = "唯一的斷言"
+
+# ── session-log-validation-shared-checker.test.ts ──
+
+[[mutation]]
+id = "relationship-checker-per-event"
+how = "關係檢查器放錯位置：每顆事件各開一支新的，跨事件的狀態留不住"
+[[mutation.edits]]
+path = "harness/apps/harness/src/session-log-validation.ts"
+old = "    const [violation] = checker.accept(event);"
+new = "    const [violation] = createSessionRelationshipChecker().accept(event);"
+
+[[proof]]
+id = "ts14-002"
+test = "ts:src/session-log-validation-shared-checker.test.ts > 讀盤經 core 的關係檢查（#1597 E） > assertStoredRelationships 經 createSessionRelationshipChecker 判，拒開的理由是它回的那一筆"
+origin = "docs/internals/session-log.md:103"
+behavior = "讀回的事件之間的關係由一支 createSessionRelationshipChecker 逐筆判，第一筆違規就拒開"
+mutation = "relationship-checker-per-event"
+why = "兩顆 turn/start 各進一支新的檢查器，看不到上一輪還開著，不拋錯"
+at = "src/session-log-validation-shared-checker.test.ts:26"
+asserts = 2
+proved = "第 1 個：第二顆 turn/start 要以 turn-overlap 拒開"
