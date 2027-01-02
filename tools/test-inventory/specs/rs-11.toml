@@ -844,3 +844,550 @@ why = "預期紅在最後的「收到的內容」那一行，實際先紅在迴�
 [[note]]
 run = "rs-11-0047"
 why = "紅的位置跟上一次一樣是 4728（等第二對 pid 的那一行），上一次改 at 時行號寫錯成 4727；更正行號"
+
+[[mutation]]
+id = "unbound-pair-kept"
+how = "葉子在 `bound` 之前死了也把組合行程留著"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "let keep = composition.state == PairState::Bound\n"
+new = "let keep = matches!(composition.state, PairState::Bound | PairState::Binding)\n"
+
+[[proof]]
+id = "rs11-043"
+test = "rs:tests/supervisor.rs > a_leaf_that_dies_before_bound_takes_the_pair_with_it"
+origin = "harness/native/sandbox-spawner/README.md:121"
+behavior = "葉子在 bind 回 bound 之前死掉時整對收"
+mutation = "unbound-pair-kept"
+why = "組合行程留著沒被收，稽核等不到它那一行"
+at = "tests/supervisor.rs:4763"
+top = "tests/supervisor.rs:482"
+at_note = "audit_line 裡的 assert 驗的就是組合行程有被收掉並寫了稽核"
+asserts = 3
+proved = "輔助函式：稽核裡有組合行程那一行"
+
+[[mutation]]
+id = "leaf-stall-is-crash"
+how = "沉默太久被殺的葉子記成 crash"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "conversation.cause.get_or_insert(DeathCause::Stalled);\n                conversation.proc.kill_now();\n            }\n        }\n        // 一對裡"
+new = "conversation.cause.get_or_insert(DeathCause::Crash);\n                conversation.proc.kill_now();\n            }\n        }\n        // 一對裡"
+
+[[proof]]
+id = "rs11-044"
+test = "rs:tests/supervisor.rs > a_leaf_that_never_answers_attach_without_a_heartbeat_is_stalled"
+origin = "harness/native/sandbox-spawner/README.md:122"
+behavior = "葉子收到 attach 不回、沒心跳時照 --stall-ms 判 stalled"
+mutation = "leaf-stall-is-crash"
+why = "down 的死因是 crash"
+at = "tests/supervisor.rs:4777"
+asserts = 3
+proved = "第 1 個：死因是 stalled"
+
+[[mutation]]
+id = "composition-exit-leaves-leaf"
+how = "組合行程自己結束（不是被訊號殺）時沒殺葉子"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "            leaf.proc.kill_now();\n        }\n        if counted {"
+new = "            if exit.signal.is_some() {\n                leaf.proc.kill_now();\n            }\n        }\n        if counted {"
+
+[[proof]]
+id = "rs11-045"
+test = "rs:tests/supervisor.rs > a_leaf_that_refuses_attach_with_a_heartbeat_takes_the_pair_down_at_once"
+origin = "harness/native/sandbox-spawner/README.md:120"
+behavior = "葉子回 attach 錯、組合行程以 4 結束時整對當場收（含心跳照送的葉子）"
+mutation = "composition-exit-leaves-leaf"
+why = "葉子沒被殺，稽核等不到它那一行"
+at = "tests/supervisor.rs:4798"
+top = "tests/supervisor.rs:482"
+at_note = "audit_line 裡的 assert 驗的就是葉子也被收掉"
+asserts = 4
+proved = "輔助函式：稽核裡有葉子那一行"
+
+[[mutation]]
+id = "heartbeat-only-counted-when-up"
+how = "綁定中的葉子送的心跳不算聽到"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if !frames.is_empty() {\n            self.conversations[index].hear(Instant::now());"
+new = "if !frames.is_empty() && self.conversations[index].phase != Phase::Binding {\n            self.conversations[index].hear(Instant::now());"
+
+[[proof]]
+id = "rs11-046"
+test = "rs:tests/supervisor.rs > a_leaf_that_never_answers_attach_with_a_heartbeat_stays_until_shutdown"
+origin = "harness/native/sandbox-spawner/README.md:123"
+behavior = "葉子心跳照送、attach 一直不回時留在綁定中，到停機才收"
+mutation = "heartbeat-only-counted-when-up"
+why = "綁定中的心跳不算，3 秒後葉子被判 stalled、稽核多了行"
+at = "tests/supervisor.rs:4818"
+asserts = 3
+proved = "第 2 個：稽核還沒有一對的行"
+
+[[mutation]]
+id = "crashed-leaf-takes-composition"
+how = "葉子自己當掉也把組合行程當場殺掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "DeathCause::Crash\n                    | DeathCause::Heap"
+new = "DeathCause::Heap"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "            self.compositions[index].collect(now, self.args.eof_grace);\n        }"
+new = "            self.compositions[index].collect(now, self.args.eof_grace);\n            self.compositions[index].proc.kill_now();\n        }"
+
+[[proof]]
+id = "rs11-047"
+test = "rs:tests/supervisor.rs > killing_the_leaf_is_down_and_the_composition_stays"
+origin = "harness/native/sandbox-spawner/README.md:115"
+behavior = "殺葉子後前台收到 down，組合行程留著"
+mutation = "crashed-leaf-takes-composition"
+why = "組合行程也被 SIGKILL"
+at = "tests/supervisor.rs:4830"
+asserts = 7
+proved = "第 2 個：組合行程還活著"
+
+[[mutation]]
+id = "leafless-ensure-starts-new-pair"
+how = "沒有葉子的那一對被再要時收掉、另起一對，不補葉子"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    self.refill(index, open);\n                }\n            } else if composition.told"
+new = "                    composition.collect(Instant::now(), self.args.eof_grace);\n                    self.queue(thread, open);\n                    self.make_room();\n                }\n            } else if composition.told"
+
+[[proof]]
+id = "rs11-048"
+test = "rs:tests/supervisor.rs > ensure_after_the_leaf_died_refills_the_leaf_behind_the_same_socket"
+origin = "harness/native/sandbox-spawner/README.md:115"
+behavior = "葉子死後再 ensure 只補葉子，up 的 socket 不變"
+mutation = "leafless-ensure-starts-new-pair"
+why = "up 給的是新的一對的 socket"
+at = "tests/supervisor.rs:4859"
+asserts = 5
+proved = "第 2 個：up 的 socket 不變"
+
+[[mutation]]
+id = "refill-starts-silence-at-spawn"
+how = "補葉子的當下就開始算葉子的沉默"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "        if self.start_leaf(index) {\n            self.enter("
+new = "        if self.start_leaf(index) {\n            let serial = self.compositions[index].serial;\n            for leaf in self.conversations.iter_mut().filter(|c| c.pair == Some(serial)) {\n                leaf.heard_at = Some(Instant::now());\n            }\n            self.enter("
+
+[[proof]]
+id = "rs11-049"
+test = "rs:tests/supervisor.rs > a_refilled_leaf_slow_to_register_is_not_stalled"
+origin = "harness/native/sandbox-spawner/README.md:115"
+behavior = "補起的葉子登記之前不算沉默"
+mutation = "refill-starts-silence-at-spawn"
+why = "超過 --stall-ms 還沒登記的葉子被殺"
+at = "tests/supervisor.rs:4895"
+asserts = 4
+proved = "第 1 個：3.5 秒後葉子還在"
+
+[[mutation]]
+id = "shutdown-forgets-starting-leaf-cause"
+how = "停機收還沒 ready 的葉子時沒記死因"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "conversation.cause.get_or_insert(DeathCause::Shutdown);\n                    conversation.begin_shutdown_stop("
+new = "if conversation.phase != Phase::Starting {\n                        conversation.cause.get_or_insert(DeathCause::Shutdown);\n                    }\n                    conversation.begin_shutdown_stop("
+
+[[proof]]
+id = "rs11-050"
+test = "rs:tests/supervisor.rs > shutdown_collects_a_refilled_leaf_that_never_registered"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:72"
+behavior = "停機時沒登記的補起葉子被收掉，回一次 down(shutdown)"
+mutation = "shutdown-forgets-starting-leaf-cause"
+why = "葉子被 SIGTERM 收掉卻沒記死因，down 的死因是 crash"
+at = "tests/supervisor.rs:4919"
+asserts = 4
+proved = "第 2 個：停機回 down(shutdown)"
+
+[[mutation]]
+id = "refill-timeout-is-crash"
+how = "補葉子那段逾時記成 crash"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "composition.cause.get_or_insert(DeathCause::Stalled);\n                composition.timed_out = true;"
+new = "composition.cause.get_or_insert(\n                    if matches!(composition.state(), PairState::Refilling { .. }) {\n                        DeathCause::Crash\n                    } else {\n                        DeathCause::Stalled\n                    },\n                );\n                composition.timed_out = true;"
+
+[[proof]]
+id = "rs11-051"
+test = "rs:tests/supervisor.rs > a_refilled_leaf_that_never_registers_is_collected_at_the_start_deadline"
+origin = "harness/native/sandbox-spawner/README.md:118"
+behavior = "補起的葉子一直沒登記時照起動期限收、死因 stalled"
+mutation = "refill-timeout-is-crash"
+why = "down 的死因是 crash"
+at = "tests/supervisor.rs:4938"
+asserts = 3
+proved = "第 1 個：死因是 stalled"
+
+[[mutation]]
+id = "start-deadline-from-pair-start-after-bound"
+how = "綁好之後還拿整對起動的時間算起動期限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "                Some(since)\n            }\n            _ => None,"
+new = "                Some(since)\n            }\n            PairState::Bound if self.proc.stop.is_none() => Some(self.started_at),\n            _ => None,"
+
+[[proof]]
+id = "rs11-052"
+test = "rs:tests/supervisor.rs > a_refilled_leaf_that_is_ready_in_time_outlives_the_start_deadline"
+origin = "harness/native/sandbox-spawner/README.md:118"
+behavior = "補起的葉子在期限內登記完就不受起動期限影響"
+mutation = "start-deadline-from-pair-start-after-bound"
+why = "過了期限整對被殺，再要 a 拿到 down"
+at = "tests/supervisor.rs:4962"
+top = "tests/supervisor.rs:443"
+asserts = 5
+proved = "第 3 個：3.5 秒後再要還是同一個 up"
+
+[[mutation]]
+id = "refilling-leaf-death-keeps-composition"
+how = "補起的葉子還沒 ready 就死也把組合行程留著"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "let keep = composition.state == PairState::Bound\n"
+new = "let keep = matches!(composition.state, PairState::Bound | PairState::Refilling { .. })\n"
+
+[[proof]]
+id = "rs11-053"
+test = "rs:tests/supervisor.rs > a_refilled_leaf_killed_before_it_registers_takes_the_pair_down_once"
+origin = "harness/native/sandbox-spawner/README.md:115"
+behavior = "補起的葉子登記前死掉時整對收"
+mutation = "refilling-leaf-death-keeps-composition"
+why = "組合行程留著沒收"
+at = "tests/supervisor.rs:4983"
+asserts = 5
+proved = "第 2 個：組合行程被收"
+
+[[mutation]]
+id = "leaf-silence-from-pair-start"
+how = "葉子的沉默從整對起動那一刻算，不是從這則 `bind`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "            leaf.heard_at = Some(now);\n        }\n    }"
+new = "            leaf.heard_at = Some(composition.started_at);\n        }\n    }"
+
+[[proof]]
+id = "rs11-054"
+test = "rs:tests/supervisor.rs > a_refilled_leaf_that_hangs_after_bound_is_stalled"
+origin = "harness/native/sandbox-spawner/README.md:115"
+behavior = "補起的葉子綁好之後卡住才照 --stall-ms 收，沉默從它那則 bind 起算"
+mutation = "leaf-silence-from-pair-start"
+why = "補起的葉子一送 bind 就被當成沉默超時，沒綁好整對被收，再要 a,hang 拿到 down"
+at = "tests/supervisor.rs:5007"
+top = "tests/supervisor.rs:443"
+asserts = 5
+proved = "第 2 個：補起的葉子有 up"
+
+[[mutation]]
+id = "paired-leaf-group-not-killed"
+how = "收屍時不對成對葉子的群組補 SIGKILL"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            .map(|c| c.proc.pid)\n            .chain(self.compositions.iter().map(|p| p.proc.pid))\n            .chain(self.front.as_ref().map(|f| f.pid))"
+new = "            .filter(|c| c.pair.is_none())\n            .map(|c| c.proc.pid)\n            .chain(self.compositions.iter().map(|p| p.proc.pid))\n            .chain(self.front.as_ref().map(|f| f.pid))"
+
+[[proof]]
+id = "rs11-055"
+test = "rs:tests/supervisor.rs > the_leaf_is_refilled_after_the_old_one_is_reaped"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:54"
+behavior = "舊葉子收屍時群組裡的子孫一起帶走，補起的葉子 up 時已經不在"
+mutation = "paired-leaf-group-not-killed"
+why = "孫行程還活著"
+at = "tests/supervisor.rs:5032"
+asserts = 3
+proved = "第 3 個：舊葉子的孫行程不在了"
+
+[[mutation]]
+id = "composition-death-leaf-counted"
+how = "組合行程死掉連帶收的葉子沒記成 peer"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "                leaf.peer = true;\n            } else {"
+new = "            } else {"
+
+[[proof]]
+id = "rs11-056"
+test = "rs:tests/supervisor.rs > killing_the_composition_takes_the_pair_down_once"
+origin = "harness/native/sandbox-spawner/README.md:116"
+behavior = "組合行程死掉整對收，down 只一次、葉子那行記 peer"
+mutation = "composition-death-leaf-counted"
+why = "葉子收屍又送一次 down"
+at = "tests/supervisor.rs:5045"
+asserts = 6
+proved = "第 4 個：停機時沒有多的 down"
+
+[[mutation]]
+id = "leaf-death-kills-all-leaves"
+how = "一個成對的葉子結束時把其他對的葉子也殺掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        let mut conversation = self.conversations.remove(index);\n"
+new = "        let mut conversation = self.conversations.remove(index);\n        if conversation.pair.is_some() {\n            for other in &mut self.conversations {\n                other.proc.kill_now();\n            }\n        }\n"
+
+[[proof]]
+id = "rs11-057"
+test = "rs:tests/supervisor.rs > killing_the_leaf_of_one_pair_leaves_the_other_pair_alone"
+origin = "harness/native/sandbox-spawner/README.md:124"
+origin_note = "README 沒有一句直接寫「只動出事的那一對」；引的是同一原則的各看各的沉默"
+behavior = "殺一對的葉子，另一對的 socket、葉子、組合行程都不換、沒有它的 down"
+mutation = "leaf-death-kills-all-leaves"
+why = "另一對的葉子也被殺"
+at = "tests/supervisor.rs:5117"
+at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式：另一對沒被動到"
+
+[[mutation]]
+id = "composition-death-kills-other-leaves"
+how = "一個組合行程結束時把別對的葉子也殺掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "        // 葉子那一側算過的（`told`）不再算。"
+new = "        for other in self\n            .conversations\n            .iter_mut()\n            .filter(|c| c.pair != Some(composition.serial))\n        {\n            other.proc.kill_now();\n        }\n        // 葉子那一側算過的（`told`）不再算。"
+
+[[proof]]
+id = "rs11-058"
+test = "rs:tests/supervisor.rs > killing_the_composition_of_one_pair_leaves_the_other_pair_alone"
+origin = "harness/native/sandbox-spawner/README.md:116"
+behavior = "殺一對的組合行程只收那一對"
+mutation = "composition-death-kills-other-leaves"
+why = "另一對的葉子也被殺"
+at = "tests/supervisor.rs:5122"
+at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式：另一對沒被動到"
+
+[[mutation]]
+id = "leaf-revoke-also-composition"
+how = "撤銷葉子時順手撤它的組合行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        let host = &mut self.host;\n        let audit = &mut self.audit;\n"
+new = "        let partners: Vec<(u32, u32)> = self\n            .conversations\n            .iter()\n            .filter_map(|c| {\n                let p = self.compositions.iter().find(|p| Some(p.serial) == c.pair)?;\n                Some((c.proc.pid as u32, p.proc.pid as u32))\n            })\n            .collect();\n        let host = &mut self.host;\n        let audit = &mut self.audit;\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                        .send(&encode_host_command(&HostCommand::Revoke { pid }));\n"
+new = "                        .send(&encode_host_command(&HostCommand::Revoke { pid }));\n                    for (_, other) in partners.iter().filter(|(leaf, _)| *leaf == pid) {\n                        host.proc\n                            .chan\n                            .send(&encode_host_command(&HostCommand::Revoke { pid: *other }));\n                    }\n"
+
+[[mutation]]
+id = "composition-revoke-also-others"
+how = "撤銷組合行程時把別的組合行程也撤掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        let host = &mut self.host;\n        let audit = &mut self.audit;\n"
+new = "        let partners: Vec<u32> = self.compositions.iter().map(|p| p.proc.pid as u32).collect();\n        let host = &mut self.host;\n        let audit = &mut self.audit;\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                        .send(&encode_host_command(&HostCommand::Revoke { pid }));\n"
+new = "                        .send(&encode_host_command(&HostCommand::Revoke { pid }));\n                    if partners.contains(&pid) {\n                        for other in partners.iter().filter(|other| **other != pid) {\n                            host.proc\n                                .chan\n                                .send(&encode_host_command(&HostCommand::Revoke { pid: *other }));\n                        }\n                    }\n"
+
+[[proof]]
+id = "rs11-059"
+test = "rs:tests/supervisor.rs > killing_the_leaf_of_the_first_pair_revokes_only_that_leaf"
+origin = "harness/native/sandbox-spawner/README.md:113"
+behavior = "殺先起的那一對的葉子，宿主只收到死掉的行程的 revoke"
+mutation = "leaf-revoke-also-composition"
+why = "a 的葉子之外，a 的組合行程也被撤銷"
+at = "tests/supervisor.rs:5183"
+top = "tests/supervisor.rs:5163"
+at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式：收到的 revoke 剛好是死掉的那幾個"
+
+[[proof]]
+id = "rs11-060"
+test = "rs:tests/supervisor.rs > killing_the_leaf_of_the_later_pair_revokes_only_that_leaf"
+origin = "harness/native/sandbox-spawner/README.md:113"
+behavior = "殺後起的那一對的葉子，宿主只收到死掉的行程的 revoke"
+mutation = "leaf-revoke-also-composition"
+why = "b 的葉子之外，b 的組合行程也被撤銷"
+at = "tests/supervisor.rs:5188"
+top = "tests/supervisor.rs:5163"
+at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式：收到的 revoke 剛好是死掉的那幾個"
+
+[[proof]]
+id = "rs11-061"
+test = "rs:tests/supervisor.rs > killing_the_composition_of_the_first_pair_revokes_only_that_pair"
+origin = "harness/native/sandbox-spawner/README.md:113"
+behavior = "殺先起的那一對的組合行程，宿主只收到死掉的行程的 revoke"
+mutation = "composition-revoke-also-others"
+why = "a 那一對之外，b 的組合行程也被撤銷"
+at = "tests/supervisor.rs:5193"
+top = "tests/supervisor.rs:5163"
+at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式：收到的 revoke 剛好是死掉的那幾個"
+
+[[proof]]
+id = "rs11-062"
+test = "rs:tests/supervisor.rs > killing_the_composition_of_the_later_pair_revokes_only_that_pair"
+origin = "harness/native/sandbox-spawner/README.md:113"
+behavior = "殺後起的那一對的組合行程，宿主只收到死掉的行程的 revoke"
+mutation = "composition-revoke-also-others"
+why = "b 那一對之外，a 的組合行程也被撤銷"
+at = "tests/supervisor.rs:5198"
+top = "tests/supervisor.rs:5163"
+at_note = "斷言在輔助函式裡，這一行是測試走進去的唯一一行"
+asserts = 0
+proved = "輔助函式：收到的 revoke 剛好是死掉的那幾個"
+
+[[mutation]]
+id = "leaf-stall-kills-composition"
+how = "葉子沉默被殺時連組合行程一起殺"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "conversation.cause.get_or_insert(DeathCause::Stalled);\n                conversation.proc.kill_now();\n            }\n        }\n        // 一對裡"
+new = "conversation.cause.get_or_insert(DeathCause::Stalled);\n                conversation.proc.kill_now();\n                let serial = conversation.pair;\n                for composition in &mut self.compositions {\n                    if Some(composition.serial) == serial {\n                        composition.proc.kill_now();\n                    }\n                }\n            }\n        }\n        // 一對裡"
+
+[[proof]]
+id = "rs11-063"
+test = "rs:tests/supervisor.rs > a_stalled_leaf_is_killed_alone"
+origin = "harness/native/sandbox-spawner/README.md:124"
+behavior = "葉子停住只殺葉子，組合行程留著到停機"
+mutation = "leaf-stall-kills-composition"
+why = "組合行程也被殺，稽核裡它的死因不是 shutdown"
+at = "tests/supervisor.rs:5215"
+asserts = 3
+proved = "第 3 個：組合行程那一行是 shutdown"
+
+[[mutation]]
+id = "leaf-death-collects-composition-when-idle-set"
+how = "有設 `--idle-ms` 時葉子一死就收組合行程，不等時限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "let keep = composition.state == PairState::Bound\n"
+new = "let keep = composition.state == PairState::Bound\n            && self.args.idle.is_none()\n"
+
+[[proof]]
+id = "rs11-064"
+test = "rs:tests/supervisor.rs > a_leafless_composition_is_collected_after_the_idle_limit"
+origin = "harness/native/sandbox-spawner/README.md:115"
+behavior = "沒有葉子的組合行程留到 --idle-ms 才收"
+mutation = "leaf-death-collects-composition-when-idle-set"
+why = "葉子一死就收，沒有「沒有葉子已經 300 ms」那一行"
+at = "tests/supervisor.rs:5234"
+asserts = 4
+proved = "第 3 個：是到時限才收的"
+
+[[mutation]]
+id = "collected-composition-counts-as-answering"
+how = "連帶收中、葉子那側回過的組合行程還當成會回 `down`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "&& !p.peer\n                    && !p.told\n                    && !self"
+new = "&& !self"
+
+[[proof]]
+id = "rs11-065"
+test = "rs:tests/supervisor.rs > shutdown_answers_a_thread_queued_behind_a_composition_that_will_not_tell_down"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:34"
+behavior = "停機時排在不會再回 down 的行程後面的 thread 當場回 down(shutdown)"
+mutation = "collected-composition-counts-as-answering"
+why = "排著的 a 沒收到任何 down"
+at = "tests/supervisor.rs:5261"
+asserts = 4
+proved = "第 3 個：停機回 down(shutdown)"
+
+[[mutation]]
+id = "evicted-leaf-counts-as-answering"
+how = "被逐出、還在收的葉子也當成會回停機的 `down`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "c.thread.as_deref() == Some(thread) && !c.peer && !evicted(c))"
+new = "c.thread.as_deref() == Some(thread) && !c.peer)"
+
+[[proof]]
+id = "rs11-066"
+test = "rs:tests/supervisor.rs > shutdown_answers_a_thread_queued_behind_its_own_evicted_leaf"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:34"
+behavior = "停機時排在自己被逐出葉子後面的 thread，當場回 down(shutdown)，之後葉子再回 down(evicted)"
+mutation = "evicted-leaf-counts-as-answering"
+why = "只收到 down(evicted)"
+at = "tests/supervisor.rs:5280"
+asserts = 3
+proved = "第 3 個：兩則 down 與順序"
+
+[[mutation]]
+id = "leafless-not-preferred"
+how = "名額滿時不挑沒有葉子的組合行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".filter(|p| p.leafless_since().is_some())\n                .min_by_key"
+new = ".filter(|p| p.leafless_since().is_some() && p.thread.is_none())\n                .min_by_key"
+
+[[proof]]
+id = "rs11-067"
+test = "rs:tests/supervisor.rs > a_leafless_composition_is_the_first_to_make_room"
+origin = "harness/native/sandbox-spawner/README.md:115"
+behavior = "名額滿時先收沒有葉子的那一對，排著的才起得來"
+mutation = "leafless-not-preferred"
+why = "沒東西可讓出，b 拿到 capacity"
+at = "tests/supervisor.rs:5305"
+top = "tests/supervisor.rs:443"
+asserts = 4
+proved = "第 2 個：b 有 up"
+
+[[mutation]]
+id = "composition-stopped-without-waiting-leaf"
+how = "停機時不等葉子收完就關組合行程"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "if !self.has_leaf(self.compositions[index].serial) {"
+new = "if true {"
+
+[[proof]]
+id = "rs11-068"
+test = "rs:tests/supervisor.rs > shutdown_collects_the_leaf_before_the_composition"
+origin = "harness/native/sandbox-spawner/README.md:125"
+behavior = "停機先收葉子、後收組合行程"
+mutation = "composition-stopped-without-waiting-leaf"
+why = "組合行程先結束，稽核第一行是它"
+at = "tests/supervisor.rs:5330"
+asserts = 4
+proved = "第 3 個：第一行是葉子且 shutdown"
+
+[[mutation]]
+id = "pair-never-takes-warm"
+how = "成對時不拿預熱的一對"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "return self.take_warm_pair(thread, open);"
+new = "return false;"
+
+[[proof]]
+id = "rs11-069"
+test = "rs:tests/supervisor.rs > ensure_takes_the_warm_pair"
+origin = "harness/native/sandbox-spawner/README.md:114"
+behavior = "成對時 ensure 用預熱的那一對，不另起"
+mutation = "pair-never-takes-warm"
+why = "a 拿到新起的一對的 socket"
+at = "tests/supervisor.rs:5348"
+asserts = 2
+proved = "第 1 個：a 用第一個序號"
+
+[[mutation]]
+id = "unpaired-audit-has-pair"
+how = "不成對的稽核也帶 `pair`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "pair: conversation.pair.map(|serial| audit::Pair {\n                serial,\n                composition: false,\n                peer: conversation.peer,\n            }),"
+new = "pair: Some(audit::Pair {\n                serial: conversation.pair.unwrap_or(0),\n                composition: false,\n                peer: conversation.peer,\n            }),"
+
+[[proof]]
+id = "rs11-070"
+test = "rs:tests/supervisor.rs > an_unpaired_conversation_has_no_pair_in_the_audit"
+origin = "harness/native/sandbox-spawner/README.md:104"
+behavior = "不成對時稽核那一行沒有 pair"
+mutation = "unpaired-audit-has-pair"
+why = "那一行多了 pair 欄"
+at = "tests/supervisor.rs:5359"
+literal_note = "pair 是稽核的欄位名，改壞是讓不成對也寫它，不是認測試案例"
+asserts = 2
+proved = "唯一的斷言"
