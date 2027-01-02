@@ -72,7 +72,7 @@ new = "                say!(\"這個行程被隔離，不再連宿主（{reason}
 [[proof]]
 id = "ch-4"
 test = "rs:host/tests/composition_host.rs > it_says_once_that_it_stops_connecting_after_a_quarantine"
-origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:6"
+origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:7"
 behavior = "收到帶 `quarantined` 的拒絕（連上之前或之後）就記一行、不再連"
 mutation = "host-quarantine-retries"
 why = "記了那一行之後照樣重連，等一秒後 listener 上又有一條連線；六種情形走同一條分支"
@@ -624,7 +624,7 @@ new = '''
 [[proof]]
 id = "ck-12"
 test = "rs:host/tests/composition_kernel.rs > an_identical_tree_message_touches_nothing"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:22"
+origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:16"
 behavior = "內容一樣的 `tree` 不動任何一列"
 why = "同樣的清單卻又掛又收"
 asserts = 3
@@ -652,7 +652,8 @@ new = '''
 [[proof]]
 id = "ck-13"
 test = "rs:host/tests/composition_kernel.rs > a_changed_config_mounts_a_new_row_first_and_only_then_disposes_the_old_one"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:22"
+origin = "none"
+origin_note = "文件與產品註解沒寫新舊兩列的指令先後"
 behavior = "換設定時新列先掛起來，切換之後才收舊的"
 why = "舊列的 dispose 排到新列 apply 前面，指令順序跟預期相反"
 asserts = 2
@@ -770,7 +771,7 @@ new = '''
 [[proof]]
 id = "ck-18"
 test = "rs:host/tests/composition_kernel.rs > a_provider_host_declaration_for_a_service_the_host_does_not_provide_refuses_the_tree"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:12"
+origin = "docs/internals/plugin-contract.md:91"
 behavior = "宣告 `provider: host` 的服務宿主沒有提供，整則 tree 拒收"
 why = "tree 回成功"
 asserts = 3
@@ -855,7 +856,7 @@ new = '''
 [[proof]]
 id = "kt-1"
 test = "rs:host/tests/composition_kernel.rs > a_tree_that_does_not_settle_in_time_prints_the_stuck_rows_and_then_cuts_the_leaf"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:67"
 behavior = "整棵樹逾時：寫卡住的列，然後斷橋"
 why = "時限到了橋沒斷，要等 10 秒的 apply 時限才斷"
 asserts = 8
@@ -880,7 +881,7 @@ new = '''
 [[proof]]
 id = "kt-2"
 test = "rs:host/tests/composition_kernel.rs > a_tree_that_settles_in_time_is_left_alone"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:65"
 behavior = "收斂的樹不受整棵樹時限影響"
 why = "收斂之後 600 ms 照樣到期斷橋"
 asserts = 3
@@ -904,7 +905,7 @@ new = '''
 [[proof]]
 id = "kt-3"
 test = "rs:host/tests/composition_kernel.rs > a_new_tree_before_the_limit_restarts_the_clock"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:65"
 behavior = "新的一則 `tree` 重新起算整棵樹時限"
 why = "照被退回那一則起算，時限到了就斷"
 asserts = 8
@@ -927,7 +928,7 @@ new = '''
 [[proof]]
 id = "kt-4"
 test = "rs:host/tests/composition_kernel.rs > the_stuck_tree_lists_only_rows_that_have_not_settled_and_no_failure_message"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+origin = "harness/native/sandbox-spawner/host/src/kernel/mod.rs:637"
 behavior = "逾時診斷只列還沒收斂的列"
 why = "列數是 2，掛失敗的 boom 也在裡面"
 asserts = 5
@@ -972,7 +973,7 @@ new = '''
 [[proof]]
 id = "kt-6"
 test = "rs:host/tests/composition_kernel.rs > the_first_fill_of_a_new_composition_starts_the_clock"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:65"
 behavior = "第一次填樹也受整棵樹時限約束"
 why = "只剩 10 秒的 apply 時限斷橋"
 asserts = 4
@@ -994,7 +995,8 @@ new = '''
 [[proof]]
 id = "kt-7"
 test = "rs:host/tests/composition_kernel.rs > a_leaf_that_goes_away_stops_the_clock"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:37"
+origin = "none"
+origin_note = "文件與產品註解沒寫「葉子斷線時，已接受的那一則 tree 丟掉」；kernel_host.rs:37 只講握手前留著的那一則"
 behavior = "葉子走了，那一則的計時一起丟掉，不算樹逾時"
 why = "葉子斷線後仍照舊的起點到期"
 asserts = 3
@@ -1059,7 +1061,7 @@ new = '''
 [[proof]]
 id = "kt-10"
 test = "rs:host/tests/composition_kernel.rs > a_chain_whose_rows_keep_moving_outlives_the_tree_limit"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:65"
 behavior = "整棵樹時限是「這麼久沒有進展」才到期"
 why = "還在一步步走的鏈被斷橋"
 asserts = 6
@@ -1081,7 +1083,7 @@ new = '''
 [[proof]]
 id = "kt-11"
 test = "rs:host/tests/composition_kernel.rs > rows_that_keep_flapping_still_hit_the_tree_limit"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:65"
 behavior = "反覆起落不算進展，照樣到期"
 why = "一直起落的兩列永遠不到期"
 asserts = 3
@@ -1153,7 +1155,7 @@ new = '''
 [[proof]]
 id = "kt-14"
 test = "rs:host/tests/composition_kernel.rs > a_leaf_consumer_is_not_applied_until_the_replacement_reports"
-origin = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs:12"
+origin = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs:14"
 behavior = "`apply` 的 `null` 只代表收到，掛好與否由 `report` 說"
 why = "apply 一發出去這一列就算掛好，消費者沒等回報就跟著掛"
 asserts = 3
@@ -1175,7 +1177,8 @@ new = '''
 [[proof]]
 id = "kt-15"
 test = "rs:host/tests/composition_kernel.rs > a_new_leaf_can_send_a_tree_right_after_the_old_one_left_mid_commit"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:37"
+origin = "none"
+origin_note = "文件與產品註解沒寫「葉子斷線時，已接受的那一則 tree 丟掉」；kernel_host.rs:37 只講握手前留著的那一則"
 behavior = "葉子斷線時進行中的 `tree` 丟掉，新葉子可以馬上送"
 why = "內核還掛著舊提交，新的一則被拒"
 asserts = 3
@@ -1200,7 +1203,7 @@ new = '''
 [[proof]]
 id = "kt-16"
 test = "rs:host/tests/composition_kernel.rs > a_tree_that_never_settles_still_expires_when_a_new_leaf_sends_it_again"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:65"
 behavior = "每一則接受的 `tree` 都受整棵樹時限約束"
 why = "只新增列的那一則不起算，一直起落也不斷橋"
 asserts = 3
@@ -1222,7 +1225,7 @@ new = '''
 [[proof]]
 id = "kt-17"
 test = "rs:host/tests/composition_kernel.rs > a_long_chain_outlives_the_tree_limit_while_each_row_is_new"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:65"
 behavior = "每一列第一次走到新狀態都算進展"
 why = "第二列起的進展不算，長鏈中途到期"
 asserts = 3
@@ -1244,7 +1247,7 @@ new = '''
 [[proof]]
 id = "kt-18"
 test = "rs:host/tests/composition_kernel.rs > a_chain_being_removed_outlives_the_tree_limit_while_rows_keep_going"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:65"
 behavior = "收尾方向的進展也重新起算"
 why = "一列列收掉的鏈中途到期"
 asserts = 4
@@ -1255,7 +1258,7 @@ at = "host/tests/composition_kernel.rs:1557"
 [[proof]]
 id = "kt-19"
 test = "rs:host/tests/composition_kernel.rs > a_chain_kept_below_a_changed_top_outlives_the_tree_limit_while_it_unloads"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:27"
+origin = "harness/native/sandbox-spawner/host/src/kernel/deadline.rs:65"
 behavior = "保留的列卸載中也算進展"
 why = "換 top 之後底下六列卸載期間沒有「掛起」進展，到期斷橋"
 asserts = 4
@@ -1322,7 +1325,7 @@ new = '''
 [[proof]]
 id = "kt-22"
 test = "rs:host/tests/composition_kernel.rs > a_shutdown_while_old_rows_drain_answers_the_tree_with_an_error"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:1"
+origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:856"
 behavior = "收尾時等收斂的那一則 `tree` 回錯，不回名單"
 why = "那一則回成功的空名單，或沒回就斷"
 at_note = "這一行的 expect 就是「收尾時那一則 tree 一定要回」的斷言"
@@ -1356,7 +1359,8 @@ at = "host/tests/composition_kernel.rs:1669"
 [[proof]]
 id = "kt-24"
 test = "rs:host/tests/composition_kernel.rs > a_new_leaf_gets_an_answer_after_a_cut_while_candidates_load"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:37"
+origin = "none"
+origin_note = "文件與產品註解沒寫「葉子斷線時，已接受的那一則 tree 丟掉」；kernel_host.rs:37 只講握手前留著的那一則"
 behavior = "候選還在掛時斷線，新葉子送的 `tree` 拿得到回覆"
 why = "新葉子的那一則拿不到成功的回覆"
 asserts = 0
@@ -1380,7 +1384,8 @@ new = '''
 [[proof]]
 id = "kt-25"
 test = "rs:host/tests/composition_kernel.rs > a_new_leaf_gets_an_answer_after_a_cut_while_old_rows_drain"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:37"
+origin = "none"
+origin_note = "文件與產品註解沒寫「葉子斷線時，已接受的那一則 tree 丟掉」；kernel_host.rs:37 只講握手前留著的那一則"
 behavior = "舊列還在收時斷線，新葉子送的 `tree` 拿得到回覆"
 why = "新葉子的那一則拿不到成功的回覆"
 asserts = 0
@@ -1393,7 +1398,8 @@ at_note = "這一行叫輔助函式 resend_after_a_cut，斷言都在裡面"
 [[proof]]
 id = "kt-26"
 test = "rs:host/tests/composition_kernel.rs > a_new_leaf_gets_an_answer_after_a_cut_while_failed_candidates_drain"
-origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:37"
+origin = "none"
+origin_note = "文件與產品註解沒寫「葉子斷線時，已接受的那一則 tree 丟掉」；kernel_host.rs:37 只講握手前留著的那一則"
 behavior = "失敗的候選還在收時斷線，新葉子送的 `tree` 拿得到回覆"
 why = "新葉子的那一則拿不到成功的回覆"
 asserts = 0
@@ -1950,7 +1956,8 @@ new = '''
 [[proof]]
 id = "h-21"
 test = "rs:host/tests/host.rs > peer_pid_unreadable::a_connection_that_closes_reports_nothing"
-origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:33"
+origin = "harness/native/sandbox-spawner/README.md:203"
+origin_note = "README 的這一行是列出釘住它的測試；行為本身寫在同檔的連線身分狀態表"
 behavior = "連線自己斷什麼都不報"
 why = "多一筆回報排在下一筆前面"
 asserts = 2
@@ -2176,7 +2183,8 @@ rows = 2
 [[proof]]
 id = "h-30"
 test = "rs:host/tests/host.rs > a_connection_that_closes_reports_nothing_and_leaves_the_grant"
-origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:33"
+origin = "harness/native/sandbox-spawner/README.md:203"
+origin_note = "README 的這一行是列出釘住它的測試；行為本身寫在同檔的連線身分狀態表"
 behavior = "連線自己斷什麼都不報"
 why = "多出一筆理由是「斷線」的回報，排在後面預期那一筆的前面"
 asserts = 8
@@ -2338,7 +2346,7 @@ new = '''
 [[proof]]
 id = "p-1"
 test = "rs:host/tests/host.rs > plugins::a_listed_plugin_is_mounted_before_ready"
-origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:3"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:2"
 behavior = "照 `--plugins` 掛插件樹，`ready` 之前掛好"
 why = "插件沒 apply"
 asserts = 2
@@ -2394,7 +2402,7 @@ new = '''
 [[proof]]
 id = "p-3"
 test = "rs:host/tests/host.rs > plugins::a_list_that_cannot_be_read_stops_the_host"
-origin = "harness/native/sandbox-spawner/host/src/host/plugins.rs:12"
+origin = "harness/native/sandbox-spawner/host/src/host/plugins.rs:14"
 behavior = "讀不了的清單整份拒絕，宿主以設定壞了結束並說讀不了"
 why = "原因變成 JSON 壞了，沒說讀不了"
 asserts = 1
@@ -2521,7 +2529,7 @@ new = '''
 [[proof]]
 id = "c-1"
 test = "rs:host/tests/host.rs > calls::a_call_gets_exactly_one_result_and_errors_keep_the_connection"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:3"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:4"
 behavior = "呼叫的錯只回那一次，連線不斷；結束了的 `id` 可以再用"
 why = "參數錯的回覆之後連線被斷，重用 id 1 的呼叫沒有回答"
 asserts = 6
@@ -2543,7 +2551,7 @@ new = '''
 [[proof]]
 id = "c-2"
 test = "rs:host/tests/host.rs > calls::a_stream_sends_numbered_chunks_then_its_result"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:1"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:149"
 behavior = "串流的塊帶遞增的序號"
 why = "每一塊都是 0"
 asserts = 2
@@ -2565,7 +2573,7 @@ new = '''
 [[proof]]
 id = "c-3"
 test = "rs:host/tests/host.rs > calls::a_stream_that_pushed_chunks_and_is_still_pending_is_polled_again_next_round"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:7"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:9"
 behavior = "推了塊又回 `Pending`：下一輪不等任何 fd 就再 poll"
 why = "推了頭兩塊之後就掛著，第三塊讀到逾時"
 asserts = 3
@@ -2588,7 +2596,7 @@ new = '''
 [[proof]]
 id = "c-4"
 test = "rs:host/tests/host.rs > calls::a_pending_call_finishes_on_the_deadline_the_service_asks_for"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:1"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:411"
 behavior = "服務要求的時刻到了就 poll 它"
 why = "沒有別的事件時永遠不醒"
 asserts = 2
@@ -2611,7 +2619,7 @@ new = '''
 [[proof]]
 id = "c-5"
 test = "rs:host/tests/host.rs > calls::a_call_finished_on_another_thread_wakes_the_host_through_its_fd"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:1"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:384"
 behavior = "別的執行緒做完的呼叫靠喚醒 fd 叫醒宿主"
 why = "兩個呼叫一直掛著"
 asserts = 3
@@ -2658,7 +2666,7 @@ new = '''
 [[proof]]
 id = "c-7"
 test = "rs:host/tests/host.rs > calls::closing_the_connection_cancels_its_calls_in_the_service"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:10"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:14"
 behavior = "連線一斷，它還在跑的呼叫全部取消"
 why = "取消數一直是 0"
 asserts = 2
@@ -2679,7 +2687,7 @@ self.reply(i, id, failure(ErrorCode::ServiceError, &message));'''
 [[proof]]
 id = "c-8"
 test = "rs:host/tests/host.rs > calls::calls_over_the_limit_are_busy_and_the_rest_keep_running"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:4"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:6"
 behavior = "超過同時呼叫上限回 `busy`"
 why = "錯誤碼是 service_error"
 asserts = 3
@@ -2702,7 +2710,7 @@ new = '''
 [[proof]]
 id = "c-9"
 test = "rs:host/tests/host.rs > calls::oversized_results_and_chunks_become_too_large"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:5"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:7"
 behavior = "結果超過一框換成 `too_large`"
 why = "錯誤碼是 service_error"
 asserts = 4
@@ -2760,7 +2768,7 @@ new = '''
 [[proof]]
 id = "c-11"
 test = "rs:host/tests/host.rs > calls::a_connection_that_does_not_read_is_not_read_either"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:8"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:10"
 behavior = "排著沒寫出去的到上限，宿主先不讀這條"
 why = "十萬個呼叫全送得出去"
 asserts = 4
@@ -2781,7 +2789,7 @@ new = '''
 [[proof]]
 id = "c-12"
 test = "rs:host/tests/host.rs > calls::a_connection_whose_events_pile_up_is_dropped"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:8"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:11"
 behavior = "事件排到上限就斷掉那條連線"
 why = "20 個事件全送到"
 asserts = 6
@@ -2803,7 +2811,7 @@ new = '''
 [[proof]]
 id = "c-13"
 test = "rs:host/tests/host.rs > calls::chunks_of_one_step_past_the_bound_end_the_call"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:6"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:8"
 behavior = "超過上限收尾時，服務還當它在跑就叫它取消"
 why = "服務沒記到取消"
 asserts = 3
@@ -2846,7 +2854,7 @@ new = '''
 [[proof]]
 id = "c-15"
 test = "rs:host/tests/host.rs > calls::a_call_before_hello_is_a_violation"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:2"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:5"
 behavior = "還沒 `hello` 就送呼叫是違規"
 why = "沒回任何框"
 asserts = 0
@@ -2869,7 +2877,7 @@ new = '''
 [[proof]]
 id = "c-16"
 test = "rs:host/tests/host.rs > calls::a_call_from_the_host_side_is_a_violation"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:2"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:5"
 behavior = "`side` 是 `\"h\"` 是違規"
 why = "沒回任何框"
 asserts = 0
@@ -2892,7 +2900,7 @@ new = '''
 [[proof]]
 id = "c-17"
 test = "rs:host/tests/host.rs > calls::reusing_a_running_id_is_a_violation"
-origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:2"
+origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:5"
 behavior = "同一個 `id` 還在跑又送一次是違規"
 why = "沒回任何框"
 asserts = 0
@@ -3031,7 +3039,7 @@ new = '''
 [[proof]]
 id = "m-4"
 test = "rs:host/tests/host.rs > calls::mcp::帶_mcp_composition_only_時_open_只收名字_整列_server_被拒"
-origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:3"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:9"
 behavior = "只收名字：整列 server 拒絕，不照它連線"
 why = "server 收到了請求"
 asserts = 3
@@ -3052,7 +3060,7 @@ None => return Err((Fault::Failed, format!("servers 裡沒有 {name}"))),'''
 [[proof]]
 id = "m-5"
 test = "rs:host/tests/host.rs > calls::mcp::open_的名字不認得_或那一列不能用_回的錯分得開_也不連線"
-origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:262"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:261"
 behavior = "名字不認得是 `BadPayload`；列不能用是 `Failed`"
 why = "錯誤碼是 service_error"
 asserts = 8
@@ -3096,7 +3104,7 @@ new = '''
 [[proof]]
 id = "m-7"
 test = "rs:host/tests/host.rs > calls::mcp::憑證太短_與同一個_header_寫兩次_照訊息改就連得上"
-origin = "harness/native/sandbox-spawner/host/src/mcp/named.rs:1"
+origin = "harness/native/sandbox-spawner/host/src/mcp/named.rs:130"
 behavior = "同一個 header 寫兩次要講成重複"
 why = "重複 header 的訊息沒講是寫了兩次"
 asserts = 5
@@ -3120,7 +3128,7 @@ new = '''
 [[proof]]
 id = "m-8"
 test = "rs:host/tests/host.rs > calls::mcp::授權_header_寫成字串的列開不起來_照訊息改成憑證引用就連得上"
-origin = "harness/native/sandbox-spawner/host/src/mcp/named.rs:1"
+origin = "harness/native/sandbox-spawner/host/src/mcp/named.rs:156"
 behavior = "拒絕訊息講得出範本收的寫法"
 why = "訊息沒有改法"
 asserts = 8
@@ -3251,7 +3259,7 @@ new = '''
 [[proof]]
 id = "m-14"
 test = "rs:host/tests/host.rs > calls::mcp::最後一個_open_取消或斷線之後_放棄的那一份不再試"
-origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:9"
+origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:18"
 behavior = "取消或斷線放掉綁定，沒人用的不再試"
 why = "放棄的那一份一直在試"
 asserts = 3
@@ -3298,7 +3306,8 @@ new = '''
 [[proof]]
 id = "m-16"
 test = "rs:host/tests/host.rs > calls::mcp::清單太大而_open_以錯收尾_之後放棄的那一份不再試"
-origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:515"
+origin = "none"
+origin_note = "文件與產品註解沒寫「open 以清單太大收尾時放掉綁定」"
 behavior = "`open` 以錯收尾時放掉綁定"
 why = "放棄的那一份一直在試"
 asserts = 2
@@ -3354,7 +3363,8 @@ new = '''
 [[proof]]
 id = "m-18"
 test = "rs:host/tests/host.rs > calls::mcp::probe_與_open_共用同一份_列關掉反問時也一樣"
-origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:12"
+origin = "none"
+origin_note = "文件與產品註解沒寫「列關掉反問時，試連與 open 共用同一份」"
 behavior = "列關掉反問時試連與 open 是同一份連線"
 why = "池裡變兩份"
 asserts = 2
@@ -3407,7 +3417,7 @@ new = '''
 [[proof]]
 id = "m-20"
 test = "rs:host/tests/host.rs > calls::mcp::probe_不啟用停用中的"
-origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:12"
+origin = "docs/internals/mcp-host.md:596"
 behavior = "試連不啟用停用中的"
 why = "停用中的被啟用，原因裡沒有 disabled"
 asserts = 3
@@ -3616,7 +3626,7 @@ CLIENT_CAPABILITIES_META_KEY: { "elicitation": { "form": {} } }'''
 [[proof]]
 id = "m-29"
 test = "rs:host/tests/host.rs > calls::mcp::反問_一次呼叫問一題_答完拿到結果"
-origin = "harness/native/sandbox-spawner/host/src/mcp/service.rs:9"
+origin = "harness/native/sandbox-spawner/host/src/mcp/connection.rs:713"
 behavior = "開反問的呼叫帶反問能力（form 與 url）"
 why = "能力少了 url"
 asserts = 12
@@ -3923,7 +3933,7 @@ let bridge = Bridge::start(clients, Vec::new())'''
 [[proof]]
 id = "m-42"
 test = "rs:host/tests/host.rs > calls::mcp::代理回顯自己的帳密_每一條出口都遮"
-origin = "harness/native/sandbox-spawner/host/src/mcp/bridge.rs:1"
+origin = "harness/native/sandbox-spawner/host/src/proxy.rs:77"
 behavior = "代理的帳密每一條出口都遮"
 why = "回顯原樣出現"
 asserts = 6
@@ -4019,7 +4029,7 @@ new = '''
 [[proof]]
 id = "m-46"
 test = "rs:host/tests/host.rs > calls::mcp::插件設定被拒與清單檔壞掉_日誌與回報都不帶檔裡的值"
-origin = "harness/native/sandbox-spawner/host/src/proxy.rs:1"
+origin = "docs/internals/mcp-host.md:781"
 behavior = "拒收設定的訊息不帶檔裡的值"
 why = "日誌帶出代理密碼"
 asserts = 5
@@ -4135,3 +4145,163 @@ why = "紅在要驗的斷言；規格少了 at_note 或 literal_note，補寫後
 [[note]]
 run = "rs-03-0129"
 why = "紅在要驗的斷言；`why` 原本寫「第一塊之後就掛著」，實得是第三塊（seq 2）讀不到，改 why 後重跑"
+
+[[note]]
+run = "rs-03-0023"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0034"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0040"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0047"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0048"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0049"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0053"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0054"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0055"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0059"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0064"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0065"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0066"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0067"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0069"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0072"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0076"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0112"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0121"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0125"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0126"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0127"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0128"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0130"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0132"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0133"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0134"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0135"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0138"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0139"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0153"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0157"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0158"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0159"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0165"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0170"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0177"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0178"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0190"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
+
+[[note]]
+run = "rs-03-0202"
+why = "`origin` 原本指到的行沒有寫這個行為，交報告前改正；規格變了，重跑"
