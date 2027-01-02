@@ -725,14 +725,14 @@ proved = "唯一的斷言"
 [[proof]]
 id = "f2"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 已提交的展開表沒過期（過期了跑：pnpm --filter @nexus/harness run gen-known-event-types）"
-origin = "harness/apps/harness/src/session-log-closers-table.ts:173"
 behavior = "提交的展開表就是產生器照現在的產品程式重算的結果"
 mutation = "c-closer-time-plus-one"
 why = "展開表每一列的補結是用 closersOf 現算的，turn/end 時刻多 1 之後整份文字不同"
 at = "src/session-log-closers-vectors.test.ts:77"
 asserts = 1
 proved = "唯一的斷言"
-origin_note = "指的是表裡寫的「由 session-log-closers-table.ts 產生，不手改」"
+origin = "harness/apps/harness/src/session-log-closers-table.ts:270"
+origin_note = "表裡自己帶的說明文字：由產生器產生、不手改"
 
 [[mutation]]
 id = "c-omit-only-before-comma"
@@ -1414,7 +1414,6 @@ new = "  if (!open || last === undefined) return [];\n  if (unansweredCallResult
 [[proof]]
 id = "g-01-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '只開了一輪'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:160"
 behavior = "開著的輪就算什麼都沒欠也要補 turn/end"
 feature = "只開了一輪"
 mutation = "closers-only-when-calls"
@@ -1424,6 +1423,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[1]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:153"
 
 [[proof]]
 id = "g-01-c"
@@ -1460,17 +1460,16 @@ origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
 behavior = "記過 tool/call 的說結果不明、沒記到的說還沒開始"
 feature = "記過與沒記過 tool/call 的各一句"
 mutation = "all-unknown-once-any-started"
-why = "a、c 沒記過卻說結果不明；已提交的補結帶著 turn/end，接回去仍是空的"
 features = ["記過與沒記過 tool/call 的各一句", "照回覆要的順序"]
 verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[3]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+why = "a、c 沒記過，補的句子卻是結果不明那一句（錯誤碼沒變）；已提交的補結帶著 turn/end，接回去仍是空的"
 
 [[proof]]
 id = "g-03-1"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '記過與沒記過 tool/call 的各一句，照回覆要的順序'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
 behavior = "結果照回覆要的順序補"
 feature = "照回覆要的順序"
 mutation = "started-first"
@@ -1480,6 +1479,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[3]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:137"
 
 [[proof]]
 id = "g-03-c"
@@ -1554,7 +1554,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-06-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'model/end 不帶 modelCall：收最後一顆'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:26"
 behavior = "不帶 modelCall 的 model/end 收最後一顆開著的 model/start"
 feature = "model/end 不帶 modelCall 收最後一顆"
 mutation = "model-end-defaults-first"
@@ -1564,6 +1563,8 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[6]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-06-c"
@@ -1582,7 +1583,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-07-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'model/end 帶 modelCall：收指到的那一顆'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:26"
 behavior = "model/end 帶 modelCall 時收它指到的那一顆"
 feature = "model/end 帶 modelCall 收指到的那一顆"
 mutation = "model-end-ignores-model-call"
@@ -1592,6 +1592,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[7]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "harness/packages/nexus-core/src/session-log.ts:785"
 
 [[proof]]
 id = "g-07-c"
@@ -1610,7 +1611,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-08-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'model/end 指到不存在的：兩顆都還開著'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:26"
 behavior = "model/end 指到不存在的呼叫時誰都不收"
 feature = "model/end 指到不存在的"
 mutation = "model-end-no-found-guard"
@@ -1620,6 +1620,8 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[8]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-08-c"
@@ -1792,7 +1794,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "p-14"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 null'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
 behavior = "呼叫 id 不限字串，null 也照登記"
 feature = "id 是 null"
 mutation = "id-trimmed"
@@ -1803,6 +1804,8 @@ proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是整數與浮點'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：鍵序、重複鍵、巢狀值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是陣列與空容器'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
 top = "../../packages/nexus-core/src/conversation-replay.ts:259"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-15-0"
@@ -1947,7 +1950,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-21-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'interrupt 後的 resume 輪開著'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
 behavior = "resume 開的輪同樣是開著的輪"
 feature = "interrupt 後的 resume 輪開著"
 mutation = "resume-start-not-opening"
@@ -1958,6 +1960,7 @@ probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs';
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
 literal_note = "`'resume'` 是產品 turn/start 的種類名稱，對所有 resume 輪一樣作用"
+origin = "harness/packages/nexus-core/src/session-log.ts:433"
 
 [[proof]]
 id = "g-21-c"
@@ -2033,7 +2036,6 @@ probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs';
 [[proof]]
 id = "u-26"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '重複的鍵取最後一個'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
 behavior = "同一行裡重複的鍵取最後一個"
 feature = "重複的鍵取最後一個"
 mutation = "duplicate-call-id-first-wins"
@@ -2042,6 +2044,8 @@ verdict = "uncertain"
 asserts = 1
 proved = "無：名稱講的特徵沒有全部證明到"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[26]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-27-0"
@@ -2074,7 +2078,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-28-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的怪項目：非物件略過、function 是字串或 0 略過、參數是數…'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
 behavior = "舊格式裡不是物件的一格只略過那一格"
 feature = "非物件略過"
 mutation = "raw-non-object-aborts"
@@ -2084,11 +2087,12 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[28]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-28-1"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的怪項目：非物件略過、function 是字串或 0 略過、參數是數…'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
 behavior = "function 不是帶參數的物件就不算呼叫"
 feature = "function 是字串或 0 略過"
 mutation = "raw-missing-args-as-empty"
@@ -2098,6 +2102,8 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[28]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-28-2"
@@ -2116,7 +2122,6 @@ proved = "無：這個特徵改壞後仍綠"
 [[proof]]
 id = "g-28-3"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的怪項目：非物件略過、function 是字串或 0 略過、參數是數…'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
 behavior = "falsy 的名字寫成空字串"
 feature = "falsy 名字是空字串"
 mutation = "raw-name-nullish-only"
@@ -2126,6 +2131,8 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[28]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-28-c"
@@ -2159,7 +2166,6 @@ top = "../../packages/nexus-core/src/nexus-message.ts:81"
 [[proof]]
 id = "p-30"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'tool_calls 是 null、非物件的一格'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/nexus-message.ts:149"
 behavior = "tool_calls 裡不是物件的一格沒有 id、不算，其他照算"
 feature = "tool_calls 有非物件的一格"
 mutation = "id-presence-by-in"
@@ -2168,6 +2174,8 @@ at = "src/session-log-closers-vectors.test.ts:107"
 asserts = 1
 proved = "唯一的斷言"
 top = "../../packages/nexus-core/src/conversation-replay.ts:259"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[mutation]]
 id = "after-close-events-leak"
@@ -2216,7 +2224,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-34-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'model/end 的 modelCall 不是數字'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:26"
 behavior = "modelCall 對不上任何一顆（含型別不對）就不收"
 feature = "model/end 的 modelCall 不是數字"
 mutation = "model-call-coerced"
@@ -2226,6 +2233,8 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[34]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-34-c"
@@ -2244,7 +2253,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "p-35"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '不認得的 callId 的結果與沒有 callId 的結果'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
 behavior = "沒有 callId 或不認得 callId 的結果不影響待結"
 feature = "沒有 callId 的結果"
 mutation = "result-id-to-string"
@@ -2255,6 +2263,8 @@ proved = "唯一的斷言"
 top = "../../packages/nexus-core/src/interrupted-turn.ts:115"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的"]
 also_red_why = "這些向量的 tool/result（輸入裡的，或接回去的已提交補結裡的）帶缺少或非字串的 callId，同一行一起拋；紅的是這一條自己的輸入走到的那一行"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "p-36"
@@ -2274,7 +2284,6 @@ top = "../../packages/nexus-core/src/nexus-message.ts:104"
 [[proof]]
 id = "g-37-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是 null 或 false：空字串'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
 behavior = "舊格式的名字是 falsy 時寫成空字串"
 feature = "舊格式的名字是 null 或 false"
 mutation = "raw-name-nullish-only"
@@ -2284,6 +2293,8 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[37]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-37-c"
@@ -2539,7 +2550,6 @@ top = "src/jsonl-session-store.ts:1316"
 [[proof]]
 id = "g-47-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '開著的輪裡有 interrupt/raised'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/turn-fold.ts:35"
 behavior = "interrupt/raised 只記一個旗標，不收輪"
 feature = "開著的輪裡有 interrupt/raised"
 mutation = "interrupt-raised-closes"
@@ -2549,6 +2559,8 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[47]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-47-c"
@@ -2623,7 +2635,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-50-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'modelCall 是 null'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:26"
 behavior = "modelCall 是 null 指不到任何一顆，不收"
 feature = "modelCall 是 null"
 mutation = "model-call-null-as-absent"
@@ -2633,6 +2644,8 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[50]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-50-c"
@@ -2651,7 +2664,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-51-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'tool_calls 是 null 又有舊格式'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/nexus-message.ts:151"
 behavior = "tool_calls 是 null 也算有 tool_calls，不讀舊格式"
 feature = "tool_calls 是 null 又有舊格式"
 mutation = "null-tool-calls-as-absent"
@@ -2661,6 +2673,8 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[51]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-51-c"
@@ -2679,7 +2693,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-52-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'v1 沒有 content、有 contentBlocks'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/nexus-message.ts:152"
 behavior = "v1 沒有 content 時改讀 contentBlocks"
 feature = "v1 沒有 content、有 contentBlocks"
 mutation = "v1-without-content-check"
@@ -2689,6 +2702,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[52]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:153"
 
 [[proof]]
 id = "g-52-c"
@@ -2707,7 +2721,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-53-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'v1 的 content 是 null、有 contentBlocks'：補完再算一次是空的"
-origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:400"
 behavior = "v1 的 content 是 null 仍以它為準，不讀 contentBlocks"
 feature = "v1 的 content 是 null"
 mutation = "v1-null-content-as-absent"
@@ -2717,6 +2730,8 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[53]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-53-c"
@@ -2763,7 +2778,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-55-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'output_version 不是 v1 而 content 有 tool…'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/nexus-message.ts:152"
 behavior = "只有 output_version 是 v1 才讀 content 區塊"
 feature = "output_version 不是 v1"
 mutation = "any-output-version-is-v1"
@@ -2773,6 +2787,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[55]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "harness/packages/nexus-core/src/nexus-message.ts:162"
 
 [[proof]]
 id = "g-55-c"
@@ -2819,7 +2834,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "p-57"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、數字 callId 的 tool/result'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:165"
 behavior = "收了的輪之後的結果（callId 不是字串也一樣）不讓讀方出錯、不補"
 feature = "收了的輪之後、數字 callId 的 tool/result"
 mutation = "result-synthetic-prefix-skip"
@@ -2830,11 +2844,12 @@ proved = "唯一的斷言"
 top = "../../packages/nexus-core/src/interrupted-turn.ts:115"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '不認得的 callId 的結果與沒有 callId 的結果'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是整數與浮點'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：鍵序、重複鍵、巢狀值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 巢狀剛好在寫入上限'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '呼叫 id 是物件，裡面有 false、小數、true、null'：補完再算一次是空的"]
 also_red_why = "這些向量的 tool/result（輸入裡的，或接回去的已提交補結裡的）帶缺少或非字串的 callId，同一行一起拋；紅的是這一條自己的輸入走到的那一行"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "p-58"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是整數與浮點'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
 behavior = "數字 id（整數與浮點）照登記、照原值寫"
 feature = "id 是整數與浮點"
 mutation = "id-trimmed"
@@ -2845,6 +2860,8 @@ proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：鍵序、重複鍵、巢狀值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是陣列與空容器'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
 top = "../../packages/nexus-core/src/conversation-replay.ts:259"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-59-0"
@@ -2906,7 +2923,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "u-61"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
 behavior = "布林與 null 的 id 照登記，重複的併成一顆"
 feature = "id 是布林與 null、重複的併成一個"
 mutation = "id-trimmed"
@@ -2915,11 +2931,12 @@ verdict = "uncertain"
 asserts = 1
 proved = "無：名稱講的特徵沒有全部證明到"
 at = "src/session-log-closers-vectors.test.ts:107"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-62-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:23"
 behavior = "數字 id 的 tool/call 與 tool/result 照樣配得起來"
 feature = "數字 id 的 tool/call 與 tool/result 配對"
 mutation = "result-string-keyed"
@@ -2929,6 +2946,8 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[62]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-62-c"
@@ -2947,7 +2966,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-63-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的"
-origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:90"
 behavior = "數字與字串的 id 不相等"
 feature = "數字與字串的 id 不相等"
 mutation = "ids-string-keyed"
@@ -2957,6 +2975,8 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[63]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-63-c"
@@ -2988,7 +3008,6 @@ at = "src/session-log-closers-vectors.test.ts:107"
 [[proof]]
 id = "p-65"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是陣列與空容器'：補完再算一次是空的"
-origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:90"
 behavior = "陣列與空物件當 id 照登記"
 feature = "id 是陣列與空容器"
 mutation = "id-trimmed"
@@ -2999,6 +3018,8 @@ proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是整數與浮點'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：鍵序、重複鍵、巢狀值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
 top = "../../packages/nexus-core/src/conversation-replay.ts:259"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-66-0"
@@ -3075,7 +3096,6 @@ top = "../../packages/nexus-core/src/conversation-replay.ts:259"
 [[proof]]
 id = "p-69"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
 behavior = "舊格式的非字串名字（truthy 的）照原值登記"
 feature = "舊格式的名字是非字串"
 mutation = "name-trimmed"
@@ -3086,11 +3106,12 @@ proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '工具名是數字、布林、null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '工具名是物件與陣列'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
 top = "../../packages/nexus-core/src/conversation-replay.ts:259"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "p-70"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的"
-origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:579"
 behavior = "寫不出的值只要在補之前已經配掉就沒事，只驗真的要寫的"
 feature = "待結的是配掉之後才寫不出的值"
 mutation = "validate-writable-on-register"
@@ -3101,6 +3122,8 @@ proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的"]
 also_red_why = "這兩個向量的 id 有 -0，同一個提早檢查也擋到"
 top = "../../packages/nexus-core/src/conversation-replay.ts:265"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "p-71"
@@ -3176,7 +3199,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "p-74"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:165"
 behavior = "收了的輪之後的結果（data 不是物件也一樣）不讓讀方出錯、不補"
 feature = "收了的輪之後、data 是數字的 tool/result"
 mutation = "result-presence-by-in"
@@ -3185,6 +3207,8 @@ at = "src/session-log-closers-vectors.test.ts:107"
 asserts = 1
 proved = "唯一的斷言"
 top = "../../packages/nexus-core/src/interrupted-turn.ts:115"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-75-0"
@@ -3302,7 +3326,6 @@ literal_note = "`'turn/failed'` 是產品的事件種類名稱，對所有 turn/
 [[proof]]
 id = "u-80"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '呼叫 id 是物件，裡面有 false、小數、true、null'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:109"
 behavior = "tool/call 的物件 id 照登記，裡面的 false、小數、true、null 照寫"
 feature = "呼叫 id 是物件，裡面有 false、小數、true、null"
 mutation = "tool-call-id-trimmed"
@@ -3311,6 +3334,8 @@ verdict = "uncertain"
 asserts = 1
 proved = "無：名稱講的特徵沒有全部證明到"
 at = "src/session-log-closers-vectors.test.ts:107"
+origin = "none"
+origin_note = "文件與產品程式註解都沒寫這一點；只有向量的名稱與內容寫了（附近的註解講的是別件事，不拿來當出處）"
 
 [[proof]]
 id = "g-81-0"
@@ -3518,7 +3543,6 @@ also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是�
 [[proof]]
 id = "g-parked-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：parked-then-resume'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
 behavior = "停住再 resume 的那一輪是開著的，要補"
 feature = "parked-then-resume"
 mutation = "resume-start-not-opening"
@@ -3529,6 +3553,7 @@ probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs';
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
 literal_note = "`'resume'` 是產品 turn/start 的種類名稱，對所有 resume 輪一樣作用"
+origin = "harness/packages/nexus-core/src/session-log.ts:433"
 
 [[proof]]
 id = "g-parked-c"
@@ -3547,7 +3572,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-parkedP-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：parked-then-resume＋待結呼叫'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
 behavior = "停住再 resume 的那一輪是開著的，要補"
 feature = "parked-then-resume＋待結呼叫"
 mutation = "resume-start-not-opening"
@@ -3558,6 +3582,7 @@ probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs';
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
 literal_note = "`'resume'` 是產品 turn/start 的種類名稱，對所有 resume 輪一樣作用"
+origin = "harness/packages/nexus-core/src/session-log.ts:433"
 
 [[proof]]
 id = "g-parkedP-c"
@@ -3576,7 +3601,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-open-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：open-seed-new-turn'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:29"
 behavior = "開著的舊輪之後有新的 turn/start，以新的那一輪為準、照樣補"
 feature = "open-seed-new-turn"
 mutation = "superseding-start-closes"
@@ -3586,6 +3610,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[94]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:30"
 
 [[proof]]
 id = "g-open-c"
@@ -3604,7 +3629,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-openP-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：open-seed-new-turn＋待結呼叫'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:29"
 behavior = "開著的舊輪之後有新的 turn/start，以新的那一輪為準、照樣補"
 feature = "open-seed-new-turn＋待結呼叫"
 mutation = "superseding-start-closes"
@@ -3614,6 +3638,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[95]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:30"
 
 [[proof]]
 id = "g-openP-c"
@@ -3688,7 +3713,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-fork-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：fork-inherited-prefix'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
 behavior = "繼承前綴之後 resume 開的輪要補"
 feature = "fork-inherited-prefix"
 mutation = "resume-start-not-opening"
@@ -3699,6 +3723,7 @@ probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs';
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
 literal_note = "`'resume'` 是產品 turn/start 的種類名稱，對所有 resume 輪一樣作用"
+origin = "harness/packages/nexus-core/src/session-log.ts:433"
 
 [[proof]]
 id = "g-fork-c"
@@ -3717,7 +3742,6 @@ proved = "唯一的斷言，只證明共同行為"
 [[proof]]
 id = "g-forkP-0"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：fork-inherited-prefix＋待結呼叫'：補完再算一次是空的"
-origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
 behavior = "繼承前綴之後 resume 開的輪要補"
 feature = "fork-inherited-prefix＋待結呼叫"
 mutation = "resume-start-not-opening"
@@ -3728,6 +3752,7 @@ probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs';
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
 literal_note = "`'resume'` 是產品 turn/start 的種類名稱，對所有 resume 輪一樣作用"
+origin = "harness/packages/nexus-core/src/session-log.ts:433"
 
 [[proof]]
 id = "g-forkP-c"
@@ -3870,3 +3895,159 @@ why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補
 [[note]]
 run = "ts-13-0183"
 why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
+
+[[note]]
+run = "ts-13-0207"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0105"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0043"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0185"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0137"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0138"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0139"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0216"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0234"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0195"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0164"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0160"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0161"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0215"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0135"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0228"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0162"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0132"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0136"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0155"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0198"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0197"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0044"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0230"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0217"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0126"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0177"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0131"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0218"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0221"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0233"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0229"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0191"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0235"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0236"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0186"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0187"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0237"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-13-0238"
+why = "出處或 why 寫得不準（覆看出處那一行原文時發現）：改成真的寫了這個行為的那一行，沒有的填 none；g-03-0 的 why 另外寫明只是句子錯、錯誤碼沒變。改壞與預期不變，重跑"
