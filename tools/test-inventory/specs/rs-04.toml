@@ -1,0 +1,65 @@
+# rs-04：宿主的整合測試（host_control、kernel、kernel_binding、kernel_commit、kernel_commit_replacement）。格式見 ../README.md。
+
+# ── host_control.rs ──
+
+[[mutation]]
+id = "control-dropped-after-kernel"
+how = "`Host` 的欄位順序寫錯：控制通道排在 kernel 後面，收尾時要等插件與 MCP server 收完才放掉它"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "struct Host {\n    control: Chan,\n"
+new = "struct Host {\n"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "    composition_only: &'static [&'static str],\n    kernel: Kernel,\n}"
+new = "    composition_only: &'static [&'static str],\n    kernel: Kernel,\n    control: Chan,\n}"
+
+[[proof]]
+id = "hc-1"
+test = "rs:host/tests/host_control.rs > the_control_channel_closes_before_the_mcp_servers_are_reaped"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:338"
+behavior = "宿主一收尾就放掉控制通道，監督行程當下讀到 EOF，不用等 MCP server 收完、行程結束"
+mutation = "control-dropped-after-kernel"
+why = "欄位照宣告順序 drop，控制通道落在 kernel 之後，測試要等 server 收完才讀到 EOF，之後到行程結束的時間幾乎是 0，不到 1000 ms"
+at = "host/tests/host_control.rs:116"
+asserts = 6
+rows = 2
+proved = "最後一個：讀到 EOF 之後行程還要收超過 1000 ms"
+
+[[mutation]]
+id = "null-redirect-failure-is-fatal"
+how = "stdin、stdout 換不到 `/dev/null` 時當成接不起控制通道，往外回錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "    if let Err(err) = stdio_to_null() {\n        say!(\"stdin、stdout 換不到 /dev/null：{err}\");\n    }\n"
+new = "    stdio_to_null()?;\n"
+
+[[proof]]
+id = "hc-2"
+test = "rs:host/tests/host_control.rs > a_host_that_cannot_open_dev_null_still_says_hello"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:338"
+behavior = "換不到 `/dev/null` 只記一行、照跑，`hello` 照送"
+mutation = "null-redirect-failure-is-fatal"
+why = "開檔上限 5 時 `/dev/null` 開不了，改壞後直接回 1、不送 hello，stdout 是空的"
+at = "host/tests/host_control.rs:142"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "control-failure-exits-zero"
+how = "接不起控制通道時當成正常收掉，回 0"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/mod.rs"
+old = "            say!(\"接不起監督行程的控制通道：{err}\");\n            return 1;"
+new = "            say!(\"接不起監督行程的控制通道：{err}\");\n            return 0;"
+
+[[proof]]
+id = "hc-3"
+test = "rs:host/tests/host_control.rs > a_control_channel_that_cannot_be_duplicated_exits_1_without_a_hello"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:260"
+behavior = "接不起控制通道回 1，不送 `hello`"
+mutation = "control-failure-exits-zero"
+why = "開檔上限 4 只 dup 得了一個，走到這一支；改壞後結束碼是 0 不是 1"
+at = "host/tests/host_control.rs:149"
+asserts = 2
+proved = "第 1 個：結束碼是 1"
