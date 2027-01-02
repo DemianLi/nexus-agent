@@ -41,3 +41,119 @@ why = "兩顆 turn/start 各進一支新的檢查器，看不到上一輪還開�
 at = "src/session-log-validation-shared-checker.test.ts:26"
 asserts = 2
 proved = "第 1 個：第二顆 turn/start 要以 turn-overlap 拒開"
+
+# ── session-log-paths.test.ts ──
+
+[[mutation]]
+id = "pump-clean-turn-not-closed"
+how = "web 收工時只替被中止與撞輸出上限的那兩種寫 turn/end，漏了正常跑完"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-pump.ts"
+old = "      this.#sessions.root.append(\n        'turn/end',\n        current.stopped"
+new = "      if (current.stopped || current.maxTokens) this.#sessions.root.append(\n        'turn/end',\n        current.stopped"
+
+[[proof]]
+id = "ts14-003"
+test = "ts:src/session-log-paths.test.ts > 會話事件日誌：web 那條路 > 一輪跑完寫下 turn/start 與 turn/end，seq 連續"
+origin = "harness/packages/nexus-core/src/session-log.ts:541"
+behavior = "web 一輪跑完日誌上有 turn/end 收掉那一輪"
+mutation = "pump-clean-turn-not-closed"
+why = "正常跑完不寫 turn/end，事件序列少最後一顆"
+at = "src/session-log-paths.test.ts:73"
+asserts = 4
+proved = "第 1 個：事件序列以 turn/end 收尾"
+
+[[mutation]]
+id = "pump-interrupted-turn-not-closed"
+how = "web 停在核准點時當成這一輪還沒完，不寫 turn/end"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-pump.ts"
+old = "      this.#sessions.root.append(\n        'turn/end',\n        current.stopped"
+new = "      if (this.#pending.size === 0) this.#sessions.root.append(\n        'turn/end',\n        current.stopped"
+
+[[proof]]
+id = "ts14-004"
+test = "ts:src/session-log-paths.test.ts > 會話事件日誌：web 那條路 > 停在核准點會記下 interrupt/raised，而且那一輪照樣有 turn/end"
+origin = "harness/packages/nexus-core/src/session-log.ts:541"
+behavior = "停在核准點也算一輪收工：interrupt/raised 之後照樣寫 turn/end"
+mutation = "pump-interrupted-turn-not-closed"
+why = "掛著中斷時不寫 turn/end，序列停在 interrupt/raised"
+at = "src/session-log-paths.test.ts:85"
+asserts = 3
+proved = "第 1 個：interrupt/raised 後面接 turn/end"
+
+[[mutation]]
+id = "pump-resume-logged-as-message"
+how = "pump 把核准之後接回的那一輪當成一句空的人話記"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-pump.ts"
+old = "    case 'resume':\n      return { kind: 'resume' };"
+new = "    case 'resume':\n      return { kind: 'message', text: '' };"
+
+[[proof]]
+id = "ts14-005"
+test = "ts:src/session-log-paths.test.ts > 會話事件日誌：web 那條路 > 核准之後那一輪記成 resume，號接在前一輪後面"
+origin = "harness/packages/nexus-core/src/session-log.ts:608"
+behavior = "核准之後接回的那一輪在日誌上是 turn/start 的 kind resume"
+mutation = "pump-resume-logged-as-message"
+why = "事件種類序列與號都不變，只有第 6 顆的 data 從 resume 變成空的人話"
+at = "src/session-log-paths.test.ts:110"
+asserts = 3
+proved = "第 3 個：接回那一輪的 turn/start 是 resume"
+
+[[mutation]]
+id = "pump-failure-swallowed"
+how = "web 一輪失敗記完 turn/failed 之後就返回，沒有再往外拋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-pump.ts"
+old = "      this.#stopRequested = false;\n      throw failure;"
+new = "      this.#stopRequested = false;\n      return;"
+
+[[proof]]
+id = "ts14-006"
+test = "ts:src/session-log-paths.test.ts > 會話事件日誌：web 那條路 > 跑壞了記 turn/failed，而且錯誤照樣往外拋"
+origin = "harness/apps/harness/src/thread-pump.ts:242"
+behavior = "一輪失敗記成 turn/failed 之後，錯誤照樣交給叫 submit 的人"
+mutation = "pump-failure-swallowed"
+why = "submit 變成正常完成，rejects 那個斷言拿到 resolve"
+at = "src/session-log-paths.test.ts:121"
+asserts = 3
+proved = "第 1 個：submit 以原錯拒絕"
+
+[[mutation]]
+id = "log-seq-restarts-each-turn"
+how = "日誌的 seq 從上一個 turn/end 之後重新起算，變成每一輪各自編號"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/session-log.ts"
+old = "      seq: SessionSeq(this.#events.length),"
+new = "      seq: SessionSeq(this.#events.length - (this.#events.findLastIndex((e) => e.type === 'turn/end') + 1)),"
+
+[[proof]]
+id = "ts14-007"
+test = "ts:src/session-log-paths.test.ts > 會話事件日誌：CLI 那條路 > CLI 也在寫，而且 seq 跨輪連續——同一份日誌活得比一輪久"
+origin = "harness/apps/harness/src/assembly-root.ts:1482"
+behavior = "CLI 一條 REPL 是同一份日誌，seq 跨輪接著編"
+mutation = "log-seq-restarts-each-turn"
+why = "第二輪的兩顆重新從 0 編，號變成 0,1,2,0,1；事件種類序列不變"
+at = "src/session-log-paths.test.ts:160"
+asserts = 4
+proved = "第 2 個：seq 是 0 到 4"
+
+[[mutation]]
+id = "cli-failure-not-logged"
+how = "CLI 一輪拋錯時只往外拋，漏了寫 turn/failed"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli.ts"
+old = "    sessionLog.append('turn/failed', turnFailureOf(error));\n"
+new = ""
+
+[[proof]]
+id = "ts14-008"
+test = "ts:src/session-log-paths.test.ts > 會話事件日誌：CLI 那條路 > 一輪拋錯時記 turn/failed，錯誤照樣往外拋"
+origin = "harness/packages/nexus-core/src/session-log.ts:555"
+behavior = "CLI 一輪拋錯結束時日誌上記一顆 turn/failed"
+mutation = "cli-failure-not-logged"
+why = "錯照樣往外拋，日誌只剩 turn/start 與 session/title"
+at = "src/session-log-paths.test.ts:174"
+asserts = 2
+proved = "第 2 個：事件序列以 turn/failed 收尾"
