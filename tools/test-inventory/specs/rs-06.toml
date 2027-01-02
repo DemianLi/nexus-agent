@@ -243,12 +243,10 @@ origin = "harness/native/sandbox-spawner/host/tests/stderr_closed.rs:1"
 origin_note = "產品文件與程式註解沒寫「讀端關了結束碼不變」，只有這個測試檔的模組註解寫"
 behavior = "插件清單壞掉的宿主，stderr 讀端已關時照樣回報並以 4 結束"
 mutation = "sc-stderr-write-must-succeed"
-why = "記清單壞掉那一行寫失敗就 panic，走不到以 4 結束"
-at = "host/tests/stderr_closed.rs:80"
-top = "host/tests/stderr_closed.rs:43"
-at_note = "斷言寫在共用的輔助函式 exits_the_same 裡，這一行是本條走進它的呼叫"
+why = "讀端已關時記清單壞掉那一行寫失敗就 panic（結束碼 101），config-broken 沒回報出來"
+at = "host/tests/stderr_closed.rs:85"
 asserts = 1
-proved = "輔助函式的「讀端已關」那個斷言"
+proved = "自己的唯一斷言：回報是 ConfigBroken（讀端已關那一趟）"
 
 [[proof]]
 id = "sc-mcp-eof"
@@ -277,3 +275,23 @@ top = "host/tests/stderr_closed.rs:43"
 at_note = "斷言寫在共用的輔助函式 exits_the_same 裡，這一行是本條走進它的呼叫"
 asserts = 0
 proved = "輔助函式的「讀端已關」那個斷言"
+
+[[note]]
+run = "rs-06-0010"
+why = "斷言在輔助函式裡，改壞確實紅了（讀端已關那個斷言，結束碼 101），但 prove.py 從回溯拿到的路徑是 tests/…（少了 host/ 前綴），own_line 對不上、at 是空的。是工具的問題，本批不改工具；這條沒有自己那幾行的斷言會因為這個行為紅，換改壞也一樣。算未證明，交覆核"
+
+[[note]]
+run = "rs-06-0011"
+why = "紅在測試自己的 85 行（回報是 ConfigBroken），不是預期的輔助函式呼叫行：panic 讓 config-broken 沒送出來，這正是名稱講的「回報它」。at 改成 85 重跑"
+
+[[note]]
+run = "rs-06-0012"
+why = "斷言在輔助函式裡，改壞確實紅了（讀端已關那個斷言，結束碼 101），但 prove.py 從回溯拿到的路徑是 tests/…（少了 host/ 前綴），own_line 對不上、at 是空的。是工具的問題，本批不改工具；這條沒有自己那幾行的斷言會因為這個行為紅，換改壞也一樣。算未證明，交覆核"
+
+[[note]]
+run = "rs-06-0013"
+why = "斷言在輔助函式裡，改壞確實紅了（讀端已關那個斷言，結束碼 101），但 prove.py 從回溯拿到的路徑是 tests/…（少了 host/ 前綴），own_line 對不上、at 是空的。是工具的問題，本批不改工具；這條沒有自己那幾行的斷言會因為這個行為紅，換改壞也一樣。算未證明，交覆核"
+
+[[note]]
+run = "rs-06-0014"
+why = "紅在 tests/common/host.rs 的 ready_without_table（宿主 panic，收不到 Ready），經輔助函式；prove.py 從回溯拿到的路徑少了 host/ 前綴，at 是空的。這條自己沒有斷言，換改壞也紅在輔助函式。是工具的問題，算未證明，交覆核"
