@@ -929,6 +929,7 @@ behavior = "組合行程的環境變數有給就指到它"
 mutation = "cu2"
 why = "給的路徑不存在於這台機器，被丟掉、改走另一條路"
 at = "src/cli-composition.test.ts:24"
+top = "src/cli-composition.ts:143"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -1105,3 +1106,387 @@ why = "宿主 pid 給 0 時，父行程是 0 的 1 號被列進去"
 at = "src/cli-composition.test.ts:172"
 asserts = 2
 proved = "第 1 個：1 號不收"
+
+# ── cli-composition.integration.mcp.test.ts、cli-composition.integration.test.ts ──
+
+[[mutation]]
+id = "ci0"
+how = "代發 mcp_call 時漏把回傳的片段轉給呼叫端"
+[[mutation.edits]]
+path = "harness/apps/harness/src/composition-mcp-bridge.ts"
+old = "          ...(onChunk !== undefined && { onChunk: (piece: string) => onChunk(piece) }),\n"
+new = ""
+
+[[proof]]
+id = "ci-0"
+test = "ts:src/cli-composition.integration.mcp.test.ts > CLI 的宿主：stdio 與 HTTP 的 MCP server 各叫一次工具（#3470） > HTTP 與 stdio 都經組合行程與宿主叫得到"
+origin = "harness/apps/harness/src/composition-mcp-bridge.ts:6"
+behavior = "`mcp/client` 的呼叫經橋代發，回來的內容要交給外掛"
+mutation = "ci0"
+why = "呼叫成功但一個字都沒收到"
+at = "src/cli-composition.integration.mcp.test.ts:114"
+asserts = 2
+proved = "第 1 個：stdio 那台叫得到"
+
+[[mutation]]
+id = "ci1"
+how = "續接時把 run 目錄本身當日誌根交給組合行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli.ts"
+old = "resumeDir === undefined ? resolveSessionLogDir(invocation, cwd, env) : dirname(resumeDir),"
+new = "resumeDir === undefined ? resolveSessionLogDir(invocation, cwd, env) : resumeDir,"
+
+[[proof]]
+id = "ci-1"
+test = "ts:src/cli-composition.integration.test.ts > CLI 起組合行程加葉子這一對（#3469） > 一輪對話、一次工具呼叫、一次續接都能用，行程結束時組合行程也收了"
+origin = "harness/apps/harness/src/cli.ts:1043"
+behavior = "續接時組合行程寫日誌的根是被接回的 run 目錄的上一層，續接跑得起來"
+mutation = "ci1"
+why = "續接那一次寫不進原來的日誌，退出碼不是 0"
+at = "src/cli-composition.integration.test.ts:128"
+asserts = 9
+proved = "第 7 個：續接的退出碼是 0"
+
+[[mutation]]
+id = "ci2"
+how = "起組合行程時漏帶宿主的 socket"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "      '--host-socket',\n      hostSocket,\n      ...(options.sessionLogRoot"
+new = "      ...(options.sessionLogRoot"
+
+[[proof]]
+id = "ci-2"
+test = "ts:src/cli-composition.integration.test.ts > CLI 起組合行程加葉子這一對（#3469） > 會話日誌由組合行程寫：它帶 --session-log-root 與 --host-socket，日誌檔寫得出來、讀得回來"
+origin = "harness/apps/harness/src/cli-composition.ts:272"
+behavior = "起組合行程要帶 `--host-socket`"
+mutation = "ci2"
+why = "組合行程的參數裡沒有 --host-socket"
+at = "src/cli-composition.integration.test.ts:147"
+literal_note = "改壞是刪掉參數，沒有加字面值"
+asserts = 7
+proved = "第 3 個：帶 --host-socket"
+
+[[mutation]]
+id = "ci3"
+how = "講過的沒接上依賴沒有略過，每次回覆都再講"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "      if (this.#toldCuts.has(key)) continue;\n"
+new = ""
+
+[[proof]]
+id = "ci-3"
+test = "ts:src/cli-composition.integration.test.ts > CLI 起組合行程加葉子這一對（#3469） > 兩顆插件互相選配：對話照開，標準錯誤講一次哪一列的哪個服務沒接上（#4699）"
+origin = "harness/apps/harness/src/leaf-tree.ts:172"
+behavior = "沒接上的選配依賴只講沒講過的"
+mutation = "ci3"
+why = "同一句警告印了好幾行"
+at = "src/cli-composition.integration.test.ts:166"
+asserts = 4
+proved = "第 3 個：只講一次"
+
+[[mutation]]
+id = "ci4"
+how = "缺服務的列把內核給的原因換成一句籠統的話"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "return { ...outcome, missing: missingIn(outcome.message, row.manifest) };"
+new = "return { ...outcome, message: '在等依賴的服務', missing: missingIn(outcome.message, row.manifest) };"
+
+[[proof]]
+id = "ci-4"
+test = "ts:src/cli-composition.integration.test.ts > CLI 起組合行程加葉子這一對（#3469） > 清單上沒有提供者：對話照開，警告指名每一列與缺的服務（#4683）"
+origin = "harness/apps/harness/src/leaf-tree.ts:86"
+behavior = "缺服務的列掛不上時，警告要指名缺的服務"
+origin_note = "這一行註解寫的是內核寫的「缺服務 X、Y」這句原因；產品文件沒有另外寫警告要指名缺的服務"
+mutation = "ci4"
+why = "警告指名了列但沒講缺哪個服務"
+at = "src/cli-composition.integration.test.ts:181"
+asserts = 4
+proved = "第 3 個：row-b 缺 a.svc"
+
+[[mutation]]
+id = "ci5"
+how = "這條組裝路徑把清單上每一列都當成掉了也照開"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-root.ts"
+old = "await buildCliAgent(host, invocation, assembleOptions);"
+new = "await buildCliAgent(host, invocation, { ...assembleOptions, session: { ...assembleOptions?.session, optionalEntries: new Set(host.plugins) } });"
+
+[[proof]]
+id = "ci-5"
+test = "ts:src/cli-composition.integration.test.ts > CLI 起組合行程加葉子這一對（#3469） > 擋得住工具的列組 thread 時才掉：起不來、指名那一列；不擋工具的照跑（帶 --composition）（#4683）"
+origin = "harness/apps/harness/src/plugin-config.ts:1971"
+behavior = "擋得住工具的列組 thread 時掉了，對話不開"
+feature = "帶 --composition：經葉子的根組 agent"
+mutation = "ci5"
+why = "擋得住工具的列只被丟掉，照樣跑完、退出碼 0"
+at = "src/cli-composition.integration.test.ts:199"
+rows = 2
+asserts = 4
+proved = "第 1 個：起不來；迴圈兩種掉法的第 1 種"
+
+[[mutation]]
+id = "ci6"
+how = "這條組裝路徑把清單上每一列都當成掉了也照開"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cordis-root.ts"
+old = "await buildCliAgent(config, invocation, options);"
+new = "await buildCliAgent(config, invocation, { ...options, session: { ...options?.session, optionalEntries: new Set(config.plugins) } });"
+
+[[proof]]
+id = "ci-6"
+test = "ts:src/cli-composition.integration.test.ts > CLI 起組合行程加葉子這一對（#3469） > 擋得住工具的列組 thread 時才掉：起不來、指名那一列；不擋工具的照跑（不帶 --composition）（#4683）"
+origin = "harness/apps/harness/src/plugin-config.ts:1971"
+behavior = "擋得住工具的列組 thread 時掉了，對話不開"
+feature = "不帶 --composition：經 Cordis 相容層組 agent"
+mutation = "ci6"
+why = "擋得住工具的列只被丟掉，照樣跑完、退出碼 0"
+at = "src/cli-composition.integration.test.ts:199"
+rows = 2
+asserts = 4
+proved = "第 1 個：起不來；迴圈兩種掉法的第 1 種"
+
+[[mutation]]
+id = "ci7"
+how = "檢查 header 名稱時漏帶是哪一台"
+[[mutation.edits]]
+path = "harness/packages/nexus-mcp-pool/src/credentials.ts"
+old = "assertHeaderNames(connection.headers ?? {}, `MCP 伺服器 \"${config.serverName}\" 的 `);"
+new = "assertHeaderNames(connection.headers ?? {});"
+
+[[proof]]
+id = "ci-7"
+test = "ts:src/cli-composition.integration.test.ts > CLI 起組合行程加葉子這一對（#3469） > MCP header 的名稱不合法：對話行程的警告寫哪一台與原因，沒有名稱、沒有第幾個，對話照開"
+origin = "harness/packages/nexus-mcp-pool/src/header-name.ts:27"
+behavior = "header 名稱不合法的訊息開頭指名哪一台"
+mutation = "ci7"
+why = "警告只講欄位與原因，沒講哪一台"
+at = "src/cli-composition.integration.test.ts:231"
+asserts = 6
+proved = "第 3 個：警告寫哪一台"
+
+[[mutation]]
+id = "ci8"
+how = "組合行程只在還沒綁 thread 時把 stdin EOF 當成要收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "            if self.control.read_closed() {\n                self.wind_down(false);"
+new = "            if self.control.read_closed() && self.thread.is_none() {\n                self.wind_down(false);"
+
+[[proof]]
+id = "ci-8"
+test = "ts:src/cli-composition.integration.test.ts > CLI 起組合行程加葉子這一對（#3469） > CLI 被殺：組合行程與宿主讀到 stdin 的 EOF 跟著結束"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:37"
+behavior = "組合行程 stdin 讀到 EOF 就收掉自己"
+mutation = "ci8"
+why = "CLI 死了之後組合行程還活著，等到上限"
+at = "src/cli-composition.integration.test.ts:251"
+at_note = "這一行是 until：等不到就拋，是這條要驗的斷言"
+asserts = 4
+proved = "第 3 個：組合行程結束"
+
+[[mutation]]
+id = "ci9"
+how = "收尾時漏刪一對的暫存目錄"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "      clearTimeout(hostTimer);\n      rmSync(dir, { recursive: true, force: true });\n"
+new = "      clearTimeout(hostTimer);\n"
+
+[[proof]]
+id = "ci-9"
+test = "ts:src/cli-composition.integration.test.ts > CLI 起組合行程加葉子這一對（#3469） > 起動失敗：組合行程收掉、暫存目錄移除、退出碼 1"
+origin = "none"
+behavior = "起動失敗時暫存目錄移除"
+origin_note = "產品文件與 README 沒寫一對起動失敗要刪暫存目錄"
+mutation = "ci9"
+why = "暫存根底下留著 nxc- 目錄"
+at = "src/cli-composition.integration.test.ts:266"
+asserts = 3
+proved = "第 3 個：沒有暫存目錄"
+
+[[mutation]]
+id = "ci10"
+how = "橋斷用了跟一般失敗一樣的結束碼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "export const BRIDGE_LOST_EXIT_CODE = 70;"
+new = "export const BRIDGE_LOST_EXIT_CODE = 1;"
+
+[[proof]]
+id = "ci-10"
+test = "ts:src/cli-composition.integration.test.ts > CLI 起組合行程加葉子這一對（#3469） > 組合行程先死：橋斷，CLI 以 70 結束，不掛住"
+origin = "harness/apps/harness/src/pair-leaf.ts:8"
+behavior = "橋斷了以結束碼 70 結束"
+mutation = "ci10"
+why = "退出碼是 1 不是 70"
+at = "src/cli-composition.integration.test.ts:279"
+asserts = 5
+proved = "第 2 個：退出碼 70"
+
+[[mutation]]
+id = "ci11"
+how = "判收過屍只看 exitCode"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "if (child.exitCode !== null || child.signalCode !== null) return;\n  try {"
+new = "if (child.exitCode !== null) return;\n  try {"
+
+[[proof]]
+id = "ci-11"
+test = "ts:src/cli-composition.integration.test.ts > 一對收尾不對已經收過屍的組長送整組訊號（#3958） > 宿主被訊號殺掉（signalCode）、已經收過屍：kill() 不再對宿主的舊 pid 送 kill(-pid)（pid 可能已被重用）"
+origin = "harness/apps/harness/src/cli-composition.ts:168"
+behavior = "已經收過屍的組長不再送整組訊號"
+feature = "宿主被訊號殺掉，收屍後只有 signalCode 有值"
+mutation = "ci11"
+why = "對宿主的舊 pid 又送了 kill(-pid)"
+at = "src/cli-composition.integration.test.ts:362"
+asserts = 4
+proved = "第 3 個：沒有送 -pid"
+
+[[mutation]]
+id = "ci12"
+how = "判收過屍只看 signalCode"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "if (child.exitCode !== null || child.signalCode !== null) return;\n  try {"
+new = "if (child.signalCode !== null) return;\n  try {"
+
+[[proof]]
+id = "ci-12"
+test = "ts:src/cli-composition.integration.test.ts > 一對收尾不對已經收過屍的組長送整組訊號（#3958） > 宿主自己以 0 結束（exitCode）、已經收過屍：kill() 不再對宿主的舊 pid 送 kill(-pid)（pid 可能已被重用）"
+origin = "harness/apps/harness/src/cli-composition.ts:168"
+behavior = "已經收過屍的組長不再送整組訊號"
+feature = "宿主自己以 0 結束，收屍後只有 exitCode 有值"
+mutation = "ci12"
+why = "對宿主的舊 pid 又送了 kill(-pid)"
+at = "src/cli-composition.integration.test.ts:362"
+asserts = 4
+proved = "第 3 個：沒有送 -pid"
+
+[[mutation]]
+id = "ci13"
+how = "比父行程時拿自己的 pid 當宿主的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "for (const pgid of mcpGroupsToKill(groups, processes, hostPid)) {"
+new = "for (const pgid of mcpGroupsToKill(groups, processes, process.pid)) {"
+
+[[proof]]
+id = "ci-13"
+test = "ts:src/cli-composition.integration.test.ts > 一對收尾不對已經收過屍的組長送整組訊號（#3958） > 宿主卡住時強制收，ps 跑得起來：照回報檔收掉那一組"
+origin = "harness/apps/harness/src/cli-composition.ts:281"
+behavior = "宿主卡住時照回報檔收 MCP server 那幾組"
+feature = "ps 跑得起來"
+mutation = "ci13"
+why = "回報的那一組沒被收，等到上限"
+at = "src/cli-composition.integration.test.ts:412"
+at_note = "這一行是 until：等不到就拋，是這條要驗的斷言"
+asserts = 10
+proved = "第 8 個：回報的組收掉"
+
+[[mutation]]
+id = "ci14"
+how = "不管 ps 有沒有跑成都印「照回報檔收」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "if (forceHost().psFailure === undefined) log("
+new = "if (forceHost() !== undefined) log("
+
+[[proof]]
+id = "ci-14"
+test = "ts:src/cli-composition.integration.test.ts > 一對收尾不對已經收過屍的組長送整組訊號（#3958） > 宿主卡住時強制收，ps 跑不起來：記一行讀不到行程表，不送組訊號、不印照回報檔收"
+origin = "harness/apps/harness/src/cli-composition.ts:58"
+behavior = "讀不到行程表時說沒收那幾組，不說照回報檔收"
+origin_note = "出處是這一行常數的訊息本身：讀不到行程表時那幾組沒收"
+feature = "ps 跑不起來"
+mutation = "ci14"
+why = "讀不到行程表還印了照回報檔收"
+at = "src/cli-composition.integration.test.ts:415"
+asserts = 10
+proved = "第 9 個：不印照回報檔收"
+
+[[mutation]]
+id = "ci15"
+how = "沒給 hostStopMs 時不等就強制收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli-composition.ts"
+old = "const hostStopMs = options.hostStopMs ?? stopMs;"
+new = "const hostStopMs = options.hostStopMs ?? 0;"
+
+[[proof]]
+id = "ci-15"
+test = "ts:src/cli-composition.integration.test.ts > 一對收尾不對已經收過屍的組長送整組訊號（#3958） > CLI 不給 hostStopMs：正常收尾等宿主照 stopMs，宿主自己收完，不走強制收"
+origin = "harness/apps/harness/src/cli-composition.ts:90"
+behavior = "`hostStopMs` 省略就跟 `stopMs` 一樣"
+mutation = "ci15"
+why = "宿主還在收就被強制收，印了那一行"
+at = "src/cli-composition.integration.test.ts:445"
+asserts = 3
+proved = "第 3 個：沒有強制收"
+
+[[mutation]]
+id = "ci16"
+how = "不管哪一種模式都先載入 Cordis 根"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli.ts"
+old = "  const root: AssemblyRoot =\n    leaf ?? (await import('./cordis-root.js')).createCordisRoot(rootOptions);"
+new = "  const cordis = await import('./cordis-root.js');\n  const root: AssemblyRoot = leaf ?? cordis.createCordisRoot(rootOptions);"
+
+[[proof]]
+id = "ci-16"
+test = "ts:src/cli-composition.integration.test.ts > CLI 組合模式的模組圖（#3469） > 入口、讀清單、掛 v2 列、組 agent、跑一輪的整段，沒有載到任何 @nexus/cordis*"
+origin = "harness/apps/harness/src/cli.ts:170"
+behavior = "組合模式插件經內核組裝，不經 Cordis 樹"
+mutation = "ci16"
+why = "組合模式也載到了 @nexus/cordis"
+at = "src/cli-composition.integration.test.ts:472"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "ci17"
+how = "組合模式那一輪的逐則輸出沒印"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cli.ts"
+old = "if (line !== undefined) printer.log(line);"
+new = "if (line !== undefined && invocation.composition !== true) printer.log(line);"
+
+[[proof]]
+id = "ci-17"
+test = "ts:src/cli-composition.integration.test.ts > CLI 組合模式的模組圖（#3469） > 量的是真的那一段：CLI 入口與 v2 插件載到了，那一輪跑完了"
+origin = "harness/apps/harness/src/cli.ts:170"
+behavior = "組合模式照常跑完一輪並印出回覆"
+origin_note = "這一行說明寫的是組合模式；文件沒另外寫回覆照印"
+mutation = "ci17"
+why = "那一輪的回覆沒出現在輸出"
+at = "src/cli-composition.integration.test.ts:479"
+asserts = 3
+proved = "第 3 個：那一輪跑完"
+
+[[mutation]]
+id = "ci18"
+how = "Cordis 根不再靜態載入插件樹"
+[[mutation.edits]]
+path = "harness/apps/harness/src/cordis-root.ts"
+old = "import { PluginTree } from './plugin-tree.js';\n"
+new = "import type { PluginTree } from './plugin-tree.js';\n"
+
+[[proof]]
+id = "ci-18"
+test = "ts:src/cli-composition.integration.test.ts > CLI 組合模式的模組圖（#3469） > 記錄器抓得到：同一段之後再載 Cordis 根就看得見"
+origin = "harness/apps/harness/src/cli-module-graph.fixture.ts:5"
+behavior = "量具自己：載入 Cordis 根之後記錄裡看得到 Cordis 模組"
+origin_note = "出處是測試用的記錄器檔頭；產品沒有這個行為"
+verdict = "uncertain"
+mutation = "ci18"
+why = "這條驗的是測試自己的記錄器（cli-module-graph.fixture.ts）抓不抓得到，沒有要守的產品行為。把 Cordis 根對插件樹的靜態載入拿掉，跑出來仍綠：根的其他載入鏈照樣帶到 Cordis。要讓它紅只能讓 Cordis 根整個不載 Cordis，不是像真的程式錯誤"
+at = "src/cli-composition.integration.test.ts:483"
+asserts = 1
+proved = "無：改壞後仍綠"
+
+[[note]]
+run = "ts-01-0057"
+why = "環境變數被丟掉後改走監督行程旁邊、找不到就拋，所以紅在測試呼叫那一行、最上面是產品的拋錯處（第 143 行）；規格補了 top，改壞不變"
