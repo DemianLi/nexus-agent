@@ -487,7 +487,7 @@ behavior = "退避從起始值開始，之後每次加倍"
 mutation = "backoff-not-doubling"
 why = "第二次退避仍是 500ms，999ms 時第三代已經起了"
 at = "src/sandbox-spawner-client.test.ts:76"
-asserts = 8
+asserts = 7
 proved = "第 5 個：999ms 時還只有兩代"
 
 [[proof]]
@@ -1167,7 +1167,7 @@ mutation = "policy-section-separator"
 why = "第一個順序案例的 sections 裡 separator 不同"
 at = "src/sandbox-policy-on-tree.test.ts:556"
 asserts = 7
-proved = "第 4 個：順序案例逐格比"
+proved = "第 5 個：順序與情境逐格比"
 rows = 24
 origin_note = "「與對照組逐字相同」是遷移的要求，只寫在測試檔的檔頭"
 
@@ -1335,8 +1335,8 @@ behavior = "沙箱裡的讀根要讓 rg 讀得到忽略規則，結果跟直接�
 mutation = "read-roots-skip-global-ignores"
 why = "沙箱裡讀不到全域忽略檔，by-global.txt 進了結果"
 at = "src/sandbox-spawner.integration.test.ts:90"
-asserts = 3
-proved = "第 2 個（不含 found 裡的）：沙箱結果等於直接起"
+asserts = 2
+proved = "第 1 個（不含 found 裡的）：沙箱結果等於直接起"
 
 [[proof]]
 id = "si-2"
@@ -1425,7 +1425,7 @@ behavior = "spawner 結束時，跑到一半的工具以 sandbox-unavailable 收
 mutation = "close-settles-wrong-reason"
 why = "跑到一半的那支回的是 launch-failed"
 at = "src/sandbox-spawner.integration.test.ts:252"
-asserts = 4
+asserts = 3
 proved = "第 2 個：被殺那一代上的工具以 sandbox-unavailable 結束"
 
 [[mutation]]
@@ -1712,7 +1712,7 @@ behavior = "沒有格子可升時不接指引"
 mutation = "hint-ignores-current-mode"
 why = "切到 workspace-write 仍接指引"
 at = "src/sandbox-escalation.test.ts:311"
-asserts = 5
+asserts = 4
 proved = "第 3 個：根外被擋的訊息不講工具名"
 
 [[proof]]
@@ -1748,7 +1748,7 @@ behavior = "sandbox_permissions 只收 workspace-write"
 mutation = "targets-include-read-only"
 why = "read-only 過了 schema，拒絕話沒提 sandbox_permissions；另兩個要的是全開，仍被 schema 擋"
 at = "src/sandbox-escalation.test.ts:362"
-asserts = 5
+asserts = 4
 proved = "第 3 個：拒絕是 schema 那一關的"
 feature = "要的是 read-only"
 literal_note = "read-only 是產品的模式名，改的是詞彙表本身"
@@ -1761,7 +1761,7 @@ behavior = "升級最多到 workspace-write，從 read-only 要全開也被擋"
 mutation = "read-only-can-jump-to-full"
 why = "全開進了詞彙且 read-only 升得到，掛出核准卡"
 at = "src/sandbox-escalation.test.ts:359"
-asserts = 5
+asserts = 4
 proved = "第 1 個：沒有核准卡"
 feature = "目前 read-only 要全開"
 also_red = ["ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > workspace-write 之下要 enum 外的 danger-full-access：在 schema 那一關就被擋，核准卡一張都不掛、grant 沒發"]
@@ -1776,7 +1776,7 @@ behavior = "升級最多到 workspace-write，從 workspace-write 要全開也�
 mutation = "workspace-write-can-go-full"
 why = "全開進了詞彙且 workspace-write 升得到，掛出核准卡"
 at = "src/sandbox-escalation.test.ts:359"
-asserts = 5
+asserts = 4
 proved = "第 1 個：沒有核准卡"
 feature = "目前 workspace-write 要全開"
 also_red = ["ts:src/sandbox-escalation.test.ts > 升級 > 不加寬的請求不問人 > read-only 之下要 enum 外的 danger-full-access：在 schema 那一關就被擋，核准卡一張都不掛、grant 沒發"]
@@ -1849,7 +1849,7 @@ behavior = "核准後只有下一次改動可以做"
 mutation = "grant-not-consumed"
 why = "第三顆仍認領到同一張 grant"
 at = "src/sandbox-escalation.test.ts:476"
-asserts = 11
+asserts = 9
 proved = "第 5 個：第二次寫又被擋"
 
 [[proof]]
@@ -1904,7 +1904,7 @@ behavior = "內容改了核准就不算"
 mutation = "digest-drops-payload"
 why = "改過內容的寫入認領到 grant"
 at = "src/sandbox-escalation.test.ts:615"
-asserts = 7
+asserts = 6
 proved = "第 2 個：改內容回對不上"
 
 [[proof]]
@@ -1926,7 +1926,7 @@ behavior = "同一次的判斷要操作與參數都一樣"
 mutation = "same-denial-ignores-digest"
 why = "delete 認領到為 write 發的 grant"
 at = "src/sandbox-escalation.test.ts:675"
-asserts = 9
+asserts = 8
 proved = "第 2 個：delete 回對不上"
 
 [[proof]]
@@ -2233,7 +2233,7 @@ behavior = "macOS 走組合模式起動時講明不能部署"
 mutation = "dev-notice-not-printed"
 why = "日誌沒有那一行"
 at = "src/serve-composition.integration.test.ts:382"
-asserts = 8
+asserts = 7
 proved = "第 2 個：日誌有提醒"
 
 [[proof]]
@@ -2246,6 +2246,7 @@ why = "第二條對話又講一次"
 at = "src/serve-composition.integration.test.ts:407"
 asserts = 3
 proved = "第 2 個：只講一次"
+rows = 2
 
 [[proof]]
 id = "sv-03"
@@ -2255,8 +2256,9 @@ behavior = "缺服務的列同一件事不每條對話重講"
 mutation = "drop-report-not-deduped"
 why = "第二條對話又講一次，行數超過 2"
 at = "src/serve-composition.integration.test.ts:432"
-asserts = 9
-proved = "第 5 個：兩條對話之後只有兩行"
+asserts = 7
+proved = "第 4 個：兩條對話之後只有兩行"
+rows = 2
 
 [[proof]]
 id = "sv-04"
@@ -2302,6 +2304,7 @@ at = "src/serve-composition.integration.test.ts:522"
 asserts = 4
 proved = "第 1 個：結束碼 70"
 feature = "bound 立刻轉"
+rows = 1
 
 [[proof]]
 id = "sv-08"
@@ -2314,6 +2317,7 @@ at = "src/serve-composition.integration.test.ts:522"
 asserts = 4
 proved = "第 1 個：結束碼 70"
 feature = "bound 等 1 秒才轉"
+rows = 1
 
 [[proof]]
 id = "sv-09"
@@ -2370,7 +2374,7 @@ mutation = "forced-kill-misses-composition"
 why = "停住的組合行程還活著"
 at = "src/serve-composition.integration.test.ts:606"
 asserts = 6
-proved = "第 3 個：組合行程不在"
+proved = "第 4 個：組合行程不在"
 
 [[proof]]
 id = "sv-14"
@@ -2381,7 +2385,7 @@ mutation = "composition-not-detached"
 why = "組合行程跟 serve 同組一起吃到 SIGINT"
 at = "src/serve-composition.integration.test.ts:622"
 asserts = 10
-proved = "第 5 個：結束碼 130"
+proved = "第 4 個：結束碼 130"
 
 [[proof]]
 id = "sv-15"
@@ -2391,8 +2395,9 @@ behavior = "宿主過了時限就收掉回報的組與宿主，不逾時"
 mutation = "host-stop-longer-than-shutdown"
 why = "收尾先撞到 5 秒上限，印逾時"
 at = "src/serve-composition.integration.test.ts:644"
-asserts = 6
-proved = "第 3 個：沒有收尾逾時"
+asserts = 7
+proved = "第 4 個：沒有收尾逾時"
+rows = 1
 
 [[proof]]
 id = "sv-16"
@@ -2404,6 +2409,7 @@ why = "梯度超過 2 秒，serve 強制收宿主"
 at = "src/serve-composition.integration.test.ts:666"
 asserts = 6
 proved = "第 4 個：serve 沒強制收宿主"
+rows = 2
 
 [[proof]]
 id = "sv-17"
@@ -2415,6 +2421,7 @@ why = "子孫還活著"
 at = "src/serve-composition.integration.test.ts:688"
 asserts = 5
 proved = "第 5 個：組長與子孫都不在"
+rows = 2
 
 [[proof]]
 id = "sv-18"
@@ -2428,6 +2435,7 @@ asserts = 4
 proved = "無：名稱講的 PATH 條件在這台分不出來"
 verdict = "uncertain"
 literal_note = "ps 是要呼叫的系統指令名，不是認這個案例"
+rows = 2
 
 [[proof]]
 id = "sv-19"
@@ -2437,8 +2445,9 @@ behavior = "第二次訊號結束前照同樣順序收一次"
 mutation = "forced-kill-skips-host"
 why = "停住的宿主還活著"
 at = "src/serve-composition.integration.test.ts:731"
-asserts = 6
-proved = "第 4 個：宿主不在"
+asserts = 7
+proved = "第 5 個：宿主不在"
+rows = 2
 
 [[proof]]
 id = "sv-20"
