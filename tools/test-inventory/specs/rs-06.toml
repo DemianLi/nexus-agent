@@ -1297,12 +1297,12 @@ old = "        conn.admit()?;\n        if conn.mine.len() >= MAX_CALLS {"
 new = "        if conn.mine.len() >= MAX_CALLS {"
 
 [[mutation]]
-id = "pr-resumed-without-refusal"
-how = "不管有沒有擋過，沒暫停就報 Resumed"
+id = "pr-every-send-marks-refused"
+how = "每次發送都記成被擋過"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/pair.rs"
-old = "if conn.refused && !conn.paused() {"
-new = "if !conn.paused() {"
+old = "        if self.paused() {\n            self.refused = true;\n"
+new = "        self.refused = true;\n        if self.paused() {\n"
 
 [[mutation]]
 id = "pr-no-outbox-limit"
@@ -1313,12 +1313,12 @@ old = "if conn.chan.queued() + payload.len() + 4 > OUTBOX_LIMIT {"
 new = "if conn.chan.queued() + payload.len() + 4 > usize::MAX {"
 
 [[mutation]]
-id = "pr-paused-stops-reading"
-how = "自己暫停時就不讀對方的"
+id = "pr-paused-drops-frames"
+how = "自己暫停時讀進來的框不處理就丟掉"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/pair.rs"
-old = "        let frames = match conn.chan.receive() {\n            Ok(frames) => frames,\n            Err(err) => {"
-new = "        if conn.paused() {\n            return;\n        }\n        let frames = match conn.chan.receive() {\n            Ok(frames) => frames,\n            Err(err) => {"
+old = "        for frame in frames {\n            if self.conn.is_none() {"
+new = "        if self.conn.as_ref().is_some_and(Conn::paused) {\n            return;\n        }\n        for frame in frames {\n            if self.conn.is_none() {"
 
 [[mutation]]
 id = "pr-progress-keeps-old-clock"
@@ -1749,7 +1749,7 @@ id = "pr-resumed-is-not-reported-when-nothing-was-refused"
 test = "rs:host/tests/pair.rs > resumed_is_not_reported_when_nothing_was_refused"
 origin = "harness/native/sandbox-spawner/host/src/pair.rs:115"
 behavior = "沒擋過任何發送就不報 Resumed"
-mutation = "pr-resumed-without-refusal"
+mutation = "pr-every-send-marks-refused"
 why = "事件裡一堆 Resumed"
 at = "host/tests/pair.rs:947"
 asserts = 3
@@ -1771,7 +1771,7 @@ id = "pr-when-both-ends-are-past-the-pause-line-it-still-reads-and-drops-a-silen
 test = "rs:host/tests/pair.rs > when_both_ends_are_past_the_pause_line_it_still_reads_and_drops_a_silent_leaf_at_the_stall_timeout"
 origin = "harness/native/sandbox-spawner/host/src/pair_protocol.rs:79"
 behavior = "暫停著也照讀對方送來的"
-mutation = "pr-paused-stops-reading"
+mutation = "pr-paused-drops-frames"
 why = "葉子送的大框沒被讀，沒有 Finished"
 at = "host/tests/pair.rs:984"
 asserts = 8
@@ -1860,10 +1860,10 @@ test = "rs:host/tests/pair.rs > a_refused_leaf_can_still_write_before_it_reads_t
 origin = "harness/native/sandbox-spawner/host/src/pair.rs:17"
 behavior = "被拒的葉子讀到 rejected 之前還寫得進來"
 mutation = "pr-rejected-not-kept"
-why = "連線已丟掉，第二次寫失敗"
-at = "host/tests/pair.rs:1257"
+why = "連線已丟掉，被拒之後一寫就是 EPIPE"
+at = "host/tests/pair.rs:1255"
 asserts = 0
-proved = "unwrap：第二次寫得進去"
+proved = "unwrap：被拒之後第一次寫得進去"
 at_note = "這一行是 `write_all(..).unwrap()`，它就是驗「還寫得進去」"
 
 [[proof]]
@@ -2003,3 +2003,27 @@ why = "最舊的還寫得進去"
 at = "host/tests/pair.rs:1516"
 asserts = 5
 proved = "第 3 個：最舊的寫不進去"
+
+[[note]]
+run = "rs-06-0069"
+why = "紅在 1255（被拒之後第一次寫），不是預期的 1257（第二次寫）：連線當場丟掉，第一次就寫不進去。兩行驗的是同一件事「讀到 rejected 之前寫得進去」，at 改成 1255 重跑"
+
+[[note]]
+run = "rs-06-0098"
+why = "改壞太寬：連 Rig::connected 的前置斷言都先紅了（一連上就一直報 Resumed）。換成只有發過東西才會誤報的改壞"
+
+[[note]]
+run = "rs-06-0102"
+why = "這個改壞讓葉子寫不進去，紅在 Leaf::write 輔助函式的 assert（認不出測試的哪一行）。換成讀得進來但暫停時不處理"
+
+[[note]]
+run = "rs-06-0062"
+why = "改壞確實紅了（最舊那條被擠掉，寫入拿到 BrokenPipe），但斷言在輔助函式 assert_the_oldest_is_still_read 裡，prove.py 從回溯拿到的路徑少了 host/ 前綴、認不出呼叫行，at 是空的。這條自己那幾行沒有針對這個行為的斷言，換改壞也一樣。算未證明，交覆核"
+
+[[note]]
+run = "rs-06-0074"
+why = "改壞確實紅了（最舊那條被擠掉，寫入拿到 BrokenPipe），但斷言在輔助函式 assert_the_oldest_is_still_read 裡，prove.py 從回溯拿到的路徑少了 host/ 前綴、認不出呼叫行，at 是空的。這條自己那幾行沒有針對這個行為的斷言，換改壞也一樣。算未證明，交覆核"
+
+[[note]]
+run = "rs-06-0075"
+why = "改壞確實紅了（最舊那條被擠掉，寫入拿到 BrokenPipe），但斷言在輔助函式 assert_the_oldest_is_still_read 裡，prove.py 從回溯拿到的路徑少了 host/ 前綴、認不出呼叫行，at 是空的。這條自己那幾行沒有針對這個行為的斷言，換改壞也一樣。算未證明，交覆核"
