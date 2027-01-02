@@ -316,6 +316,178 @@ path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
 old = "meta.uid() != me || meta.mode() & 0o777 != 0o600 {"
 new = "meta.uid() != me {"
 
+[[mutation]]
+id = "stall-warning-exclusive"
+how = "警告的門檻寫成嚴格小於，剛好 4000 不警告"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/args.rs"
+old = "stall.filter(|stall| *stall <= STALL_WARN_AT_OR_BELOW)"
+new = "stall.filter(|stall| *stall < STALL_WARN_AT_OR_BELOW)"
+
+[[mutation]]
+id = "heap-ignored"
+how = "SIGABRT 沒有去看 heap 訊息，一律落到 crash"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/memory.rs"
+old = "Some(libc::SIGABRT) if heap_message =>"
+new = "Some(libc::SIGABRT) if heap_message && decided.is_some() =>"
+
+[[mutation]]
+id = "drain-one-budget-at-exit"
+how = "收屍時 stderr 只讀一次讀取上限，沒讀到 STDERR_DRAIN"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "tap.pump(STDERR_DRAIN);"
+new = "tap.pump(process::READ_BUDGET);"
+
+[[mutation]]
+id = "rss-kill-no-cause"
+how = "超過 RSS 上限殺掉時漏記死因 memory"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                conversation.cause.get_or_insert(DeathCause::Memory);\n"
+new = ""
+
+[[mutation]]
+id = "stderr-no-budget"
+how = "轉送 stderr 一次讀到 EAGAIN 為止"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "tap.pump(process::READ_BUDGET);\n                        }"
+new = "tap.pump(usize::MAX);\n                        }"
+
+[[mutation]]
+id = "say-uses-eprintln"
+how = "監督行程自己的訊息改用 eprintln!（寫不出去會 panic）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "$crate::supervisor::process::write_stderr(format!(\"{} {}\\n\", $crate::supervisor::LOG, format_args!($($arg)*)).as_bytes())"
+new = "eprintln!(\"{} {}\", $crate::supervisor::LOG, format_args!($($arg)*))"
+
+[[mutation]]
+id = "stalled-walks-ladder"
+how = "判 stalled 的走拆除梯度，不是當場 SIGKILL"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                conversation.cause.get_or_insert(DeathCause::Stalled);\n                conversation.proc.kill_now();"
+new = "                conversation.cause.get_or_insert(DeathCause::Stalled);\n                conversation.begin_stop(now, self.args.eof_grace);"
+
+[[mutation]]
+id = "stall-a-third"
+how = "沉默到上限的三分之一就判 stalled"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".is_some_and(|at| self.cpu.silence(now, at) >= stall)"
+new = ".is_some_and(|at| self.cpu.silence(now, at) >= stall / 3)"
+
+[[mutation]]
+id = "release-sends-stop"
+how = "聽到它出聲、解除壓制時送成 SIGSTOP"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if self.cpu.heard() {\n            cpu::signal(self.proc.pid, cpu::Signal::Cont);\n        }"
+new = "        let held = self.cpu.holding();\n        self.cpu.heard();\n        if held {\n            cpu::signal(self.proc.pid, cpu::Signal::Stop);\n        }"
+
+[[mutation]]
+id = "hold-without-demand"
+how = "只看沉默多久，不看它有沒有在要 CPU"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = ".is_some_and(|demand| demand >= BUSY)"
+new = ".is_some_and(|demand| demand >= 0.0)"
+
+[[mutation]]
+id = "silence-counts-paused"
+how = "沉默沒有扣掉被停住的時間"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = ".saturating_sub(self.paused + ongoing)"
+new = ".saturating_sub(Duration::ZERO)"
+
+[[mutation]]
+id = "signal-group"
+how = "壓制的訊號送給整個群組，不只 leader"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/cpu.rs"
+old = "unsafe { libc::kill(pid, signo) };"
+new = "unsafe { libc::kill(-pid, signo) };"
+
+[[mutation]]
+id = "stop-without-release"
+how = "走拆除梯度之前沒有先 SIGCONT"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        self.release(now);\n        self.proc.begin_stop(now, eof_grace);"
+new = "        self.proc.begin_stop(now, eof_grace);"
+
+[[mutation]]
+id = "drain-without-release"
+how = "送 drain 之前沒有先 SIGCONT"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        conversation.release(now);\n        conversation.drain = Some(now);"
+new = "        conversation.drain = Some(now);"
+
+[[mutation]]
+id = "stall-no-preread-no-resume"
+how = "判 stalled 前不先讀控制通道，停住過也不重算對話行程的沉默"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            self.on_conversation_readable(index);\n            let conversation = &mut self.conversations[index];\n            if conversation.stalled"
+new = "            let conversation = &mut self.conversations[index];\n            if conversation.stalled"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                conversation.heard_at = Some(now);\n                conversation.cpu.restart(now);"
+new = "                conversation.cpu.restart(now);"
+
+[[mutation]]
+id = "resume-keeps-silence"
+how = "判定自己被停住過之後，忘了把對話行程的沉默歸零"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                conversation.heard_at = Some(now);\n                conversation.cpu.restart(now);"
+new = "                conversation.cpu.restart(now);"
+
+[[mutation]]
+id = "stall-twice"
+how = "沉默要到兩倍上限才判 stalled"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".is_some_and(|at| self.cpu.silence(now, at) >= stall)"
+new = ".is_some_and(|at| self.cpu.silence(now, at) >= stall * 2)"
+
+[[mutation]]
+id = "no-lap-after-events"
+how = "迴圈開頭那一次量停頓不算（只量 poll 回來那一段）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let late = self.pace.lap(now, Some(Duration::ZERO));"
+new = "let late = self.pace.lap(now, None);"
+
+[[mutation]]
+id = "no-lap-after-poll"
+how = "poll 回來那一次量停頓不算（只量迴圈開頭那一段）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let late = self.pace.lap(woke, allowed);"
+new = "let late = self.pace.lap(woke, None);"
+
+[[mutation]]
+id = "heard-from-spawn"
+how = "起行程時就開始算沉默，不是從 bind"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    heard_at: None,\n                    max_silence: Duration::ZERO,\n                    cpu: cpu::Guard::default(),"
+new = "                    heard_at: Some(Instant::now()),\n                    max_silence: Duration::ZERO,\n                    cpu: cpu::Guard::default(),"
+
+[[mutation]]
+id = "stall-during-teardown"
+how = "拆除梯度中的行程照樣判 stalled"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        self.proc.stop.is_none()\n            && self\n                .heard_at\n"
+new = "        self\n                .heard_at\n                .is_some()\n            && self\n                .heard_at\n"
+
 [[proof]]
 id = "rs10-001"
 test = "rs:tests/supervisor.rs > ensure_binds_and_reports_the_socket_in_a_private_run_dir"
@@ -720,6 +892,251 @@ why = "0644 的檔照收，監督行程起來後回 6 而不是 1"
 at = "tests/supervisor.rs:1263"
 asserts = 4
 proved = "0644 的稽核檔讓它回 1"
+
+[[proof]]
+id = "rs10-036"
+test = "rs:tests/supervisor.rs > a_small_stall_ms_warns_at_startup_and_still_starts"
+origin = "harness/native/sandbox-spawner/README.md:124"
+behavior = "--stall-ms 不超過 4000 啟動時警告一行"
+mutation = "stall-warning-exclusive"
+why = "4000 那一個沒有警告"
+at = "tests/supervisor.rs:1290"
+asserts = 3
+proved = "4000 警告"
+
+[[proof]]
+id = "rs10-037"
+test = "rs:tests/supervisor.rs > abort_with_the_v8_heap_message_is_heap"
+origin = "harness/native/sandbox-spawner/README.md:82"
+behavior = "SIGABRT 而且 stderr 有 V8 heap 訊息記 heap"
+mutation = "heap-ignored"
+why = "有訊息的也記成 crash"
+at = "tests/supervisor.rs:1314"
+asserts = 4
+proved = "第一個 down 是 Heap"
+
+[[proof]]
+id = "rs10-038"
+test = "rs:tests/supervisor.rs > heap_message_still_in_the_pipe_at_exit_is_read"
+origin = "harness/native/sandbox-spawner/README.md:82"
+behavior = "收屍時先把管線剩下的讀完（最多 1 MiB）才分類"
+mutation = "drain-one-budget-at-exit"
+why = "512 KiB 填充只讀 64 KiB，heap 訊息沒讀到，記 crash"
+at = "tests/supervisor.rs:1343"
+asserts = 2
+proved = "down 的死因是 Heap"
+
+[[proof]]
+id = "rs10-039"
+test = "rs:tests/supervisor.rs > rss_over_the_limit_is_memory_and_spares_the_others"
+origin = "harness/native/sandbox-spawner/README.md:81"
+behavior = "RSS 超過上限被殺的記 memory"
+mutation = "rss-kill-no-cause"
+why = "被 SIGKILL 又沒死因，記成 crash"
+at = "tests/supervisor.rs:1350"
+asserts = 6
+proved = "down 的死因是 Memory"
+
+[[proof]]
+id = "rs10-040"
+test = "rs:tests/supervisor.rs > flooding_stderr_does_not_starve_the_others"
+origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:13"
+behavior = "stderr 一次最多讀 READ_BUDGET，狂寫的不讓別的餓死"
+mutation = "stderr-no-budget"
+why = "狂寫的那條讀不完，下一條的 up 出不來。只能由期限內收不收得到看出來；"
+at = "tests/supervisor.rs:1382"
+asserts = 4
+proved = "狂寫中別的對話照樣起得來"
+top = "tests/supervisor.rs:417"
+at_note = "這一行是 `h.up(\"b\")`，等不到 up 就是餓死"
+
+[[proof]]
+id = "rs10-041"
+test = "rs:tests/supervisor.rs > stderr_that_cannot_be_written_does_not_take_the_supervisor_down"
+origin = "harness/native/sandbox-spawner/README.md:57"
+behavior = "監督行程的 stderr 寫不出去就丟掉，不會倒下"
+mutation = "say-uses-eprintln"
+why = "寫 EPIPE 時 panic，前台連線斷掉、拿不到 down"
+at = "tests/supervisor.rs:1414"
+asserts = 2
+proved = "印訊息失敗之後照樣回 down(crash)"
+top = "tests/supervisor.rs:425"
+
+[[proof]]
+id = "rs10-042"
+test = "rs:tests/supervisor.rs > reports_stopping_after_bind_is_stalled"
+origin = "harness/native/sandbox-spawner/README.md:72"
+behavior = "bind 之後沒回報超過 stall 就當場殺掉（stalled），不走梯度"
+mutation = "stalled-walks-ladder"
+why = "不理 SIGTERM 的要走完兩段 5 秒寬限，down 超過 2 秒"
+at = "tests/supervisor.rs:1446"
+asserts = 4
+proved = "down 在 2 秒內到"
+
+[[proof]]
+id = "rs10-043"
+test = "rs:tests/supervisor.rs > a_silence_shorter_than_the_limit_is_not_stalled"
+origin = "harness/native/sandbox-spawner/README.md:72"
+behavior = "沉默短於 stall 的不判 stalled"
+mutation = "stall-a-third"
+why = "600 ms 的沉默超過 500 ms，被殺，拿到的是 down"
+at = "tests/supervisor.rs:1463"
+asserts = 4
+proved = "沉默過後還是 up 而且同一個 socket"
+top = "tests/supervisor.rs:443"
+
+[[proof]]
+id = "rs10-044"
+test = "rs:tests/supervisor.rs > a_silent_spinning_leader_is_held_until_it_speaks_again"
+origin = "harness/native/sandbox-spawner/README.md:73"
+behavior = "聽到它任何一框就 SIGCONT、不再壓"
+mutation = "release-sends-stop"
+why = "解除時停住它而之後不再切換，一直停在 T"
+at = "tests/supervisor.rs:1509"
+asserts = 4
+proved = "出聲之後不再是 T"
+
+[[proof]]
+id = "rs10-045"
+test = "rs:tests/supervisor.rs > a_silent_sleeping_leader_is_not_held"
+origin = "harness/native/sandbox-spawner/README.md:73"
+behavior = "沉默但不吃 CPU 的不壓"
+mutation = "hold-without-demand"
+why = "睡著的也被壓住，取樣看到 T"
+at = "tests/supervisor.rs:1521"
+asserts = 2
+proved = "期間從不是 T"
+
+[[proof]]
+id = "rs10-046"
+test = "rs:tests/supervisor.rs > while_held_stalled_only_counts_the_time_it_was_let_run"
+origin = "harness/native/sandbox-spawner/README.md:73"
+behavior = "壓住期間 stalled 只算放它跑的時間"
+mutation = "silence-counts-paused"
+why = "1 秒牆鐘就殺，不到 2 秒"
+at = "tests/supervisor.rs:1540"
+asserts = 2
+proved = "stalled 至少在 2 秒後"
+
+[[proof]]
+id = "rs10-047"
+test = "rs:tests/supervisor.rs > sigkilled_supervisor_while_holding_leaves_nothing_stopped"
+origin = "harness/native/sandbox-spawner/README.md:73"
+behavior = "壓制訊號只送 leader，群組裡的子行程不會被停住"
+mutation = "signal-group"
+why = "子行程也被停住，監督行程死後沒人叫醒它"
+at = "tests/supervisor.rs:1563"
+asserts = 3
+proved = "子行程不是 T"
+
+[[proof]]
+id = "rs10-048"
+test = "rs:tests/supervisor.rs > teardown_lets_a_held_leader_run_first"
+origin = "harness/native/sandbox-spawner/README.md:73"
+behavior = "拆除梯度之前先 SIGCONT"
+mutation = "stop-without-release"
+why = "停著的收不到 SIGTERM，10 分鐘寬限內 down 出不來。只能由期限內收不收得到看出來；"
+at = "tests/supervisor.rs:1578"
+asserts = 3
+proved = "down(shutdown) 在期限內到"
+top = "tests/supervisor.rs:417"
+at_note = "「先放開」只看得到它收不收得到 SIGTERM"
+
+[[proof]]
+id = "rs10-049"
+test = "rs:tests/supervisor.rs > drain_lets_a_held_leader_run_first"
+origin = "harness/native/sandbox-spawner/README.md:73"
+behavior = "送 drain 之前先 SIGCONT"
+mutation = "drain-without-release"
+why = "送了 drain 還停著"
+at = "tests/supervisor.rs:1594"
+asserts = 2
+proved = "送 drain 之後不再是 T"
+
+[[proof]]
+id = "rs10-050"
+test = "rs:tests/supervisor.rs > supervisor_blocked_on_its_own_stderr_does_not_stall_the_healthy_ones"
+origin = "harness/native/sandbox-spawner/README.md:72"
+behavior = "監督行程自己卡在寫 stderr 之後，健康的不被判 stalled"
+mutation = "stall-no-preread-no-resume"
+why = "醒來就照舊沉默判 stalled，a 收到的是 down"
+at = "tests/supervisor.rs:1625"
+asserts = 2
+proved = "醒來後 a 還是 up"
+at_note = "這個 panic 就是斷言：要 up 卻拿到別的事件"
+
+[[proof]]
+id = "rs10-051"
+test = "rs:tests/supervisor.rs > a_whole_tree_frozen_past_the_limit_is_not_stalled"
+origin = "harness/native/sandbox-spawner/README.md:72"
+behavior = "整棵樹凍過上限、醒來後沉默重新起算"
+mutation = "resume-keeps-silence"
+why = "訊息照印，a 仍被判 stalled"
+at = "tests/supervisor.rs:1655"
+asserts = 2
+proved = "凍完之後 a 還是同一個 socket"
+top = "tests/supervisor.rs:443"
+
+[[proof]]
+id = "rs10-052"
+test = "rs:tests/supervisor.rs > a_stalled_one_is_killed_on_time_without_the_supervisor_judging_itself_stopped"
+origin = "harness/native/sandbox-spawner/README.md:72"
+behavior = "沒停住過時卡死的在 stall 到期後不久被殺"
+mutation = "stall-twice"
+why = "4 秒才殺，超過 3.5 秒"
+at = "tests/supervisor.rs:1666"
+asserts = 3
+proved = "stalled 在 3.5 秒內"
+
+[[proof]]
+id = "rs10-053"
+test = "rs:tests/supervisor.rs > a_freeze_that_starts_while_handling_events_is_not_stalled"
+origin = "harness/native/sandbox-spawner/README.md:72"
+behavior = "停頓落在處理事件那一段也認得出來"
+mutation = "no-lap-after-events"
+why = "停在事件之後的停頓沒量到，不判停住過，a 被殺"
+at = "tests/supervisor.rs:1713"
+asserts = 0
+proved = "輔助函式裡判定停住過、a 還在"
+top = "tests/supervisor.rs:1699"
+at_note = "斷言全在 `freeze_with_the_supervisor_stopped_at` 裡"
+
+[[proof]]
+id = "rs10-054"
+test = "rs:tests/supervisor.rs > a_freeze_that_starts_before_the_poll_is_not_stalled"
+origin = "harness/native/sandbox-spawner/README.md:72"
+behavior = "停頓落在 poll 之前也認得出來"
+mutation = "no-lap-after-poll"
+why = "停在 poll 之前的停頓沒量到，不判停住過"
+at = "tests/supervisor.rs:1718"
+asserts = 0
+proved = "輔助函式裡判定停住過、a 還在"
+top = "tests/supervisor.rs:1699"
+at_note = "斷言全在 `freeze_with_the_supervisor_stopped_at` 裡"
+
+[[proof]]
+id = "rs10-055"
+test = "rs:tests/supervisor.rs > stalled_counts_from_ready_not_from_spawn"
+origin = "harness/native/sandbox-spawner/README.md:72"
+behavior = "bind 起才開始算沉默，ready 之前不判"
+mutation = "heard-from-spawn"
+why = "ready 要 800 ms，300 ms 就被判 stalled，拿不到 up"
+at = "tests/supervisor.rs:1728"
+asserts = 1
+proved = "ready 之後拿得到 up"
+top = "tests/supervisor.rs:443"
+at_note = "這一行要的是 up；ready 前就判 stalled 的話拿到 down，就是它要驗的"
+
+[[proof]]
+id = "rs10-056"
+test = "rs:tests/supervisor.rs > silence_during_the_teardown_ladder_is_not_cut_short_as_stalled"
+origin = "harness/native/sandbox-spawner/README.md:72"
+behavior = "拆除梯度中的沉默不判 stalled"
+mutation = "stall-during-teardown"
+why = "心跳停了 300 ms 就被 SIGKILL，紀錄裡沒有 sigterm"
+at = "tests/supervisor.rs:1745"
+asserts = 2
+proved = "它走到 sigterm 那一步"
 
 [[note]]
 run = "rs-10-0009"
