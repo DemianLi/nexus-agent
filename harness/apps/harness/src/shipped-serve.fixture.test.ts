@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { checkFrame, frameViolations } from './channel-frame-check.fixture.js';
 import { listenHttp } from './fake-openai.testkit.js';
 import {
+  bothWarned,
   describeShipped,
   framesChecked,
   startShippedServe,
@@ -42,6 +43,18 @@ describe('在 beforeAll 裡起', () => {
 
   it('拋的是起不來的原因，不是「不在測試裡」', () => {
     expect(message).toContain('NEXUS_SUPERVISOR_BIN');
+  });
+});
+
+describe('bothWarned', () => {
+  it('只印一次：等到時限就拋，講印了幾次', async () => {
+    await expect(bothWarned(['掉了 a', '別的'], /掉了/u, 100)).rejects.toThrow('印了 1 次，要兩次');
+  });
+
+  it('第二行晚到：等得到', async () => {
+    const lines = ['掉了 a'];
+    setTimeout(() => lines.push('掉了 a'), 20);
+    await bothWarned(lines, /掉了/u, 5_000);
   });
 });
 

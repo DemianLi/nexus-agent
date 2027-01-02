@@ -21,7 +21,12 @@ import { changePlugin } from './plugin-change.js';
 import type { PluginChange } from './plugin-change.js';
 import { journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
-import { applyCounter, describeShipped, startShippedServe } from './shipped-serve.fixture.js';
+import {
+  applyCounter,
+  bothWarned,
+  describeShipped,
+  startShippedServe,
+} from './shipped-serve.fixture.js';
 import type { ShippedServe } from './shipped-serve.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { sayOrError as say } from './serve-under-test.fixture.js';
@@ -102,6 +107,9 @@ async function start(h: Home, lines: string[]): Promise<ShippedServe> {
   return server;
 }
 
+/** A 掉在 `requires` 的那一行。只找列名的話，`--patch` 覆蓋到哪幾列的那一行也有它，健康時照樣過。 */
+const NO_PROVIDER = /dep-a（[^\n]*需要能力 "dep-cap"，沒有人提供/u;
+
 /** 這一條 thread 組裝時 A 沒掛上的日誌行。 */
 function assemblyDropLines(lines: readonly string[], thread: string): string[] {
   return lines.filter(
@@ -128,7 +136,7 @@ describeShipped('per-thread：試組掉在 requires 的列，依賴的列回來�
     const server = await start(h, lines);
     // 啟動試組：A 試了一次、掉在 requires。
     expect(h.attempts()).toEqual([1, 1]);
-    expect(lines.join('\n')).toContain('dep-a');
+    await bothWarned(lines, NO_PROVIDER);
     expect(await say(server, 'a')).toBeUndefined();
     await server.warmed(1);
     // 沒有新的寫入：不重試。
@@ -153,6 +161,7 @@ describeShipped('per-thread：試組掉在 requires 的列，依賴的列回來�
     expect(await h.change({ op: 'disable', id: 'dep-b' })).toBe(2);
     const lines: string[] = [];
     const server = await start(h, lines);
+    await bothWarned(lines, NO_PROVIDER);
     expect(h.attempts()).toEqual([1, 1]);
     for (const thread of ['t1', 't2', 't3']) {
       expect(await say(server, thread)).toBeUndefined();
@@ -162,7 +171,6 @@ describeShipped('per-thread：試組掉在 requires 的列，依賴的列回來�
     await stop();
     // 日誌只印啟動試組那一次，三條 thread 各自都沒有「沒掛上」的行。
     for (const thread of ['t1', 't2', 't3']) expect(assemblyDropLines(lines, thread)).toEqual([]);
-    expect(lines.filter((line) => line.includes('dep-a')).length).toBeGreaterThan(0);
   });
 
   it('D 不相干的寫入只多試一次：B 還關著，改一筆別的列，下一條 thread A 試一次、又掉；再開一條不再試', async () => {
@@ -197,6 +205,7 @@ describeShipped('per-thread：試組掉在 requires 的列，依賴的列回來�
     const lines: string[] = [];
     // B 開著：A 的 requires 過得了，掉的原因是 apply。
     const server = await start(h, lines);
+    await bothWarned(lines, /dep-a（[^\n]*故意在 dep-a 的 apply 裡壞掉/u);
     expect(h.attempts()).toEqual([1, 1]);
     expect(await say(server, 'a')).toBeUndefined();
     await server.warmed(1);

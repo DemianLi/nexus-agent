@@ -142,6 +142,25 @@ async function warmedAfter(server: PerThreadServe, opened: number, waitMs: numbe
   );
 }
 
+/**
+ * 起動時掉了的那一列，前台與預熱的對話行程各印一次、字一樣，所以等到兩行才算前台也講了。還沒開對話之前用：開了就多出行程。
+ *
+ * @param row - 認那一行用的，不帶 `g`。
+ */
+export async function bothWarned(
+  lines: readonly string[],
+  row: RegExp,
+  waitMs = 30_000,
+): Promise<void> {
+  await vi.waitFor(
+    () => {
+      const printed = lines.filter((line) => row.test(line)).length;
+      if (printed < 2) throw new Error(`${String(row)} 印了 ${String(printed)} 次，要兩次`);
+    },
+    { timeout: waitMs, interval: 50 },
+  );
+}
+
 /** 前台寫完這條對話綁上之後的那一份對照快照：對話答完時它不一定寫好了。沒開會話落盤的快照不列對話，用不了這個。 */
 export async function snapshotAfter(home: string, thread: string): Promise<PluginSnapshot> {
   return await vi.waitFor(

@@ -18,7 +18,7 @@ import type { PluginChange } from './plugin-change.js';
 import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
 import type { JournalBody, JournalRecord } from './plugin-journal.js';
-import { describeShipped, startShippedServe } from './shipped-serve.fixture.js';
+import { bothWarned, describeShipped, startShippedServe } from './shipped-serve.fixture.js';
 import type { ShippedServe } from './shipped-serve.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { sayOrError as say } from './serve-under-test.fixture.js';
@@ -190,6 +190,8 @@ describeShipped('只被出貨設定或 --patch 影響的列（驗收 E）', () =
     const before = readFileSync(journalPathOf(h.dir));
     const lines: string[] = [];
     const server = await start(h.env, lines, ['--patch', overlay]);
+    // 日誌裡試組那一段指名它。
+    await bothWarned(lines, /probe-overlay（[^\n]*故意在 apply 裡壞掉/u);
     expect(await say(server, 'a')).toBeUndefined();
     await server.warmed(1);
     // 關機時前台跟對話行程斷線的那一行也帶這個前綴，所以在關機之前看（`serve-plugin-failed-record.test.ts` 有寫）。
@@ -197,8 +199,6 @@ describeShipped('只被出貨設定或 --patch 影響的列（驗收 E）', () =
     await stop();
     expect(readFileSync(journalPathOf(h.dir)).equals(before)).toBe(true);
     expect(failedOf(h.dir)).toEqual([]);
-    // 日誌裡試組那一段指名它。
-    expect(lines.join('\n')).toContain('probe-overlay');
   });
 });
 
@@ -263,6 +263,8 @@ describeShipped('三個發現點與必掛的列（驗收 F）', () => {
     expect(failedOf(h.dir)[0]).toMatchObject({ id: 'browser-session', triggerSeq: bad.seq });
     // 照常：恢復之後下一條建得起來。
     await h.change({ op: 'config-reset', id: 'browser-session' });
+    // 修好之前就起的預熱行程讀到壞設定、起不來，這時開的那一條會被拒一次（#4813 第 7 項），所以等監督行程補上好的。
+    await server.warmed(1);
     expect(await say(server, 'b')).toBeUndefined();
   });
 });
@@ -296,16 +298,14 @@ describeShipped('組裝時才掉的必掛列（apply 那一步，驗收 F）', (
     const server = await start(h.env, lines);
     const bad = await h.raw(BAD_PREFIX);
     expect(await say(server, 'a')).toContain('原因記在 serve 的日誌');
-    await untilLogged(lines, /\[thread\] "a" 建不起來[^]*可用的變數：model、cwd/u);
-    const logged = lines.join('\n');
     // `system-prompt` 是樹上的列：壞掉的設定在讀清單時被必掛稽核接住（`StartupError`），外層是「起不來」、不是「組裝失敗」，
     // 與同檔 browser-session 的那一條同一個形狀；內層 `SystemPromptTemplateError` 的文字逐字保留（同一列、同一格、同一個變數名）。
-    expect(logged).toMatch(/起不來/u);
-    expect(logged).not.toMatch(/組裝失敗/u);
-    expect(logged).toMatch(/system-prompt（/u);
-    expect(logged).toContain(
-      'system-prompt 的 personaPrefix 引用了不存在的變數 "{{nope}}"；可用的變數：model、cwd',
+    // 組合行程也會印內層那一句，所以從這條 thread 建不起來的那一行找起，而且要在 system-prompt 自己那一列。
+    await untilLogged(
+      lines,
+      /\[thread\] "a" 建不起來：起不來：[^]*\n *system-prompt（[^\n]*〔必掛〕[^\n]*system-prompt 的 personaPrefix 引用了不存在的變數 "\{\{nope\}\}"；可用的變數：model、cwd/u,
     );
+    expect(lines.join('\n')).not.toMatch(/組裝失敗/u);
     expect(failedOf(h.dir)).toHaveLength(1);
     expect(failedOf(h.dir)[0]).toMatchObject({
       id: 'system-prompt',
@@ -313,6 +313,7 @@ describeShipped('組裝時才掉的必掛列（apply 那一步，驗收 F）', (
       stage: 'apply',
     });
     await h.change({ op: 'config-reset', id: 'system-prompt' });
+    await server.warmed(1);
     expect(await say(server, 'b')).toBeUndefined();
   });
 });
@@ -336,7 +337,11 @@ describeShipped('寫不進去不擋 thread（驗收 G）', () => {
     const complaints = lines.filter((line) => line.includes('沒寫成'));
     expect(complaints).toHaveLength(1);
     // 原因原文只進紀錄，這一句的日誌不帶它。
-    expect(complaints[0]).not.toContain('故意在 apply 裡壞掉');
+    // 日誌一行一行送來，多行的訊息接在底下縮排：連續行一起看，到下一行頂格的為止。
+    const after = lines.slice(lines.indexOf(complaints[0]!) + 1);
+    const next = after.findIndex((line) => /^\S/u.test(line));
+    const complaint = [complaints[0], ...after.slice(0, next < 0 ? undefined : next)].join('\n');
+    expect(complaint).not.toContain('故意在 apply 裡壞掉');
 
     rmSync(lock);
     expect(await say(server, 'b')).toBeUndefined();
@@ -441,12 +446,12 @@ describeShipped('依賴的列被關掉、掉在 requires（#1423）', () => {
     expect(await h.change({ op: 'disable', id: 'dep-b' })).toBe(2);
     const lines: string[] = [];
     const server = await start(h.env, lines, ['--patch', h.overlay]);
+    // 日誌裡啟動試組那一段有講 A 掉了。
+    await bothWarned(lines, /dep-a（[^\n]*需要能力 "dep-cap"，沒有人提供/u);
     expect(await say(server, 'a')).toBeUndefined();
     expect(await say(server, 'b')).toBeUndefined();
     await stop();
     expect(failedOf(h.dir)).toEqual([]);
-    // 日誌裡啟動試組那一段有講 A 掉了。
-    expect(lines.join('\n')).toContain('dep-a');
   });
 
   it('E apply 不記：A 自己沒有任何改動、這一條 thread 組裝時掉在 apply，紀錄裡不多一筆', async () => {
@@ -462,8 +467,10 @@ describeShipped('依賴的列被關掉、掉在 requires（#1423）', () => {
     expect(await say(server, 'b')).toBeUndefined();
     await stop();
     expect(failedOf(h.dir)).toEqual([]);
-    // 它確實掉了：日誌記了一筆。
-    expect(lines.join('\n')).toContain('故意在 dep-a 的 apply 裡壞掉');
+    // 它確實在組裝 a 時掉了。旗標檔寫下去之後才預熱的行程在試組也會印同一個原因，所以連哪一條 thread 一起比。
+    expect(lines.join('\n')).toMatch(
+      /\[組裝\] thread "a" 這一條沒掛上：dep-a（[^\n]*故意在 dep-a 的 apply 裡壞掉/u,
+    );
   });
 });
 
@@ -514,9 +521,10 @@ describeShipped('權限組合的起始值與 --sandbox 矛盾（#1491）', () =>
     expect(await say(server, 'warm')).toBeUndefined();
     const bad = await h.raw(CONTRADICTION);
     expect(await say(server, 'a')).toContain('原因記在 serve 的日誌');
-    await untilLogged(lines, /\[thread\] "a" 建不起來[^]*互相矛盾/u);
-    const logged = lines.join('\n');
-    expect(logged).toMatch(/permission-presets[^\n]*互相矛盾/u);
+    await untilLogged(
+      lines,
+      /\[thread\] "a" 建不起來：組裝失敗：1 個不能少掛的條目[^]*\n *permission-presets \([^\n]*互相矛盾/u,
+    );
     expect(failedOf(h.dir)).toHaveLength(1);
     expect(failedOf(h.dir)[0]).toMatchObject({
       id: 'permission-presets',
@@ -524,6 +532,7 @@ describeShipped('權限組合的起始值與 --sandbox 矛盾（#1491）', () =>
       stage: 'apply',
     });
     await h.change({ op: 'config-reset', id: 'permission-presets' });
+    await server.warmed(2);
     expect(await say(server, 'b')).toBeUndefined();
   });
 });

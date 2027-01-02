@@ -187,7 +187,9 @@ describeShipped('serve 的對照快照檔（#1406）', () => {
     const server = await start(h.env, []);
     const before = readFileSync(h.snapshotPath, 'utf8');
     writeJournalText(h.dir, '{這不是 JSON\n');
-    expect(await say(server, 'a')).toBeDefined();
+    expect(await say(server, 'a')).toContain('這條 thread 建不起來');
+    // 前台等對話行程回了話才去問它綁著哪幾列：再開一條（它的行程一起動就讀不到清單），它被拒時上一條早就問完了。
+    expect(await say(server, 'b')).toContain('下行被拒');
     expect(readFileSync(h.snapshotPath, 'utf8')).toBe(before);
   });
 });

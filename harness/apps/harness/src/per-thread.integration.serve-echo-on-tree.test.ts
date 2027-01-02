@@ -28,7 +28,7 @@ import { changePlugin } from './plugin-change.js';
 import { shippedConfigPath } from './plugin-config.js';
 import { installTreeListing } from './install-tree.fixture.js';
 import { appendRaw, readJournalText, seedHomePatch } from './plugin-journal.fixture.js';
-import { describeShipped, startShippedServe } from './shipped-serve.fixture.js';
+import { bothWarned, describeShipped, startShippedServe } from './shipped-serve.fixture.js';
 import type { ShippedServe } from './shipped-serve.fixture.js';
 
 const temporary: string[] = [];
@@ -101,6 +101,12 @@ async function openAndSay(server: ShippedServe, thread: string): Promise<EchoOut
 const echoed = (outcome: EchoOutcome): string | undefined =>
   outcome.card?.status === 'done' ? outcome.card.text : undefined;
 
+/** thread 開得起來、答得完，只是沒有 echo；光看叫不到 echo，開不起來也會過。 */
+async function openedWithoutEcho(server: ShippedServe, thread: string): Promise<boolean> {
+  const outcome = await openAndSay(server, thread);
+  return outcome.error === undefined && echoed(outcome) === undefined;
+}
+
 const journalLines = (dir: string): number =>
   readJournalText(dir).split('\n').filter(Boolean).length;
 
@@ -162,12 +168,12 @@ describeShipped('C：echo 在啟動試組就掉了', () => {
     const lines: string[] = [];
     const server = await start(env, lines);
     // 啟動時就掉了：可少掛，所以 serve 照常起來，警告指名那一列與原因。
-    expect(lines.join('\n')).toMatch(/echo（@nexus\/plugin-echo）設定驗不過/u);
+    await bothWarned(lines, /echo（@nexus\/plugin-echo）設定驗不過/u);
     const dropped = await openAndSay(server, 'a');
     expect(dropped.error).toBeUndefined();
     expect(echoed(dropped)).toBeUndefined();
     // 同一個宣告第二條 thread 也不重試（#1405 Q2）：還是沒有。
-    expect(echoed(await openAndSay(server, 'a2'))).toBeUndefined();
+    expect(await openedWithoutEcho(server, 'a2')).toBe(true);
 
     const fixed = await changePlugin(
       { op: 'config-set', id: 'echo', config: { prefix: '好了' } },
@@ -181,7 +187,7 @@ describeShipped('C：echo 在啟動試組就掉了', () => {
     await changePlugin({ op: 'config-set', id: 'echo', config: { prefix: '再改' } }, { env });
     expect(echoed(await openAndSay(server, 'c'))).toBe('再改：CLI 接線測試');
     await changePlugin({ op: 'disable', id: 'echo' }, { env });
-    expect(echoed(await openAndSay(server, 'd'))).toBeUndefined();
+    expect(await openedWithoutEcho(server, 'd')).toBe(true);
     await enableEcho(env);
     expect(echoed(await openAndSay(server, 'e'))).toBe('再改：CLI 接線測試');
   });
@@ -198,7 +204,7 @@ describeShipped('C：echo 在啟動試組就掉了', () => {
       after: { prefix: 123 },
     });
     const server = await start(env);
-    expect(echoed(await openAndSay(server, 'a'))).toBeUndefined();
+    expect(await openedWithoutEcho(server, 'a')).toBe(true);
     await changePlugin({ op: 'config-reset', id: 'echo' }, { env });
     expect(echoed(await openAndSay(server, 'b'))).toBe('回聲：CLI 接線測試');
   });
@@ -237,6 +243,7 @@ export function apply(handles, config, signal) {
     expect(echoed(await openAndSay(server, 'a'))).toBeUndefined();
     expect(echoed(await openAndSay(server, 'a2'))).toBeUndefined();
     await server.warmed(2);
+    // 出貨版這兩條 thread 連開都開不起來（#4819），所以上面兩句看不出有沒有重試，要看次數。
     // 前台與 a、a2 的對話行程各試一次：之後讀清單都沒有再試（#1405 Q2）。預熱的那一個要綁上對話才試。
     const pids = applied().map((line) => line.split(' ')[0]);
     expect(pids).toHaveLength(3);
@@ -256,7 +263,7 @@ export function apply(handles, config, signal) {
     await changePlugin({ op: 'config-set', id: 'echo-flaky', config: { prefix: '再改' } }, { env });
     expect(echoed(await openAndSay(server, 'c'))).toBe('再改：CLI 接線測試');
     await changePlugin({ op: 'disable', id: 'echo-flaky' }, { env });
-    expect(echoed(await openAndSay(server, 'd'))).toBeUndefined();
+    expect(await openedWithoutEcho(server, 'd')).toBe(true);
     await changePlugin({ op: 'enable', id: 'echo-flaky' }, { env });
     expect(echoed(await openAndSay(server, 'e'))).toBe('再改：CLI 接線測試');
   });
@@ -271,7 +278,7 @@ export function apply(handles, config, signal) {
     const module = join(dir, 'needs-v3.mjs');
     writeFileSync(
       module,
-      `import { z } from 'zod';
+      `import { z } from ${JSON.stringify(import.meta.resolve('zod'))};
 export const name = 'needs-v3';
 export const inject = { tools: { range: '^3.0.0' } };
 export const Config = z.strictObject({});
@@ -289,8 +296,7 @@ export function apply() {}
     const lines: string[] = [];
     const server = await start(env, lines, ['--patch', patch]);
     const text = lines.join('\n');
-    expect(text).toContain('needs-v3');
-    expect(text).toMatch(/沒有掛上/u);
+    expect(text).toMatch(/needs-v3（[^\n]*要的服務 tools 是 \^3\.0\.0/u);
     expect(echoed(await openAndSay(server, 'a'))).toBe('回聲：CLI 接線測試');
   });
 });
