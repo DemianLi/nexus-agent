@@ -1319,12 +1319,16 @@ old = "            subject.log.append('permission/preset', { preset: effective }
 new = "            void effective;"
 
 [[mutation]]
-id = "presets-treated-as-optional"
-how = "權限組合那一列被當成可少掛的：不在必掛名單，組裝時服務取不到也靜靜略過"
+id = "required-rows-not-enforced"
+how = "必掛的列掉了不再擋 thread：稽核不拋、組裝時不算致命、權限組合服務取不到也略過"
 [[mutation.edits]]
-path = "harness/apps/harness/src/plugin-row-rules.ts"
-old = "    reloadNote: '它是 /permission 的唯一入口。沒有 --workspace 時關掉是合法的。',\n    startupFailure: 'always',\n"
-new = "    reloadNote: '它是 /permission 的唯一入口。沒有 --workspace 時關掉是合法的。',\n"
+path = "harness/apps/harness/src/startup-audit.ts"
+old = "    throw new StartupError(startupDiagnostic(loaded.dropped, required, count), loaded.dropped);\n"
+new = "    void count;\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/agent-factory.ts"
+old = "    if (fatal.size > 0) throw new AssemblyDropError(assemblyDrops, fatal);\n"
+new = ""
 [[mutation.edits]]
 path = "harness/apps/harness/src/assembly-root.ts"
 old = "if (workspaceRoot !== undefined && !(rowsMissing && kernelRowsPending)) {"
@@ -1423,7 +1427,7 @@ id = "b3-8"
 test = "ts:src/kernel-conformance.integration.batch3.test.ts > 批 3 在組合模式：掛上、呼叫（真的組合行程加真的對話行程） > 有 --workspace 而 permission-presets 那一列起不來：thread 建不起來，訊息指名它"
 origin = "docs/internals/plugin-contract.md:149"
 behavior = "必掛的列起不來，對話不開"
-mutation = "presets-treated-as-optional"
+mutation = "required-rows-not-enforced"
 why = "少了那個服務 thread 照樣建起來，回 success"
 at = "src/kernel-conformance.integration.batch3.test.ts:300"
 asserts = 2
@@ -1447,3 +1451,7 @@ why = "只略過組裝點的檢查，必掛稽核（`startupFailure: 'always'`�
 [[note]]
 run = "ts-04-0071"
 why = "列拿掉之後 `assignServices` 只交給清單上還在的列，樹裡沒收回的服務本來就不會交給宿主，所以只弄壞收回看不見（後半句由這一層擋著）。改成證明前半句：掛上後取得到"
+
+[[note]]
+run = "ts-04-0081"
+why = "把權限組合那一列從必掛名單拿掉、組裝點也略過，照樣綠：`presets: {}` 讓組裝這條 thread 時每一列（含必掛的 system-prompt、sandbox-policy）都掉，別的必掛列擋住了 thread。改成整個必掛的擋法失效"
