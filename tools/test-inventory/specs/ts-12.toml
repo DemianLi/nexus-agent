@@ -1,0 +1,67 @@
+# ts-12（#4842）
+
+# ── sandbox-backend-conflict.test.ts ──
+
+[[mutation]]
+id = "fs-options-drop-permissions"
+how = "組基座檔案 middleware 的選項時漏了把折出來的 permissions 帶進去"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/agent-assembly.ts"
+old = """
+    backend: input.backend,
+    ...(input.permissions !== undefined && { permissions: input.permissions }),"""
+new = """
+    backend: input.backend,"""
+
+[[mutation]]
+id = "fold-deny-paths-relative"
+how = "折 deny 規則時把路徑開頭的斜線削掉，交給基座的變成相對路徑"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/fold.ts"
+old = "rules.push({ operations: ['read', 'write'], paths: [...paths], mode: 'deny' });"
+new = "rules.push({ operations: ['read', 'write'], paths: paths.map((p) => p.replace(/^\\//, '')), mode: 'deny' });"
+
+[[mutation]]
+id = "fold-always-adds-baseline-deny"
+how = "折 permissions 時多塞一條預設的 deny，沒有任何插件要求也有規則"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/fold.ts"
+old = "  const rules: FilesystemPermission[] = [];\n"
+new = "  const rules: FilesystemPermission[] = [{ operations: ['write'], paths: ['/.git/**'], mode: 'deny' }];\n"
+
+[[proof]]
+id = "bc-1"
+test = "ts:src/sandbox-backend-conflict.test.ts > permissions 與會執行指令的 backend 互斥（升版絆索） > 兩個一起給，agent 在組裝期就拋錯"
+origin = "harness/apps/harness/src/agent-factory.ts:23"
+behavior = "有 deny 規則又配會執行指令的 backend，組裝期就失敗"
+mutation = "fs-options-drop-permissions"
+why = "規則沒交給基座的 middleware，衝突檢查看不到規則，組裝成功，預期拋錯的斷言紅"
+at = "src/sandbox-backend-conflict.test.ts:58"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "bc-2"
+test = "ts:src/sandbox-backend-conflict.test.ts > permissions 與會執行指令的 backend 互斥（升版絆索） > 同一份 plugin 清單配不執行指令的 backend 組得起來"
+origin = "harness/apps/harness/src/sandbox-backend-conflict.test.ts:61"
+origin_note = "文件沒寫「不執行指令的 backend 帶 deny 規則要組得起來」這一句，寫在測試檔的註解"
+behavior = "帶 deny 規則的插件清單配不執行指令的 backend，組裝成功"
+mutation = "fold-deny-paths-relative"
+why = "規則變相對路徑，基座的路徑檢查在組裝時拋錯，這條的 createNexusAgent 直接失敗"
+at = "src/sandbox-backend-conflict.test.ts:66"
+at_note = "測試沒有 expect；它驗的就是 createNexusAgent 不拋，紅在那一行就是它要驗的"
+asserts = 0
+proved = "createNexusAgent 不拋（沒有 expect）"
+
+[[proof]]
+id = "bc-3"
+test = "ts:src/sandbox-backend-conflict.test.ts > permissions 與會執行指令的 backend 互斥（升版絆索） > 沒有 deny 規則時，會執行指令的 backend 組得起來"
+origin = "harness/apps/harness/src/sandbox-backend-conflict.test.ts:74"
+origin_note = "文件沒寫這一半，寫在測試檔的註解"
+behavior = "沒有任何 deny 規則時，會執行指令的 backend 組裝成功"
+mutation = "fold-always-adds-baseline-deny"
+why = "沒有插件也冒出一條規則，跟會執行指令的 backend 相遇就拋錯"
+at = "src/sandbox-backend-conflict.test.ts:79"
+at_note = "測試沒有 expect；它驗的就是 createNexusAgent 不拋"
+asserts = 0
+proved = "createNexusAgent 不拋（沒有 expect）"
