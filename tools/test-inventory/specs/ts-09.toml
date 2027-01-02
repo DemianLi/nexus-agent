@@ -1,0 +1,269 @@
+# ts-09：per-thread 的 MCP 與補貼整合測試。格式見 ../README.md。
+
+# ── per-thread.integration.mcp-runtime-config.test.ts ──
+
+[[mutation]]
+id = "rc-new-thread-uses-startup-list"
+how = "對話行程開新對話時沿用啟動時讀到的清單，沒有重讀"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "      const loaded = await options.load(warn);\n      options.onGaps?.(gapsOf(loaded.dropped));"
+new = "      const loaded = options.startup ?? (await options.load(warn));\n      options.onGaps?.(gapsOf(loaded.dropped));"
+
+[[proof]]
+id = "rc-1"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式關著：變更紀錄把網址從 A 改到 B，新 thread 的工具呼叫打到 B"
+origin = "docs/internals/plugin-list.md:112"
+behavior = "組合模式關著時，`next-thread` 的 MCP 列改了之後，新對話用新的那一份"
+mutation = "rc-new-thread-uses-startup-list"
+why = "新對話還綁啟動時的網址 A：快照不會把舊對話標成不是 current、新對話標成 current，測試呼叫的輔助函式 switchUrl 在斷言上紅"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:251"
+top = "src/per-thread.integration.mcp-runtime-config.test.ts:239"
+asserts = 1
+proved = "switchUrl 裡「舊對話不是 current、新對話是」那一個斷言"
+
+[[mutation]]
+id = "rc-host-list-kept-across-restart"
+how = "啟動器看到宿主清單檔已經在就不重寫"
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-plugins-file.ts"
+old = "import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';"
+new = "import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';"
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-plugins-file.ts"
+old = "  const tmp = `${path}.${process.pid}.tmp`;"
+new = "  if (existsSync(path)) return;\n  const tmp = `${path}.${process.pid}.tmp`;"
+
+[[proof]]
+id = "rc-2"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式開著（出貨）：改了之後新 thread 仍打到 A（宿主的表是啟動時寫的）；重起 serve 之後新 thread 才打到 B"
+origin = "docs/internals/process-model.md:303"
+behavior = "宿主只在起來時讀清單；重起整台之後用新的清單"
+mutation = "rc-host-list-kept-across-restart"
+why = "重起後啟動器沒重寫清單，宿主讀到舊的，重起後的呼叫仍打到 A：實得 {a:3,b:0}"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:268"
+asserts = 3
+proved = "第三個斷言：重起之後打到 B"
+
+[[mutation]]
+id = "rc-refusal-only-logged"
+how = "組合行程的核准檢查不過時只記日誌，照樣轉送"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mcp_port.rs"
+old = """                say!("拒絕 mcp_call（{server:?}）：{why}");
+                return Some(Err(error(
+                    ErrorCode::ServiceError,
+                    format!("組合行程拒絕這次 MCP 呼叫：{why}。核准設定照 serve 啟動時的值判，改過 `approval` 要重啟才生效"),
+                )));
+"""
+new = """                say!("拒絕 mcp_call（{server:?}）：{why}");
+"""
+
+[[proof]]
+id = "rc-3"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式開著（出貨）：啟動時要問、執行期改成放行而沒重啟，新 thread 的呼叫被拒，server 收不到"
+origin = "docs/internals/mcp-host.md:253"
+behavior = "核准設定照 serve 啟動時的 `approval`：執行期改成放行而沒重啟，呼叫被拒、server 收不到"
+mutation = "rc-refusal-only-logged"
+why = "檢查不過卻照樣轉送，server 收到一次呼叫：實得 1，期望 0"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:293"
+asserts = 4
+proved = "第二個斷言：server 收不到"
+
+[[mutation]]
+id = "rc-repeatable-counts-servers"
+how = "啟動那一行把「這一台標了幾個工具」寫成「有幾台標了」"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mcp_approval.rs"
+old = """        .map(|(name, approval)| format!("{name:?} {} 個", approval.repeatable.len()))"""
+new = """        .map(|(name, approval)| format!("{name:?} {} 個", approvals.values().filter(|a| !a.repeatable.is_empty()).count()))"""
+
+[[proof]]
+id = "rc-4"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式開著（出貨）：標了 repeatable 的工具照樣要核准，組合行程寫一行標了幾個；沒標就沒有那一行（#4784）"
+origin = "docs/internals/mcp-host.md:254"
+behavior = "組合行程啟動時寫一行，各台各標了幾個可以重做的工具"
+mutation = "rc-repeatable-counts-servers"
+why = "只有一台、標了兩個，寫成 1 個，跟期望的那一行對不上"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:317"
+asserts = 5
+proved = "第三個斷言：那一行的個數"
+
+[[mutation]]
+id = "rc-front-ignores-disk-answer"
+how = "前台認舊對話版本時不看對話行程回的「跟磁碟上一不一樣」，只要磁碟上有這一列就當成現行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "        const known = binding.onDisk && digest !== undefined && before.has(digest);"
+new = "        const known = digest !== undefined && before.has(digest);"
+
+[[proof]]
+id = "rc-5"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式開著：`--patch` 掛的列只改網址，舊 thread 那一版不是 current；前台重起之後照樣（#4674）"
+origin = "docs/internals/plugin-list.md:118"
+behavior = "對話行程回「跟磁碟上不一樣」的那一版不是 `current`"
+mutation = "rc-front-ignores-disk-answer"
+why = "舊對話回的是「不一樣」，前台卻把它當成磁碟上那一份，標成 current"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:354"
+asserts = 5
+rows = 2
+proved = "第二個斷言：改網址之後舊對話不是 current"
+
+[[mutation]]
+id = "rc-default-export-namesake-unchecked"
+how = "走 `export default` 那一支的模組沒檢查插件名是不是被 session-persistence 佔用"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "  assertPersistenceNameFree(entry, exported);\n"
+new = ""
+
+[[mutation]]
+id = "rc-core-file-name-exempt"
+how = "檔名是 `session-persistence.js` 的模組當成核心自己那一顆，不擋同名"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "    entry.name === SESSION_PERSISTENCE_ENTRY_NAME\n  ) {"
+new = "    entry.name === SESSION_PERSISTENCE_ENTRY_NAME ||\n    entry.name.endsWith('/session-persistence.js')\n  ) {"
+
+[[mutation]]
+id = "rc-v2-name-from-export-only"
+how = "v2 模組的同名檢查只看具名匯出的 `name`，沒看 manifest id"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "    assertPersistenceNameFree(entry, bridged.plugin);"
+new = "    assertPersistenceNameFree(entry, { ...bridged.plugin, name: (module['name'] as string | undefined) ?? '' });"
+
+[[mutation]]
+id = "rc-v2-name-from-manifest-only"
+how = "v2 模組的同名檢查只看 manifest id，沒看具名匯出的 `name`"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "    assertPersistenceNameFree(entry, bridged.plugin);"
+new = "    assertPersistenceNameFree(entry, { ...bridged.plugin, name: (module['manifest'] as { id?: string } | undefined)?.id ?? '' });"
+
+[[proof]]
+id = "rc-ns-compat"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式開著：關掉日誌又插入同名的插件（相容層插件），日誌與核准檢查一起關著，放行的呼叫照送（#4415）"
+origin = "harness/apps/harness/src/plugin-config.ts:851"
+behavior = "`export default` 的相容層插件佔用 `session-persistence` 這個名字時不掛，日誌照樣關著"
+feature = "相容層插件"
+mutation = "rc-default-export-namesake-unchecked"
+why = "同名插件被掛上，行程裡照插件名認成落盤開著，日誌寫了出來"
+also_red = ["ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式開著：關掉日誌又插入同名的插件（原始碼路徑），日誌與核准檢查一起關著，放行的呼叫照送（#4415）"]
+also_red_why = "原始碼路徑指到的核心模組也走 default export 這一支，兩條共用這道檢查；原始碼路徑另有只紅它的改壞（rc-ns-source）。相容層這一條沒有只屬於它的路徑：它就是這一支最普通的形狀"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:413"
+asserts = 4
+proved = "第二個斷言：日誌與核准檔都沒有"
+
+[[proof]]
+id = "rc-ns-v2-manifest"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式開著：關掉日誌又插入同名的插件（v2 插件（manifest id）），日誌與核准檢查一起關著，放行的呼叫照送（#4415）"
+origin = "harness/apps/harness/src/plugin-config.ts:851"
+behavior = "v2 插件用 manifest id 佔用 `session-persistence` 時不掛"
+feature = "v2 插件（manifest id）"
+mutation = "rc-v2-name-from-export-only"
+why = "它沒有具名匯出的 name，檢查看不到 manifest id，被掛上、日誌寫了出來"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:413"
+asserts = 4
+proved = "第二個斷言：日誌與核准檔都沒有"
+
+[[proof]]
+id = "rc-ns-v2-name"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式開著：關掉日誌又插入同名的插件（v2 插件（具名匯出 name）），日誌與核准檢查一起關著，放行的呼叫照送（#4415）"
+origin = "harness/apps/harness/src/plugin-config.ts:851"
+behavior = "v2 插件用具名匯出的 `name` 佔用 `session-persistence` 時不掛"
+feature = "v2 插件（具名匯出 name）"
+mutation = "rc-v2-name-from-manifest-only"
+why = "它的 manifest id 是 my-persistence，只看 id 就放它過，被掛上、日誌寫了出來"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:413"
+asserts = 4
+proved = "第二個斷言：日誌與核准檔都沒有"
+
+[[proof]]
+id = "rc-ns-source"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式開著：關掉日誌又插入同名的插件（原始碼路徑），日誌與核准檢查一起關著，放行的呼叫照送（#4415）"
+origin = "harness/apps/harness/src/plugin-config.ts:851"
+behavior = "用檔案路徑指到核心那一顆的列也不算 `@nexus/core/session-persistence`，不掛"
+feature = "原始碼路徑"
+mutation = "rc-core-file-name-exempt"
+why = "照檔名放行，核心那一顆經路徑掛上、日誌寫了出來"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:413"
+asserts = 4
+proved = "第二個斷言：日誌與核准檔都沒有"
+
+[[mutation]]
+id = "rc-launcher-ignores-disabled"
+how = "啟動器判落盤掛不掛時漏看 `disabled`"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = """      entry.name === SESSION_PERSISTENCE_ENTRY_NAME &&
+      entry.disabled !== true &&
+"""
+new = """      entry.name === SESSION_PERSISTENCE_ENTRY_NAME &&
+"""
+
+[[proof]]
+id = "rc-off-plain"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式開著：關掉日誌，日誌與核准檢查一起關著，放行的呼叫照送（#4415）"
+origin = "docs/internals/mcp-host.md:224"
+behavior = "`session-persistence` 關著時啟動器不給核准設定檔，放行的呼叫照送"
+feature = "只關掉日誌"
+mutation = "rc-launcher-ignores-disabled"
+verdict = "uncertain"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:410"
+why = "試的是啟動器漏看 disabled：它紅，但同一個宣告的六條全紅，這一條的名稱講的就是整組的共同條件（只關日誌、沒有別的列），找不到只屬於它的像真的錯，分不出它比其他五條多守了什麼"
+asserts = 4
+proved = "第一個斷言：呼叫照送（跟其他五條一起紅）"
+
+[[proof]]
+id = "rc-off-other"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread：執行期改 MCP 那一列，新對話連到哪一份（#4160） > 組合模式開著：關掉日誌又插入別的自寫插件，日誌與核准檢查一起關著，放行的呼叫照送（#4415）"
+origin = "docs/internals/mcp-host.md:224"
+behavior = "插入不同名的自寫插件不影響「日誌關著就沒有核准檢查」"
+feature = "插入別的自寫插件"
+mutation = "rc-launcher-ignores-disabled"
+verdict = "uncertain"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:410"
+why = "試的是啟動器漏看 disabled：六條全紅。「插入別的插件」是對照組，要只讓它紅得讓產品把任一自寫插件當成落盤，這不是像真的錯"
+asserts = 4
+proved = "第一個斷言：呼叫照送（跟其他五條一起紅）"
+
+[[mutation]]
+id = "rc-json-limit-wording"
+how = "認回應超限時比對的字樣寫錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/bridge.rs"
+old = """text.contains(&format!("{TOO_LARGE} {MAX_RESPONSE_BYTES} bytes"))"""
+new = """text.contains(&format!("{TOO_LARGE} {MAX_RESPONSE_BYTES} byte limit"))"""
+
+[[mutation]]
+id = "rc-sse-oversize-not-recorded"
+how = "SSE 事件超限時沒記下是哪一個請求"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/connection.rs"
+old = "                oversized.insert(self.id.clone());\n"
+new = "                let _ = &mut oversized;\n"
+
+[[proof]]
+id = "rc-big-json"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread 組合模式：HTTP MCP 一則回應超過 16 MiB（#4260） > JSON 回應超限：模型收到的工具錯誤講明太大，下一次呼叫照樣打到 server"
+origin = "docs/internals/mcp-host.md:377"
+behavior = "JSON 回應超過 16 MiB 時，工具錯誤講明超過上限、連線留著"
+feature = "JSON"
+mutation = "rc-json-limit-wording"
+why = "JSON 超限靠比對錯誤字樣，字樣對不上就照一般錯誤回，沒有「response exceeded the size limit」；SSE 走記下請求編號那條，不受影響"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:486"
+asserts = 4
+proved = "第一個斷言：錯誤講明太大"
+
+[[proof]]
+id = "rc-big-sse"
+test = "ts:src/per-thread.integration.mcp-runtime-config.test.ts > per-thread 組合模式：HTTP MCP 一則回應超過 16 MiB（#4260） > SSE 回應超限：模型收到的工具錯誤講明太大，下一次呼叫照樣打到 server"
+origin = "docs/internals/mcp-host.md:402"
+behavior = "SSE 事件超過 16 MiB 時，工具錯誤講明超過上限（不是籠統的串流斷了）"
+feature = "SSE"
+mutation = "rc-sse-oversize-not-recorded"
+why = "沒記下請求編號，拿到 TransportClosed 就回「response stream closed before its final response」；JSON 不走這條"
+at = "src/per-thread.integration.mcp-runtime-config.test.ts:486"
+asserts = 4
+proved = "第一個斷言：錯誤講明太大"
