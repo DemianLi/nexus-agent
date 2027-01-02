@@ -687,7 +687,7 @@ origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:71"
 behavior = "清單跟還沒答的題部分重疊就不開"
 mutation = "qs-7-m"
 why = "`unreadable(\"a\")` 開得出來"
-at = "host/src/composition/questions.rs:378"
+at = "host/src/composition/questions.rs:377"
 asserts = 7
 proved = "迴圈第 5 筆：整份讀不到的跟已問過的重疊"
 rows = 5
@@ -788,3 +788,7 @@ why = "丟掉的是第 7 題，第 3 題還在"
 at = "host/src/composition/questions.rs:487"
 asserts = 7
 proved = "最早開的答過題被丟掉"
+
+[[note]]
+run = "rs-01-0034"
+why = "行號寫錯：378 是 `assert_eq!` 裡的引數那一行，`assert` 開頭那一行是 377（README〈at〉）。紅的就是預期的斷言、預期的那一筆（unreadable(\"a\")）"
