@@ -9,6 +9,8 @@
 | `reach.py` | 量每一條測試跑得到哪些函式（在副本上插記錄） |
 | `pick.py` | `run.py --reach` 的選處規則（開跑前固定，種子 4827） |
 | `summarize.py` | 從結果檔產生 `results/batch1.md` 與 `batch1-red-first.tsv` |
+| `sample.py` | 第二段抽驗的 10 條，種子固定，輸出是 `results/stage2-sample.tsv` |
+| `targeted.py` | 第二段的專門改壞，每處寫明對到哪條測試，輸出是 `results/stage2-targeted.jsonl` |
 | `run.py` | 複製副本、跑基線、逐處改壞、跑第 1 批測試、還原；每 50 處再跑一次基線，不綠就停。結果檔裡有的 id 會跳過 |
 
 清單的 `id` 照原始碼排序編號，原始碼一變就會移位，只跟同一個 commit 的結果對得上。
@@ -51,12 +53,23 @@ python3 tools/test-inventory/summarize.py
 
 兩邊都在預算內把候選用完。`--jobs 2` 下哪一處先跑完會影響下一處挑誰，所以重跑的順序可能不同。`*-confirm.jsonl` 是用 `--ids` 把「第一次紅」的那幾處再跑一次。
 
+## 第二段：專門改壞
+
+判定、抽驗與第一段做法要改的地方在 `results/stage2.md`。
+
+```bash
+python3 tools/test-inventory/sample.py
+python3 tools/test-inventory/targeted.py ts --results $W/stage2-ts.jsonl --copies $W/copies
+python3 tools/test-inventory/targeted.py rs --results $W/stage2-rs.jsonl --copies $W/copies --timeout 300
+```
+
 ## 結果欄
 
 `status`：`red`（`red` 裡是測試與第一行訊息）、`green`、`load`（整檔載不起來）、`compile`、`timeout`、`unhandled`（測試全過但行程非零）、`broken`（沒產出報告）。只有 `red` 算紅。
 
 ## 限制
 
+- **紅過不等於有效**：第二段抽驗 10 條，9 條第一次紅的原因跟它守的行為無關。
 - 可達只查到函式層，只算清單裡那幾個檔的函式；子行程沒繼承到環境變數的呼叫記不到。
 - 缺口清單只有碰到的，不完整。
 - `results/ts-trial-3.jsonl` 裡 `ts1093` 是語法改壞，之後才加 `check` 濾掉這一類，清單的 id 不受影響。
