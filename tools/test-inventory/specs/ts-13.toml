@@ -1401,6 +1401,7 @@ why = "沒有最後一顆事件就去讀 seq，拋 TypeError；其他向量都�
 at = "src/session-log-closers-vectors.test.ts:107"
 asserts = 1
 proved = "唯一的斷言"
+top = "../../packages/nexus-core/src/interrupted-turn.ts:165"
 
 [[mutation]]
 id = "closers-only-when-calls"
@@ -1801,6 +1802,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是整數與浮點'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：鍵序、重複鍵、巢狀值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是陣列與空容器'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+top = "../../packages/nexus-core/src/conversation-replay.ts:259"
 
 [[proof]]
 id = "g-15-0"
@@ -1843,6 +1845,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的 tool_calls 不是陣列'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'tool_calls 是物件不是陣列'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+top = "../../packages/nexus-core/src/nexus-message.ts:83"
 
 [[proof]]
 id = "g-17-0"
@@ -1954,6 +1957,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[21]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+literal_note = "`'resume'` 是產品 turn/start 的種類名稱，對所有 resume 輪一樣作用"
 
 [[proof]]
 id = "g-21-c"
@@ -1982,6 +1986,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '正常一輪、失敗一輪、續接之後的那一輪失敗收掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed＋待結呼叫'：補完再算一次是空的"]
 also_red_why = "failed 兩個形狀與第三個向量同樣以 turn/failed 收尾"
+literal_note = "`'turn/failed'` 是產品的事件種類名稱，對所有 turn/failed 一樣作用"
 
 [[proof]]
 id = "p-23"
@@ -2010,6 +2015,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 巢狀剛好在寫入上限'：補完再算一次是空的"]
 also_red_why = "上限寫入向量同樣超過 500 層"
+top = "src/jsonl-session-store.ts:1316"
 
 [[proof]]
 id = "u-25"
@@ -2148,6 +2154,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的一格是 null：整批不算'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'tool_calls 是物件不是陣列'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+top = "../../packages/nexus-core/src/nexus-message.ts:81"
 
 [[proof]]
 id = "p-30"
@@ -2160,18 +2167,23 @@ why = "在數字 3 上用 in 拋 TypeError"
 at = "src/session-log-closers-vectors.test.ts:107"
 asserts = 1
 proved = "唯一的斷言"
+top = "../../packages/nexus-core/src/conversation-replay.ts:259"
 
 [[mutation]]
 id = "after-close-events-leak"
-how = "收工後的事件照收，下一輪開始也不清"
-[[mutation.edits]]
-path = "harness/packages/nexus-core/src/interrupted-turn.ts"
-old = "open = turnView(turn, { scope: 'whole' }).phase === 'open';"
-new = "open = turnView(turn, { scope: 'whole' }).phase !== 'none';"
+how = "收了的輪之後的回覆與 tool/call 照收，下一輪開始也不清"
 [[mutation.edits]]
 path = "harness/packages/nexus-core/src/interrupted-turn.ts"
 old = "if (turn.last.kind === 'open' || turn.closer !== null) {"
 new = "if (turn.closer !== null) {"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "      case 'assistant/message':\n        if (open) {"
+new = "      case 'assistant/message':\n        if (turn.start >= 0) {"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "      case 'tool/call':\n        if (open) {"
+new = "      case 'tool/call':\n        if (turn.start >= 0) {"
 
 [[proof]]
 id = "g-33-0"
@@ -2240,8 +2252,9 @@ why = "undefined.toString 拋 TypeError"
 at = "src/session-log-closers-vectors.test.ts:107"
 asserts = 1
 proved = "唯一的斷言"
-also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的"]
-also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+top = "../../packages/nexus-core/src/interrupted-turn.ts:115"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的"]
+also_red_why = "這些向量的 tool/result（輸入裡的，或接回去的已提交補結裡的）帶缺少或非字串的 callId，同一行一起拋；紅的是這一條自己的輸入走到的那一行"
 
 [[proof]]
 id = "p-36"
@@ -2256,6 +2269,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的一格是 null：整批不算'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的 tool_calls 不是陣列'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+top = "../../packages/nexus-core/src/nexus-message.ts:104"
 
 [[proof]]
 id = "g-37-0"
@@ -2520,6 +2534,7 @@ why = "1766400000123 被當壞行，之後的 turn/end 讓讀方拋"
 at = "src/session-log-closers-vectors.test.ts:107"
 asserts = 1
 proved = "唯一的斷言"
+top = "src/jsonl-session-store.ts:1316"
 
 [[proof]]
 id = "g-47-0"
@@ -2812,8 +2827,9 @@ why = "在數字上叫 startsWith 拋 TypeError"
 at = "src/session-log-closers-vectors.test.ts:107"
 asserts = 1
 proved = "唯一的斷言"
-also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '不認得的 callId 的結果與沒有 callId 的結果'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的"]
-also_red_why = "這些向量的 tool/result 也帶非字串或缺少的 callId，同一行一起拋"
+top = "../../packages/nexus-core/src/interrupted-turn.ts:115"
+also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '不認得的 callId 的結果與沒有 callId 的結果'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是整數與浮點'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：鍵序、重複鍵、巢狀值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 巢狀剛好在寫入上限'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '收了的輪之後、data 是數字的 tool/result'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '呼叫 id 是物件，裡面有 false、小數、true、null'：補完再算一次是空的"]
+also_red_why = "這些向量的 tool/result（輸入裡的，或接回去的已提交補結裡的）帶缺少或非字串的 callId，同一行一起拋；紅的是這一條自己的輸入走到的那一行"
 
 [[proof]]
 id = "p-58"
@@ -2828,6 +2844,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：鍵序、重複鍵、巢狀值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是陣列與空容器'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+top = "../../packages/nexus-core/src/conversation-replay.ts:259"
 
 [[proof]]
 id = "g-59-0"
@@ -2870,6 +2887,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[60]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+literal_note = "`'-0'` 是改壞自己用來區分 -0 的鍵，作用在任何 -0 的 id 上，不認這個案例"
 
 [[proof]]
 id = "g-60-c"
@@ -2980,6 +2998,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是整數與浮點'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是極大極小的數字'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是布林與 null，重複的併成一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字 id 的 tool/call 與 tool/result 配對'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '數字與字串的 id 不相等'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：鍵序、重複鍵、巢狀值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是物件：每次出現各算一個，結果配不掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 的最短寫法平手時取偶數'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '物件 id 裡的代理對字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '兩行同長、都有壞位元組、同一個物件 id：是兩個'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+top = "../../packages/nexus-core/src/conversation-replay.ts:259"
 
 [[proof]]
 id = "g-66-0"
@@ -3036,6 +3055,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '工具名是物件與陣列'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+top = "../../packages/nexus-core/src/conversation-replay.ts:259"
 
 [[proof]]
 id = "p-68"
@@ -3050,6 +3070,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '工具名是數字、布林、null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+top = "../../packages/nexus-core/src/conversation-replay.ts:259"
 
 [[proof]]
 id = "p-69"
@@ -3064,6 +3085,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '工具名是數字、布林、null'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '工具名是物件與陣列'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '待結的是配掉之後才寫不出的值'：補完再算一次是空的"]
 also_red_why = "這些案例的輸入也含同一種形狀，同一個錯一起打到；紅的是這一條自己的輸入走到的那一行"
+top = "../../packages/nexus-core/src/conversation-replay.ts:259"
 
 [[proof]]
 id = "p-70"
@@ -3078,6 +3100,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'id 是 -0：寫成 0，和 0 是同一個'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式的名字是非字串'：補完再算一次是空的"]
 also_red_why = "這兩個向量的 id 有 -0，同一個提早檢查也擋到"
+top = "../../packages/nexus-core/src/conversation-replay.ts:265"
 
 [[proof]]
 id = "p-71"
@@ -3092,6 +3115,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '巢狀很深的參數'：補完再算一次是空的"]
 also_red_why = "巢狀很深的參數向量同樣超過 500 層"
+top = "src/jsonl-session-store.ts:1316"
 
 [[proof]]
 id = "g-72-0"
@@ -3160,6 +3184,7 @@ why = "在數字 1 上用 in 拋 TypeError"
 at = "src/session-log-closers-vectors.test.ts:107"
 asserts = 1
 proved = "唯一的斷言"
+top = "../../packages/nexus-core/src/interrupted-turn.ts:115"
 
 [[proof]]
 id = "g-75-0"
@@ -3272,6 +3297,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'turn/failed 收掉的不補'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed＋待結呼叫'：補完再算一次是空的"]
 also_red_why = "這些向量同樣以 turn/failed 收掉最後一輪"
+literal_note = "`'turn/failed'` 是產品的事件種類名稱，對所有 turn/failed 一樣作用"
 
 [[proof]]
 id = "u-80"
@@ -3358,6 +3384,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：aborted＋待結呼叫'：補完再算一次是空的"]
 also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+literal_note = "`'aborted'` 是產品 turn/end 的 reason 種類名稱，對所有中止收掉的輪一樣作用"
 
 [[proof]]
 id = "p-aborted+pP"
@@ -3372,6 +3399,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：aborted'：補完再算一次是空的"]
 also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+literal_note = "`'aborted'` 是產品 turn/end 的 reason 種類名稱，對所有中止收掉的輪一樣作用"
 
 [[proof]]
 id = "p-failed"
@@ -3386,6 +3414,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'turn/failed 收掉的不補'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '正常一輪、失敗一輪、續接之後的那一輪失敗收掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed＋待結呼叫'：補完再算一次是空的"]
 also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+literal_note = "`'turn/failed'` 是產品的事件種類名稱，對所有 turn/failed 一樣作用"
 
 [[proof]]
 id = "p-failed+pP"
@@ -3400,6 +3429,7 @@ asserts = 1
 proved = "唯一的斷言"
 also_red = ["ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > 'turn/failed 收掉的不補'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '正常一輪、失敗一輪、續接之後的那一輪失敗收掉'：補完再算一次是空的", "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '形狀：failed'：補完再算一次是空的"]
 also_red_why = "同一族的形狀與同樣收法的向量一起紅；紅的是這一條自己的收法走到的那一行"
+literal_note = "`'turn/failed'` 是產品的事件種類名稱，對所有 turn/failed 一樣作用"
 
 [[proof]]
 id = "p-crash"
@@ -3498,6 +3528,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[88]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+literal_note = "`'resume'` 是產品 turn/start 的種類名稱，對所有 resume 輪一樣作用"
 
 [[proof]]
 id = "g-parked-c"
@@ -3526,6 +3557,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[89]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+literal_note = "`'resume'` 是產品 turn/start 的種類名稱，對所有 resume 輪一樣作用"
 
 [[proof]]
 id = "g-parkedP-c"
@@ -3666,6 +3698,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[100]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+literal_note = "`'resume'` 是產品 turn/start 的種類名稱，對所有 resume 輪一樣作用"
 
 [[proof]]
 id = "g-fork-c"
@@ -3694,6 +3727,7 @@ verdict = "common-only"
 probe = "cd harness/apps/harness && echo \"import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; import {bodyOf,closersOf} from './src/session-log-closers-vectors.js'; const c=JSON.parse(readFileSync('../../native/sandbox-spawner/session-log-closers-vectors.json','utf8')).cases[101]; const b=bodyOf(c); const o=closersOf(b.subarray(0,b.lastIndexOf('\\n')+1)); console.log(createHash('sha256').update(o).digest('hex')); console.log(o.replace(/\\\"content\\\":\\\"[^\\\"]*\\\",/g,'').slice(0,1200))\" | node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json --input-type=module -"
 asserts = 1
 proved = "無：這個特徵改壞後仍綠"
+literal_note = "`'resume'` 是產品 turn/start 的種類名稱，對所有 resume 輪一樣作用"
 
 [[proof]]
 id = "g-forkP-c"
@@ -3712,3 +3746,127 @@ proved = "唯一的斷言，只證明共同行為"
 [[note]]
 run = "ts-13-0022"
 why = "規格寫的行號寫錯：那個斷言是多行的 expect，照格式要寫 `.toBe` 那一行（67），寫成了前一行 66。紅的就是這條唯一的斷言，改壞不變、重跑"
+
+[[note]]
+run = "ts-13-0123"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0124"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0125"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0128"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0142"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0143"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0144"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0146"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0147"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0148"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0167"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0168"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0173"
+why = "規格漏寫 top，also_red 也少寫：事先只數了輸入裡的 tool/result，漏了接回去的已提交補結裡也有非字串的 callId。改壞不變重跑"
+
+[[note]]
+run = "ts-13-0176"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0178"
+why = "規格漏寫 top，also_red 也少寫：事先只數了輸入裡的 tool/result，漏了接回去的已提交補結裡也有非字串的 callId。改壞不變重跑"
+
+[[note]]
+run = "ts-13-0184"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0190"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0199"
+why = "規格漏寫 top：紅是產品在讀這份輸入時拋的，拋在改壞走到的那一行（紀錄的 top 與訊息跟 why 講的一致）；補上 top 重跑，改壞不變"
+
+[[note]]
+run = "ts-13-0041"
+why = "原本的改壞把「收了」也當成開著，接回已提交的 turn/end 之後那一輪仍算開著，紅的是收尾本身不是這個特徵。改成只有回覆與 tool/call 不看開著沒有、下一輪開始不清"
+
+[[note]]
+run = "ts-13-0038"
+why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
+
+[[note]]
+run = "ts-13-0039"
+why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
+
+[[note]]
+run = "ts-13-0118"
+why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
+
+[[note]]
+run = "ts-13-0119"
+why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
+
+[[note]]
+run = "ts-13-0120"
+why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
+
+[[note]]
+run = "ts-13-0121"
+why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
+
+[[note]]
+run = "ts-13-0145"
+why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
+
+[[note]]
+run = "ts-13-0179"
+why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
+
+[[note]]
+run = "ts-13-0180"
+why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
+
+[[note]]
+run = "ts-13-0181"
+why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
+
+[[note]]
+run = "ts-13-0182"
+why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
+
+[[note]]
+run = "ts-13-0183"
+why = "改壞裡有測試也出現的字面值而規格沒寫 literal_note；補寫理由重跑，改壞與預期不變"
