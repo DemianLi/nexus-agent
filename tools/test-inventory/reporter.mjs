@@ -24,7 +24,12 @@ export default class {
     const pack = (e) => ({
       message: String(e.message ?? e),
       stacks: (e.stacks ?? [])
-        .filter((s) => !s.file.includes('/node_modules/') && !s.file.startsWith('node:'))
+        .filter(
+          (s) =>
+            !s.file.includes('/node_modules/') &&
+            !s.file.startsWith('node:') &&
+            !s.file.endsWith('/wait-site.setup.ts'),
+        )
         .map((s) => `${where(s.file)}:${s.line}`),
     });
     const tests = [];
