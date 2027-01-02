@@ -333,11 +333,12 @@ origin = "docs/internals/plugin-contract.md:114"
 behavior = "必要依賴先全部接，圈上切的是選配的那一條"
 feature = "一必要一選配：必要的先接"
 mutation = "required-edges-in-list-order"
-why = "放 ring-a 的選配時 ring-b 的必要依賴還不在圖裡，看不出圈，就沒有切、也沒有那一行。全是選配的兩案沒有必要的邊，不受影響"
-at = "src/per-thread.integration.optional-cycle.test.ts:65"
+why = "沒有切就沒有那一行，而且內核拿到一個沒切掉的圈，提交過不了，第一條對話就開不起來。全是選配的兩案沒有必要的邊，不受影響"
+at = "src/per-thread.integration.optional-cycle.test.ts:58"
+top = "../../packages/nexus-wire/src/client.ts:881"
 asserts = 4
 rows = 3
-proved = "第 2 個：講出沒接上的那一條恰好一次"
+proved = "第 1 個：第一條對話要答得出來"
 
 [[mutation]]
 id = "cycle-only-direct"
@@ -354,11 +355,12 @@ origin = "docs/internals/plugin-contract.md:114"
 behavior = "繞過三列的圈也認得出來，切一條並講出整個圈"
 feature = "三列的圈：要隔一層才走得回來"
 mutation = "cycle-only-direct"
-why = "三列的圈要從 ring-a 經 ring-b 才回到 ring-c，只看一層就找不到，沒有那一行。兩列的圈一層就回得來"
-at = "src/per-thread.integration.optional-cycle.test.ts:65"
+why = "三列的圈要從 ring-a 經 ring-b 才回到 ring-c，只看一層就找不到、不切；沒切掉的圈讓提交過不了，第一條對話就開不起來。兩列的圈一層就回得來"
+at = "src/per-thread.integration.optional-cycle.test.ts:58"
+top = "../../packages/nexus-wire/src/client.ts:881"
 asserts = 4
 rows = 3
-proved = "第 2 個：講出沒接上的那一條恰好一次"
+proved = "第 1 個：第一條對話要答得出來"
 
 # ── per-thread.integration.plugin-tree-new-failure.test.ts（1 條）──
 
@@ -385,24 +387,23 @@ proved = "第 2 個：拋 PluginChangeRejected"
 # ── per-thread.integration.shipped-serve.test.ts（3 條）──
 
 [[mutation]]
-id = "no-refill-after-bind"
-how = "新對話用掉預熱的行程之後沒有補"
+id = "refill-over-target"
+how = "有對話綁著的時候，預熱池的目標多算一個"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
-old = "        if self.take_warm(&thread, open) {\n            self.fill_warm();\n"
-new = "        if self.take_warm(&thread, open) {\n"
+old = "&& self.warm_slots() < self.args.warm as usize\n"
+new = "&& self.warm_slots()\n                < self.args.warm as usize\n                    + usize::from(self.compositions.iter().any(|p| p.thread.is_some()))\n"
 
 [[proof]]
 id = "ss-1"
 test = "ts:src/per-thread.integration.shipped-serve.test.ts > startShippedServe > 起來的有組合行程與對話行程；對話與歷史的下行框都驗到；預熱的行程跟著補"
 origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:34"
 behavior = "預熱池用掉之後補到 --warm 個"
-mutation = "no-refill-after-bind"
-why = "開了一條對話之後沒有序號更大的行程，warmed(1) 等不到而拋"
-at = "src/per-thread.integration.shipped-serve.test.ts:53"
-at_note = "53 行是等預熱行程補上的那一步，等不到就拋；它驗的就是名稱裡的「預熱的行程跟著補」，前面的斷言都要先過"
+mutation = "refill-over-target"
+why = "開了一條對話之後補了兩個，對話行程是三個不是兩個"
+at = "src/per-thread.integration.shipped-serve.test.ts:55"
 asserts = 10
-proved = "預熱的行程跟著補（warmed(1)）"
+proved = "最後一個：補完之後對話行程恰好兩個"
 
 [[mutation]]
 id = "composition-defaults-on"
@@ -435,3 +436,15 @@ verdict = "uncertain"
 why = "起的是假腳本，沒有產品程式在這條路上：拋錯在 shipped-serve.fixture.ts，收掉走 serve-under-test.fixture.ts，兩個都是測試程式，不准改。看守程式 serve-leash.mjs 改成不收也看不出來：close() 要等子行程的管道關掉才回來，那時假腳本已經自己結束"
 asserts = 2
 proved = "無：沒有可以改壞的產品程式"
+
+[[note]]
+run = "ts-10-0022"
+why = "預期紅在 65（沒有那一行日誌），實際第 58 行就紅：沒切掉的圈讓內核提交過不了，對話開不起來。58 行是這條自己的斷言「三條對話都答得出來」，正是切錯會壞掉的事，所以改 at 為 58、補 top 重跑"
+
+[[note]]
+run = "ts-10-0024"
+why = "同 ts-10-0022：沒切掉三列的圈，第一條對話就開不起來，紅在自己的第 58 行。改 at、補 top 重跑"
+
+[[note]]
+run = "ts-10-0026"
+why = "不補預熱行程時，紅在 fixture 的 warmed() 裡，錯的呼叫堆疊沒有測試自己的行，對不上。換成多補一個的改壞，由 55 行的斷言抓"
