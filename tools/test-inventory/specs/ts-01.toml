@@ -1,0 +1,80 @@
+# ts-01（#4831）。格式見 ../README.md。
+
+# ── forwarded-principal.test.ts ──
+
+[[mutation]]
+id = "embed-userid-from-subject"
+how = "讀嵌入身分時 userId 抄錯來源，拿成對方帳號 subject"
+[[mutation.edits]]
+path = "harness/apps/harness/src/forwarded-principal.ts"
+old = "userId: record.userId as string,"
+new = "userId: record.subject as string,"
+
+[[proof]]
+id = "fp-1"
+test = "ts:src/forwarded-principal.test.ts > forwarded-principal > 嵌入身分來回一致；主機擁有者不帶標頭，對話行程讀成擁有者"
+origin = "harness/apps/harness/src/forwarded-principal.ts:4"
+behavior = "前台放進標頭的嵌入身分，對話行程讀出來是同一份"
+mutation = "embed-userid-from-subject"
+why = "讀出來的 userId 是 alice@example，跟原本的 u-1 不同"
+at = "src/forwarded-principal.test.ts:24"
+asserts = 3
+proved = "第 1 個：嵌入身分來回一致"
+
+[[mutation]]
+id = "account-header-omitted"
+how = "帳號身分跟主機擁有者一樣被當成不用帶標頭"
+[[mutation.edits]]
+path = "harness/apps/harness/src/forwarded-principal.ts"
+old = "if (principal.kind === 'owner') return {};"
+new = "if (principal.kind === 'owner' || principal.kind === 'account') return {};"
+
+[[proof]]
+id = "fp-2"
+test = "ts:src/forwarded-principal.test.ts > forwarded-principal > 帳號身分來回一致，而且不會被讀成擁有者"
+origin = "harness/apps/harness/src/forwarded-principal.ts:40"
+behavior = "帳號身分要帶身分標頭，否則對話行程會把它讀成擁有者"
+mutation = "account-header-omitted"
+why = "前台沒帶標頭，標頭清單是空的；對話行程就會把帳號讀成擁有者"
+at = "src/forwarded-principal.test.ts:44"
+asserts = 2
+proved = "第 1 個：帳號身分帶了身分標頭"
+
+[[mutation]]
+id = "account-role-not-checked"
+how = "讀帳號身分時漏了角色要在認得的清單裡"
+[[mutation.edits]]
+path = "harness/apps/harness/src/forwarded-principal.ts"
+old = "  if (!(ACCOUNT_ROLES as readonly string[]).includes(record.role as string)) return undefined;\n"
+new = ""
+
+[[proof]]
+id = "fp-3"
+test = "ts:src/forwarded-principal.test.ts > forwarded-principal > 帳號身分的欄位缺、多、空、角色不認得：當成沒認證，不退回擁有者"
+origin = "harness/apps/harness/src/forwarded-principal.ts:10"
+behavior = "帳號身分的角色不認得時當成沒認證"
+mutation = "account-role-not-checked"
+why = "角色是 root 的那一筆被收下，回了一個帳號身分而不是 undefined"
+at = "src/forwarded-principal.test.ts:59"
+asserts = 1
+rows = 6
+proved = "第 4 筆：角色是 root"
+
+[[mutation]]
+id = "embed-may-reach-anything"
+how = "嵌入身分忘了限定 `/embed/` 底下，任何路徑都放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-principal.ts"
+old = "return withoutEmbedPrefix(pathname) !== undefined;"
+new = "return withoutEmbedPrefix(pathname) !== undefined || pathname.startsWith('/');"
+
+[[proof]]
+id = "fp-4"
+test = "ts:src/forwarded-principal.test.ts > forwarded-principal > 帳號身分在過渡期跟擁有者一樣打得到所有路徑；嵌入身分只打得到 /embed/"
+origin = "harness/apps/harness/src/wire-principal.ts:10"
+behavior = "嵌入身分只打得到 `/embed/` 底下的路徑"
+mutation = "embed-may-reach-anything"
+why = "嵌入身分打 /threads 也回 true，前兩個帳號與擁有者的斷言照舊綠"
+at = "src/forwarded-principal.test.ts:66"
+asserts = 4
+proved = "第 3 個：嵌入身分打不到 /threads"
