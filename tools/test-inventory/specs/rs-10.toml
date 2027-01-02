@@ -544,6 +544,250 @@ path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
 old = "        self.proc.stop.is_none()\n            && self\n                .heard_at\n"
 new = "        self\n                .heard_at\n                .is_some()\n            && self\n                .heard_at\n"
 
+[[mutation]]
+id = "capacity-current-pending"
+how = "capacity 的 current 填成排隊數"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let (current, limit) = (self.live() as u32, self.capacity);"
+new = "let (current, limit) = (self.pending.len() as u32, self.capacity);"
+
+[[mutation]]
+id = "evict-newest-idle"
+how = "逐出時挑閒置最短的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".min_by_key(|(_, c)| (!c.read_only, c.idle_from()))"
+new = ".max_by_key(|(_, c)| (!c.read_only, c.idle_from()))"
+
+[[mutation]]
+id = "evict-by-spawn-time"
+how = "閒置排序改看起行程的時間"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".min_by_key(|(_, c)| (!c.read_only, c.idle_from()))"
+new = ".min_by_key(|(_, c)| (!c.read_only, Some(c.started_at)))"
+
+[[mutation]]
+id = "read-only-after-idle"
+how = "先比閒置多久、再比只讀（排序鍵寫反）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".min_by_key(|(_, c)| (!c.read_only, c.idle_from()))"
+new = ".min_by_key(|(_, c)| (c.idle_from(), !c.read_only))"
+
+[[mutation]]
+id = "idle-ignores-used-at"
+how = "閒置起點不看最後一次被要到的時間"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "self.idle_since.map(|at| at.max(self.used_at))"
+new = "self.idle_since.map(|at| at)"
+
+[[mutation]]
+id = "busy-is-collected"
+how = "drain 回 busy 也照收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                ConversationReport::Busy => {\n                    if conversation.drain.is_some() {\n                        self.not_drained(index);"
+new = "                ConversationReport::Busy => {\n                    if conversation.drain.is_some() {\n                        conversation.drain = None;\n                        conversation.cause.get_or_insert(DeathCause::Evicted);\n                        conversation.begin_stop(Instant::now(), self.args.eof_grace);"
+
+[[mutation]]
+id = "drain-timeout-collects"
+how = "drain 逾時當成同意、直接收掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                say!(\"對話行程 {} 沒回答 drain，不收\", conversation.proc.pid);\n                self.not_drained(index);"
+new = "                say!(\"對話行程 {} 沒回答 drain，不收\", conversation.proc.pid);\n                conversation.drain = None;\n                conversation.cause.get_or_insert(DeathCause::Evicted);\n                conversation.begin_stop(now, self.args.eof_grace);"
+
+[[mutation]]
+id = "stays-pending-after-not-drained"
+how = "不收之後忘了把排著的那筆拿掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            if let Some(at) = self.pending.iter().position(|(t, _)| *t == thread) {\n                self.pending.remove(at);"
+new = "            if let Some(_) = self.pending.iter().position(|(t, _)| *t == thread) {"
+
+[[mutation]]
+id = "evicted-recorded-shutdown"
+how = "回了 drained 的記成 shutdown"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                        conversation.cause.get_or_insert(DeathCause::Evicted);\n                        conversation.begin_stop(Instant::now(), self.args.eof_grace);"
+new = "                        conversation.cause.get_or_insert(DeathCause::Shutdown);\n                        conversation.begin_stop(Instant::now(), self.args.eof_grace);"
+
+[[mutation]]
+id = "turn-keeps-read-only"
+how = "turn(begin) 沒把只讀轉成一般的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    conversation.read_only = false;\n                    conversation.released = false;"
+new = "                    conversation.released = false;"
+
+[[mutation]]
+id = "release-drains-unidle"
+how = "release 不管閒置沒閒置都當場送 drain"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if self.can_evict(&self.conversations[index]) {\n            Self::drain(&mut self.conversations[index]);"
+new = "        if true {\n            Self::drain(&mut self.conversations[index]);"
+
+[[mutation]]
+id = "release-ignores-run"
+how = "release 沒有只收只讀開啟的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if !self.conversations[index].read_only {\n            return;"
+new = "        if false {\n            return;"
+
+[[mutation]]
+id = "turn-keeps-release"
+how = "turn(begin) 沒清掉記著的 release"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    conversation.read_only = false;\n                    conversation.released = false;"
+new = "                    conversation.read_only = false;"
+
+[[mutation]]
+id = "warm-heard-from-spawn"
+how = "起行程時就開始算沉默（預熱的沒綁也判 stalled）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    heard_at: None,\n                    max_silence: Duration::ZERO,\n                    cpu: cpu::Guard::default(),"
+new = "                    heard_at: Some(Instant::now()),\n                    max_silence: Duration::ZERO,\n                    cpu: cpu::Guard::default(),"
+
+[[mutation]]
+id = "fill-warm-ignores-capacity"
+how = "補預熱池時不看名額"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            && self.warm_slots() < self.args.warm as usize\n            && self.live() < self.capacity as usize\n"
+new = "            && self.warm_slots() < self.args.warm as usize\n"
+
+[[mutation]]
+id = "warm-backoff-flat"
+how = "預熱失敗的等待不加倍"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "self.warm_backoff = (wait * 2).min("
+new = "self.warm_backoff = (wait * 1).min("
+
+[[mutation]]
+id = "down-cause-shutdown"
+how = "回前台的 down 死因一律填 shutdown"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        self.tell_front(&FrontEvent::Down {\n            thread_id: thread.clone(),\n            cause,\n        });"
+new = "        self.tell_front(&FrontEvent::Down {\n            thread_id: thread.clone(),\n            cause: DeathCause::Shutdown,\n        });"
+
+[[mutation]]
+id = "crash-told-as-capacity"
+how = "crash 的死訊回成 capacity"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        self.tell_front(&FrontEvent::Down {\n            thread_id: thread.clone(),\n            cause,\n        });"
+new = "        self.tell_front(&FrontEvent::Capacity {\n            thread_id: thread.clone(),\n            current: 0,\n            limit: 0,\n        });"
+
+[[mutation]]
+id = "gate-disabled"
+how = "退避的窗沒有擋任何人"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = ".filter(|entry| now < entry.until)"
+new = ".filter(|entry| now < entry.at)"
+
+[[mutation]]
+id = "gate-any-thread"
+how = "退避的閘看任何一條 thread 的窗，不是要的這一條"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            .get_mut(&thread)\n            .filter("
+new = "            .values_mut()\n            .next()\n            .filter("
+
+[[mutation]]
+id = "stats-live-without-warm"
+how = "stats 的 live 沒算預熱池"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "let live = self.live() as u32;"
+new = "let live = (self.live() - self.warm_count()) as u32;"
+
+[[mutation]]
+id = "pending-shutdown-wrong-cause"
+how = "停機時排著的回錯死因"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                cause: DeathCause::Shutdown,\n            });\n        }\n        if self"
+new = "                cause: DeathCause::Evicted,\n            });\n        }\n        if self"
+
+[[mutation]]
+id = "drain-wait-answers-up"
+how = "在等 drain 回答時又被要，當場回 up 不排隊"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            if conversation.drain.is_some() {\n                // 等它回答"
+new = "            if false {\n                // 等它回答"
+
+[[mutation]]
+id = "serve-ignores-own-process"
+how = "有名額就起排著的，沒看它自己的行程還在不在"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "position(|(t, _)| !self.has_process(t))"
+new = "position(|_| true)"
+
+[[mutation]]
+id = "queued-open-never-upgraded"
+how = "排著的開啟方式不會升成 run"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        if open == OpenMode::Run {\n            waiting.1 = OpenMode::Run;"
+new = "        if false {\n            waiting.1 = OpenMode::Run;"
+
+[[mutation]]
+id = "stopping-queue-read-only"
+how = "逐出中又被要時排進去的一律是只讀"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                self.queue(thread, open);\n                self.make_room();\n            }\n            return;\n        }\n        if let Some(index) = self\n            .compositions"
+new = "                self.queue(thread, OpenMode::ReadOnly);\n                self.make_room();\n            }\n            return;\n        }\n        if let Some(index) = self\n            .compositions"
+
+[[mutation]]
+id = "stopping-starts-at-once"
+how = "逐出中又被要時直接另起一個，不等舊的收完"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                self.queue(thread, open);\n                self.make_room();\n            }\n            return;\n        }\n        if let Some(index) = self\n            .compositions"
+new = "                self.start_conversation(Some(thread), open);\n            }\n            return;\n        }\n        if let Some(index) = self\n            .compositions"
+
+[[mutation]]
+id = "stopping-answers-up"
+how = "正在收的也當成可用、回 up"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                && conversation.proc.stop.is_none()\n                && !composition_stopping\n            {"
+new = "                && !composition_stopping\n            {"
+
+[[mutation]]
+id = "not-drained-forgets-release"
+how = "回 busy 或逾時時把記著的 release 清掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        conversation.drain = None;\n        conversation.idle_since = None;"
+new = "        conversation.drain = None;\n        conversation.idle_since = None;\n        conversation.released = false;"
+
+[[mutation]]
+id = "own-drain-counted"
+how = "在等自己 drain 回答的也算排著、也會被回 capacity"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            .filter(|(t, _)| !self.waiting_own_drain(t))\n            .count();"
+new = "            .count();"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                .rposition(|(t, _)| !self.waiting_own_drain(t))"
+new = "                .rposition(|_| true)"
+
 [[proof]]
 id = "rs10-001"
 test = "rs:tests/supervisor.rs > ensure_binds_and_reports_the_socket_in_a_private_run_dir"
@@ -1193,6 +1437,402 @@ why = "心跳停了 300 ms 就被 SIGKILL，紀錄裡沒有 sigterm"
 at = "tests/supervisor.rs:1745"
 asserts = 2
 proved = "它走到 sigterm 那一步"
+
+[[proof]]
+id = "rs10-057"
+test = "rs:tests/supervisor.rs > full_with_nothing_idle_answers_capacity"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "名額滿又騰不出來時回 capacity(thread, current, limit)"
+mutation = "capacity-current-pending"
+why = "current 是排隊數，對不上 1"
+at = "tests/supervisor.rs:1777"
+asserts = 3
+proved = "回的是 capacity(b,1,1)"
+
+[[proof]]
+id = "rs10-058"
+test = "rs:tests/supervisor.rs > full_evicts_the_longest_idle_and_then_starts_the_waiting_thread"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "名額滿時逐出閒置最久的，收完起排著的"
+mutation = "evict-newest-idle"
+why = "被逐出的是閒置短的 new"
+at = "tests/supervisor.rs:1791"
+asserts = 6
+proved = "被逐出的是 old"
+
+[[proof]]
+id = "rs10-059"
+test = "rs:tests/supervisor.rs > the_one_idle_longest_goes_first_not_the_one_started_first"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "看閒置多久，不是起行程多早"
+mutation = "evict-by-spawn-time"
+why = "先起的 early 被逐出，不是先閒置的 late"
+at = "tests/supervisor.rs:1814"
+asserts = 4
+proved = "被逐出的是 late"
+top = "tests/supervisor.rs:461"
+
+[[proof]]
+id = "rs10-060"
+test = "rs:tests/supervisor.rs > read_only_is_evicted_before_a_longer_idle_run"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "只讀開啟的先逐出"
+mutation = "read-only-after-idle"
+why = "閒置更久的一般對話先走"
+at = "tests/supervisor.rs:1824"
+asserts = 2
+proved = "被逐出的是 ro"
+top = "tests/supervisor.rs:461"
+
+[[proof]]
+id = "rs10-061"
+test = "rs:tests/supervisor.rs > ensure_hitting_an_idle_conversation_moves_it_to_the_back_of_the_queue"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "閒置從回報閒置與最後一次被要到兩者較晚的算"
+mutation = "idle-ignores-used-at"
+why = "剛被要過的 a 仍是閒置最久的，被逐出"
+at = "tests/supervisor.rs:1836"
+asserts = 1
+proved = "被逐出的是 b"
+top = "tests/supervisor.rs:461"
+
+[[proof]]
+id = "rs10-062"
+test = "rs:tests/supervisor.rs > busy_answer_to_drain_keeps_it_and_answers_capacity"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "回 busy 就不收，排著的回 capacity"
+mutation = "busy-is-collected"
+why = "a 被收掉，先收到的是 down(a) 不是 capacity(b)"
+at = "tests/supervisor.rs:1844"
+asserts = 3
+proved = "回的是 capacity(b)"
+
+[[proof]]
+id = "rs10-063"
+test = "rs:tests/supervisor.rs > unanswered_drain_times_out_as_not_idle"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "drain 逾時沒回答當作不閒置、不收"
+mutation = "drain-timeout-collects"
+why = "a 被收掉，先收到 down(a)"
+at = "tests/supervisor.rs:1854"
+asserts = 4
+proved = "回的是 capacity(b)"
+
+[[proof]]
+id = "rs10-064"
+test = "rs:tests/supervisor.rs > ensure_while_waiting_for_the_drain_answer_gets_up_when_it_stays"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "等回答時又被要、回 busy 或逾時就回 up"
+mutation = "stays-pending-after-not-drained"
+why = "a 還留在隊伍裡，收到的是 capacity(a) 而不是 up(a)"
+at = "tests/supervisor.rs:1873"
+asserts = 3
+proved = "先到的是 up(a)"
+
+[[proof]]
+id = "rs10-065"
+test = "rs:tests/supervisor.rs > idle_past_the_limit_is_evicted"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "閒置超過 --idle-ms 就收，死因 evicted"
+mutation = "evicted-recorded-shutdown"
+why = "down 的死因是 shutdown"
+at = "tests/supervisor.rs:1887"
+asserts = 2
+proved = "死因是 Evicted"
+
+[[proof]]
+id = "rs10-066"
+test = "rs:tests/supervisor.rs > read_only_uses_the_short_idle_limit_until_it_runs_a_turn"
+origin = "harness/native/sandbox-spawner/README.md:76"
+behavior = "跑過一輪就轉成一般的，不再照只讀時限收"
+mutation = "turn-keeps-read-only"
+why = "跑過輪的 turned 照只讀收掉，ro 的 down 前面先來它的"
+at = "tests/supervisor.rs:1900"
+asserts = 4
+proved = "第一個被收的是 ro"
+top = "tests/supervisor.rs:461"
+
+[[proof]]
+id = "rs10-067"
+test = "rs:tests/supervisor.rs > release_drains_now_if_idle_or_once_it_becomes_idle"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "release 時已閒置當場送 drain，還沒閒置等回報閒置"
+mutation = "release-drains-unidle"
+why = "還沒閒置就收到 drain"
+at = "tests/supervisor.rs:1915"
+asserts = 3
+proved = "閒置前沒有 drain"
+
+[[proof]]
+id = "rs10-068"
+test = "rs:tests/supervisor.rs > release_leaves_one_turned_into_a_run_to_the_idle_limit"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "轉成一般的，release 不理"
+mutation = "release-ignores-run"
+why = "一般對話收到 drain"
+at = "tests/supervisor.rs:1933"
+asserts = 3
+proved = "release 後沒有 drain"
+
+[[proof]]
+id = "rs10-069"
+test = "rs:tests/supervisor.rs > release_before_a_turn_is_dropped_once_it_turns_into_a_run"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "記著的 release 在 turn(begin) 後作廢"
+mutation = "turn-keeps-release"
+why = "回報閒置時照舊送 drain"
+at = "tests/supervisor.rs:1950"
+asserts = 2
+proved = "沒有 drain"
+
+[[proof]]
+id = "rs10-070"
+test = "rs:tests/supervisor.rs > warm_pool_is_ready_before_ensure_and_refilled"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "預熱的沒綁不判 stalled，ensure 拿到它"
+mutation = "warm-heard-from-spawn"
+why = "預熱的超過 stall 被殺，ensure 拿到的是別的 socket"
+at = "tests/supervisor.rs:1963"
+asserts = 5
+proved = "ensure 拿到的是第一個預熱的"
+
+[[proof]]
+id = "rs10-071"
+test = "rs:tests/supervisor.rs > warm_pool_counts_against_capacity"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "預熱池算名額，滿了不補"
+mutation = "fill-warm-ignores-capacity"
+why = "多起一個，current 是 3"
+at = "tests/supervisor.rs:1978"
+asserts = 4
+proved = "capacity 的 current 是 2"
+
+[[proof]]
+id = "rs10-072"
+test = "rs:tests/supervisor.rs > a_crashing_warm_pool_backs_off"
+origin = "harness/native/sandbox-spawner/README.md:77"
+behavior = "預熱起不來時等待每次加倍"
+mutation = "warm-backoff-flat"
+why = "一秒內約十次，超過上界 6"
+at = "tests/supervisor.rs:1994"
+asserts = 3
+proved = "一秒內 2 到 6 行"
+
+[[proof]]
+id = "rs10-073"
+test = "rs:tests/supervisor.rs > measure_a_tight_loop_on_a_crashing_thread"
+origin = "harness/native/sandbox-spawner/README.md:80"
+behavior = "ready 前就死的 thread，每次 ensure 都回 down(crash)"
+mutation = "down-cause-shutdown"
+why = "down 的死因是 Shutdown"
+at = "tests/supervisor.rs:2023"
+asserts = 0
+proved = "每一則 down 的死因是 Crash"
+top = "tests/supervisor.rs:2011"
+at_note = "斷言在 `measure_a_tight_loop` 裡"
+
+[[proof]]
+id = "rs10-074"
+test = "rs:tests/supervisor.rs > measure_a_tight_loop_on_a_crashing_pair"
+origin = "harness/native/sandbox-spawner/README.md:80"
+behavior = "成對時葉子死了照它的死因回 down"
+mutation = "down-cause-shutdown"
+why = "成對的 down 死因也變 Shutdown"
+at = "tests/supervisor.rs:2028"
+asserts = 0
+proved = "每一則 down 的死因是 Crash"
+top = "tests/supervisor.rs:2011"
+at_note = "斷言在 `measure_a_tight_loop` 裡"
+
+[[proof]]
+id = "rs10-075"
+test = "rs:tests/supervisor.rs > measure_a_web_paced_retry_loop_on_a_thread_that_dies_right_after_up"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "up 之後立刻死的，每次要的最後都拿到 down"
+mutation = "crash-told-as-capacity"
+why = "收到的是 capacity，不是 up 或 down"
+at = "tests/supervisor.rs:2061"
+asserts = 0
+proved = "每一輪收到的是 up 或 down"
+top = "tests/supervisor.rs:2047"
+at_note = "斷言在 `measure_a_web_paced_retry_loop` 裡"
+
+[[proof]]
+id = "rs10-076"
+test = "rs:tests/supervisor.rs > measure_a_web_paced_retry_loop_with_the_shipped_restart_interval"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "出廠的重起間隔下，每次要的最後都拿到 down"
+mutation = "crash-told-as-capacity"
+why = "收到的是 capacity"
+at = "tests/supervisor.rs:2067"
+asserts = 0
+proved = "每一輪收到的是 up 或 down"
+top = "tests/supervisor.rs:2047"
+at_note = "斷言在 `measure_a_web_paced_retry_loop` 裡"
+
+[[proof]]
+id = "rs10-077"
+test = "rs:tests/supervisor.rs > a_failing_thread_is_turned_away_within_the_window"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "窗內的 ensure 不起行程"
+mutation = "gate-disabled"
+why = "窗內三次都照起，稽核行數增加"
+at = "tests/supervisor.rs:2142"
+asserts = 0
+proved = "窗內稽核沒有新行程"
+top = "tests/supervisor.rs:2123"
+at_note = "斷言全在輔助函式裡"
+
+[[proof]]
+id = "rs10-078"
+test = "rs:tests/supervisor.rs > a_failing_pair_is_turned_away_within_the_window"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "成對的也一樣，窗內不起行程"
+mutation = "gate-disabled"
+why = "成對的窗內照起，稽核行數增加"
+at = "tests/supervisor.rs:2147"
+asserts = 0
+proved = "窗內稽核沒有新行程"
+top = "tests/supervisor.rs:2123"
+at_note = "斷言全在輔助函式裡"
+
+[[proof]]
+id = "rs10-079"
+test = "rs:tests/supervisor.rs > a_thread_in_the_window_does_not_hold_back_the_others"
+origin = "harness/native/sandbox-spawner/README.md:78"
+behavior = "閘只擋開窗的那一條 thread"
+mutation = "gate-any-thread"
+why = "ok 被別人的窗擋下，拿到 down"
+at = "tests/supervisor.rs:2162"
+asserts = 6
+proved = "ok 照樣 up"
+rows = 2
+top = "tests/supervisor.rs:443"
+at_note = "這一行是 `h.up(\"ok\")`，被擋就拿不到 up"
+
+[[proof]]
+id = "rs10-080"
+test = "rs:tests/supervisor.rs > stats_counts_live_warm_rss_and_deaths"
+origin = "harness/native/sandbox-spawner/README.md:79"
+behavior = "stats 的 live 含預熱池"
+mutation = "stats-live-without-warm"
+why = "live 永遠是 1，等不到預期的 stats"
+at = "tests/supervisor.rs:2177"
+asserts = 1
+proved = "live=2、warm=1、rss>0、crash=1 的 stats"
+at_note = "測試只有這一個斷言：期限內沒看到符合的 stats"
+
+[[proof]]
+id = "rs10-081"
+test = "rs:tests/supervisor.rs > pending_threads_are_answered_with_shutdown"
+origin = "harness/native/sandbox-spawner/README.md:87"
+behavior = "停機時排著的回 down(shutdown)"
+mutation = "pending-shutdown-wrong-cause"
+why = "b 的死因是 Evicted"
+at = "tests/supervisor.rs:2202"
+asserts = 2
+proved = "兩條都是 down(shutdown)"
+
+[[proof]]
+id = "rs10-082"
+test = "rs:tests/supervisor.rs > ensure_while_waiting_for_the_drain_answer_is_answered_when_it_drains"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "等回答時又被要：收掉後名額給先排的，它回 capacity"
+mutation = "drain-wait-answers-up"
+why = "a 當場拿到 up，沒有 capacity"
+at = "tests/supervisor.rs:2228"
+asserts = 4
+proved = "第一則是 a 的 capacity"
+
+[[proof]]
+id = "rs10-083"
+test = "rs:tests/supervisor.rs > a_thread_waiting_for_its_drain_answer_is_not_started_twice_when_it_stays"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "等回答期間別人讓出的名額不拿去起第二個"
+mutation = "serve-ignores-own-process"
+why = "b 結束就替 a 另起一個，up 的 socket 是新的"
+at = "tests/supervisor.rs:2265"
+asserts = 2
+proved = "up 是原本的 socket"
+
+[[proof]]
+id = "rs10-084"
+test = "rs:tests/supervisor.rs > a_thread_waiting_for_its_drain_answer_gets_a_new_one_only_after_it_is_down"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "先回 down(evicted) 才起新的"
+mutation = "serve-ignores-own-process"
+why = "新的在 down 之前就起好，第一則是 up"
+at = "tests/supervisor.rs:2279"
+asserts = 4
+proved = "第一則是 down(evicted)"
+
+[[proof]]
+id = "rs10-085"
+test = "rs:tests/supervisor.rs > ensure_run_while_waiting_for_the_drain_answer_opens_the_new_one_as_a_run"
+origin = "harness/native/sandbox-spawner/README.md:76"
+behavior = "排著時要過 run，新行程是一般的"
+mutation = "queued-open-never-upgraded"
+why = "新行程是只讀的，被照時限收"
+at = "tests/supervisor.rs:2307"
+asserts = 5
+proved = "新行程沒被送 drain"
+
+[[proof]]
+id = "rs10-086"
+test = "rs:tests/supervisor.rs > ensure_run_while_the_drained_one_is_stopping_opens_the_new_one_as_a_run"
+origin = "harness/native/sandbox-spawner/README.md:76"
+behavior = "收的期間要過 run，新行程是一般的"
+mutation = "stopping-queue-read-only"
+why = "新行程只讀、被照時限收"
+at = "tests/supervisor.rs:2336"
+asserts = 6
+proved = "新行程沒被送 drain"
+
+[[proof]]
+id = "rs10-087"
+test = "rs:tests/supervisor.rs > ensure_while_it_is_stopping_is_answered_by_a_single_new_one"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "正在收又被要：收完才起一個新的"
+mutation = "stopping-starts-at-once"
+why = "舊的還沒收完就起新的，第一則不是 down(evicted)"
+at = "tests/supervisor.rs:2354"
+asserts = 5
+proved = "第一則是 down(evicted)"
+
+[[proof]]
+id = "rs10-088"
+test = "rs:tests/supervisor.rs > ensure_while_it_is_stopping_is_answered_capacity_when_the_slot_went_to_another"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "讓出的名額只有一個、已經給排著的，回 capacity"
+mutation = "stopping-answers-up"
+why = "正在收的 x 又回 up"
+at = "tests/supervisor.rs:2381"
+asserts = 2
+proved = "x 收到 capacity"
+
+[[proof]]
+id = "rs10-089"
+test = "rs:tests/supervisor.rs > release_while_waiting_for_the_drain_answer_is_kept_after_busy"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "回 busy 之後記著的 release 一回報閒置就送"
+mutation = "not-drained-forgets-release"
+why = "release 被清掉，之後沒人送 drain，down 不來"
+at = "tests/supervisor.rs:2394"
+asserts = 3
+proved = "x 最後被逐出"
+top = "tests/supervisor.rs:417"
+at_note = "要看的就是這則 down 有沒有來"
+
+[[proof]]
+id = "rs10-090"
+test = "rs:tests/supervisor.rs > a_thread_waiting_for_its_drain_answer_is_not_answered_capacity"
+origin = "harness/native/sandbox-spawner/README.md:75"
+behavior = "在等自己回答的跟自己的行程互抵，不回 capacity"
+mutation = "own-drain-counted"
+why = "a 也收到 capacity"
+at = "tests/supervisor.rs:2410"
+asserts = 2
+proved = "事件是 u、w 的 capacity 與 a 的 up"
 
 [[note]]
 run = "rs-10-0009"
