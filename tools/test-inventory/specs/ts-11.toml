@@ -707,3 +707,2301 @@ at = "src/plugin-tree-kernel-rows.test.ts:304"
 asserts = 3
 proved = "第一個：各列的 stage、refused、missing"
 mutation = "kr-missing-substring"
+
+# ── process-launcher.test.ts ──
+
+[[mutation]]
+id = "pl-front-keeps-process-model"
+how = "前台的 argv 忘了拿掉只歸啟動器的旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      .filter((group) => !(LAUNCHER_FLAGS as readonly string[]).includes(group.name))\n"
+new = ""
+
+[[proof]]
+id = "pl-1"
+test = "ts:src/process-launcher.test.ts > splitServeArgv > 前台拿 --process-model 以外的全部，對話行程只拿組裝要的"
+origin = "harness/apps/harness/src/process-launcher.ts:198"
+behavior = "前台拿 --process-model 以外的全部，對話行程只拿組裝要的旗標"
+mutation = "pl-front-keeps-process-model"
+why = "front 裡多了 --process-model per-thread"
+at = "src/process-launcher.test.ts:100"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-table-level-boolean"
+how = "旗標表把 compression-level 記成不收值"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  'compression-level': true,"
+new = "  'compression-level': false,"
+
+[[proof]]
+id = "pl-2"
+test = "ts:src/process-launcher.test.ts > SERVE_FLAG_TAKES_VALUE > 跟 serve-run.ts 的 parseServeArgs 同一張表：旗標一樣多、收不收值一樣"
+origin = "harness/apps/harness/src/process-launcher.ts:136"
+behavior = "啟動器的旗標表跟 parseServeArgs 同一張：旗標一樣多、收不收值一樣"
+mutation = "pl-table-level-boolean"
+why = "表裡 compression-level 收不收值跟 serve-run 不一樣"
+at = "src/process-launcher.test.ts:140"
+asserts = 2
+proved = "第二個：兩張表相等"
+
+[[mutation]]
+id = "pl-version-not-print"
+how = "只印東西的旗標清單漏了 version"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  'version',\n  'dump-config',"
+new = "  'dump-config',"
+
+[[proof]]
+id = "pl-3"
+test = "ts:src/process-launcher.test.ts > isPrintOnly > 用法、版本、印設定都是只印東西"
+origin = "harness/apps/harness/src/process-launcher.ts:127"
+behavior = "用法、版本、印設定都算只印東西"
+mutation = "pl-version-not-print"
+why = "--version 不算只印東西"
+at = "src/process-launcher.test.ts:147"
+asserts = 4
+proved = "第二個：--version"
+
+[[mutation]]
+id = "pl-front-gets-conversation-argv"
+how = "前台拿到的是對話行程那一份旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "        ...front,\n      ]),"
+new = "        ...conversation,\n      ]),"
+
+[[proof]]
+id = "pl-4"
+test = "ts:src/process-launcher.test.ts > supervisorLaunch > 前台與對話行程都是 node 帶著 execArgv 起入口，旗標各分各的"
+origin = "harness/apps/harness/src/process-launcher.ts:112"
+behavior = "前台與對話行程都是 node 帶 execArgv 起各自的入口，旗標各分各的（port 只歸前台）"
+mutation = "pl-front-gets-conversation-argv"
+why = "前台少了 --port 8080"
+at = "src/process-launcher.test.ts:165"
+asserts = 1
+proved = "唯一的斷言：整份命令列"
+
+[[mutation]]
+id = "pl-start-timeout-zero-dropped"
+how = "startTimeoutMs 用真假值判斷，0 被當成沒給"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      ...(input.startTimeoutMs === undefined\n"
+new = "      ...(!input.startTimeoutMs\n"
+
+[[proof]]
+id = "pl-5"
+test = "ts:src/process-launcher.test.ts > supervisorLaunch 的 startTimeoutMs > 沒給就不傳旗標，給了（含 0）原樣傳"
+origin = "harness/apps/harness/src/process-launcher.ts:394"
+behavior = "沒給不傳旗標，給了（含 0）原樣傳"
+mutation = "pl-start-timeout-zero-dropped"
+why = "0 沒有傳下去"
+at = "src/process-launcher.test.ts:214"
+asserts = 3
+proved = "第三個：0 原樣傳"
+
+[[mutation]]
+id = "pl-persistence-needs-config"
+how = "落盤那一列沒寫 config 就當成沒掛"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success,"
+new = "      sessionPersistenceConfigSchema.safeParse(entry.config).success,"
+
+[[proof]]
+id = "pl-6"
+test = "ts:src/process-launcher.test.ts > supervisorLaunch 的容量、預熱池與只讀閒置時間（#4286） > supervisorThreadCapacity：清單沒有落盤那一列不拋、不照時間收；那一列沒寫 config 照出廠值落盤、照時間收"
+origin = "harness/apps/harness/src/process-launcher.ts:256"
+behavior = "沒有落盤那一列不照時間收；那一列沒寫 config 照出廠值落盤、照時間收"
+mutation = "pl-persistence-needs-config"
+why = "沒寫 config 的落盤列被當成沒掛，idleMs 變 0"
+at = "src/process-launcher.test.ts:231"
+asserts = 3
+proved = "第三個：沒寫 config 的那一列照時間收"
+
+[[mutation]]
+id = "pl-warm-zero-dropped"
+how = "warm 用真假值判斷，0 被當成沒給"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      ...(input.warm === undefined ? [] : ['--warm', String(input.warm)]),"
+new = "      ...(!input.warm ? [] : ['--warm', String(input.warm)]),"
+
+[[proof]]
+id = "pl-7"
+test = "ts:src/process-launcher.test.ts > supervisorLaunch 的容量、預熱池與只讀閒置時間（#4286） > 沒給就不傳旗標，給了（含 0）原樣傳"
+origin = "harness/apps/harness/src/process-launcher.ts:390"
+behavior = "沒給不傳旗標，給了（含 0）原樣傳"
+mutation = "pl-warm-zero-dropped"
+why = "--warm 0 沒傳"
+at = "src/process-launcher.test.ts:247"
+asserts = 5
+proved = "--warm 那一個斷言"
+
+[[mutation]]
+id = "pl-conversation-keeps-inspect"
+how = "對話行程照原樣拿 execArgv"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "        ...childExecArgv(input.execArgv),\n"
+new = "        ...input.execArgv,\n"
+
+[[proof]]
+id = "pl-8"
+test = "ts:src/process-launcher.test.ts > childExecArgv > supervisorLaunch：前台照原樣帶 inspector 旗標，對話行程不帶"
+origin = "harness/apps/harness/src/process-launcher.ts:419"
+behavior = "前台照原樣帶 inspector 旗標，對話行程不帶"
+mutation = "pl-conversation-keeps-inspect"
+why = "對話行程也帶了 --inspect=9229"
+at = "src/process-launcher.test.ts:261"
+asserts = 2
+proved = "第二個：對話行程的參數"
+
+[[mutation]]
+id = "pl-inspect-port-value-kept"
+how = "分開寫值的 inspector 旗標清單漏了 --inspect-port"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  '--inspect-port',\n  '--debug-port',"
+new = "  '--debug-port',"
+
+[[proof]]
+id = "pl-9"
+test = "ts:src/process-launcher.test.ts > childExecArgv > 拿掉 inspector 的旗標（連分開寫的值），其餘照原樣"
+origin = "harness/apps/harness/src/process-launcher.ts:419"
+behavior = "拿掉 inspector 的旗標連分開寫的值，其餘照原樣"
+mutation = "pl-inspect-port-value-kept"
+why = "--inspect-port 後面的 9231 留下來了"
+at = "src/process-launcher.test.ts:278"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-zero-capability-reported"
+how = "capability 全 0 也報"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "BigInt(`0x${permitted}`) !== 0n"
+new = "BigInt(`0x${permitted}`) >= 0n"
+
+[[proof]]
+id = "pl-10"
+test = "ts:src/process-launcher.test.ts > pdeathsigHazards > 一般的執行檔、沒有 capability：沒有"
+origin = "harness/apps/harness/src/process-launcher.ts:341"
+behavior = "一般的執行檔、沒有 capability 時沒有任何一條"
+mutation = "pl-zero-capability-reported"
+why = "CapPrm 全 0 也被報成帶著 capability"
+at = "src/process-launcher.test.ts:291"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-setgid-wrong-bit"
+how = "setgid 的遮罩寫成 sticky 位元"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "(mode & 0o2000) !== 0"
+new = "(mode & 0o1000) !== 0"
+
+[[proof]]
+id = "pl-11"
+test = "ts:src/process-launcher.test.ts > pdeathsigHazards > setuid、setgid 都報"
+origin = "harness/apps/harness/src/process-launcher.ts:339"
+behavior = "setuid、setgid 都報"
+mutation = "pl-setgid-wrong-bit"
+why = "只報了 setuid"
+at = "src/process-launcher.test.ts:302"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-root-capability-reported"
+how = "root 也查 capability"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (probe.uid !== 0) {"
+new = "  if (true) {"
+
+[[proof]]
+id = "pl-12"
+test = "ts:src/process-launcher.test.ts > pdeathsigHazards > 非 root 帶著 permitted capability 要報；root 不報"
+origin = "docs/reference/process-model.md:52"
+behavior = "非 root 帶 permitted capability 要報；root 不報"
+mutation = "pl-root-capability-reported"
+why = "root 也被報"
+at = "src/process-launcher.test.ts:308"
+asserts = 2
+proved = "第二個：root 不報"
+
+[[mutation]]
+id = "pl-unreadable-status-reported"
+how = "讀不到 status 時保守地當成帶著 capability"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "exec(probe.selfStatus() ?? '')"
+new = "exec(probe.selfStatus() ?? 'CapPrm:\\t1')"
+
+[[proof]]
+id = "pl-13"
+test = "ts:src/process-launcher.test.ts > pdeathsigHazards > 讀不到 /proc/self/status 不報"
+origin = "none"
+origin_note = "文件、檔頭與產品的註解都沒寫這個行為；只有程式碼與這條測試寫了"
+behavior = "讀不到 /proc/self/status 不報"
+mutation = "pl-unreadable-status-reported"
+why = "讀不到被報成帶著"
+at = "src/process-launcher.test.ts:312"
+asserts = 1
+proved = "唯一的斷言"
+literal_note = "多出的 CapPrm 字樣是 /proc 的欄位名，改壞的是讀不到時的預設，不是認這個案例"
+
+[[mutation]]
+id = "pl-missing-row-composition-on"
+how = "沒有那一列時拿 composition: true 當預設"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "processModelConfigSchema.safeParse(found?.config ?? {});"
+new = "processModelConfigSchema.safeParse(found?.config ?? { composition: true });"
+
+[[proof]]
+id = "pl-14"
+test = "ts:src/process-launcher.test.ts > processModelSetting > 沒有那一列或關掉了，回 schema 的預設"
+origin = "harness/apps/harness/src/process-launcher.ts:222"
+behavior = "沒有那一列或關掉了，回 schema 的預設"
+mutation = "pl-missing-row-composition-on"
+why = "回的 composition 是 true，不是 schema 的預設"
+at = "src/process-launcher.test.ts:318"
+asserts = 2
+proved = "第一個：沒有那一列"
+
+[[mutation]]
+id = "pl-broken-row-defaults"
+how = "設定不合時退回預設，不拋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "processModelConfigSchema.safeParse(found?.config ?? {});\n  if (!parsed.success) {"
+new = "processModelConfigSchema.safeParse(found?.config ?? {});\n  if (!parsed.success) return processModelConfigSchema.parse({});\n  if (!parsed.success) {"
+
+[[proof]]
+id = "pl-15"
+test = "ts:src/process-launcher.test.ts > processModelSetting > 寫壞了就拋"
+origin = "docs/reference/process-model.md:16"
+behavior = "那一列寫壞了就拋"
+mutation = "pl-broken-row-defaults"
+why = "寫壞的 mode 被當成沒寫"
+at = "src/process-launcher.test.ts:331"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-live-model-name-wrong"
+how = "找 live-model 那一列用了不對的模組名"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "const LIVE_MODEL_ENTRY_NAME = '@nexus/plugin-model-live';"
+new = "const LIVE_MODEL_ENTRY_NAME = '@nexus/plugin-live-model';"
+
+[[proof]]
+id = "pl-16"
+test = "ts:src/process-launcher.test.ts > modelRequestLimit > 出貨清單上 live-model 那一列寫了上限：讀得到（照那一列的模組名找，模組名改了這裡會紅）"
+origin = "harness/apps/harness/src/process-launcher.ts:296"
+behavior = "出貨清單上 live-model 那一列寫了上限就讀得到（照模組名找）"
+mutation = "pl-live-model-name-wrong"
+why = "找不到那一列，回 undefined"
+at = "src/process-launcher.test.ts:342"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-unset-limit-object"
+how = "沒寫上限也回一個物件"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (!parsed.success || parsed.data.maxConcurrentRequests === undefined) return undefined;\n  return { limit: parsed.data.maxConcurrentRequests,"
+new = "  if (!parsed.success) return undefined;\n  return { limit: parsed.data.maxConcurrentRequests as number,"
+
+[[proof]]
+id = "pl-17"
+test = "ts:src/process-launcher.test.ts > modelRequestLimit > 沒寫上限是 undefined"
+origin = "harness/apps/harness/src/process-launcher.ts:298"
+behavior = "沒寫上限是 undefined"
+mutation = "pl-unset-limit-object"
+why = "回了一個 limit 是 undefined 的物件"
+at = "src/process-launcher.test.ts:346"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-model-requests-swapped"
+how = "上限與排隊上限填反"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "            String(input.modelRequests.limit),\n            '--model-request-wait-ms',\n            String(input.modelRequests.waitMs),"
+new = "            String(input.modelRequests.waitMs),\n            '--model-request-wait-ms',\n            String(input.modelRequests.limit),"
+
+[[proof]]
+id = "pl-18"
+test = "ts:src/process-launcher.test.ts > supervisorLaunch 的 modelRequests > 沒給就不傳旗標（出廠不限），給了傳上限與排隊上限"
+origin = "harness/apps/harness/src/process-launcher.ts:398"
+behavior = "沒給不傳旗標，給了傳上限與排隊上限"
+mutation = "pl-model-requests-swapped"
+why = "兩個值對調"
+at = "src/process-launcher.test.ts:360"
+asserts = 4
+proved = "第三個：四個參數"
+
+[[mutation]]
+id = "pl-composition-not-passed"
+how = "per-thread 的結果忘了帶 composition"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    ...(compositionModeOn('per-thread', setting) && { composition: true as const }),\n"
+new = ""
+
+[[proof]]
+id = "pl-19"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 出貨清單在 Linux 是 per-thread 加組合模式"
+origin = "docs/reference/process-model.md:11"
+behavior = "出貨清單在 Linux 是 per-thread 加組合模式"
+mutation = "pl-composition-not-passed"
+why = "結果沒有 composition"
+at = "src/process-launcher.test.ts:374"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-darwin-no-notice"
+how = "macOS 走組合路徑時忘了印提醒"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    context.warn?.(DEV_ONLY_NOTICE);\n"
+new = ""
+
+[[proof]]
+id = "pl-20"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > macOS 沒給旗標、出貨列：走單一組合行程加宿主，講一行開發用、不能部署、指向 Docker 映像"
+origin = "docs/reference/process-model.md:12"
+behavior = "macOS 出貨列走組合路徑並講一行開發用、不能部署"
+mutation = "pl-darwin-no-notice"
+why = "沒有印那一行"
+at = "src/process-launcher.test.ts:391"
+asserts = 3
+proved = "第二個：印了那一行"
+
+[[mutation]]
+id = "pl-darwin-drops-binary"
+how = "macOS 的結果忘了帶 supervisorBinary"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    return {\n      mode: 'composition',\n      ...(setting.supervisorBinary !== undefined && { supervisorBinary: setting.supervisorBinary }),\n    };"
+new = "    return {\n      mode: 'composition',\n    };"
+
+[[proof]]
+id = "pl-21"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > macOS：設定列寫的 supervisorBinary 帶過去，組合行程照它旁邊找"
+origin = "harness/apps/harness/src/process-launcher.ts:764"
+behavior = "macOS 上設定列寫的 supervisorBinary 帶過去"
+mutation = "pl-darwin-drops-binary"
+why = "結果只剩 mode"
+at = "src/process-launcher.test.ts:414"
+asserts = 2
+proved = "第一個：resolveProcessModel 的結果"
+
+[[mutation]]
+id = "pl-darwin-composition-off-allowed"
+how = "macOS 不看 composition 開關"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    if (!setting.composition) {"
+new = "    if (false) {"
+
+[[proof]]
+id = "pl-22"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > macOS 沒給旗標：per-thread 而 composition 關著、或 process-model 那一列寫壞了，都拋"
+origin = "docs/reference/process-model.md:12"
+behavior = "macOS：composition 關著或那一列寫壞都拋"
+mutation = "pl-darwin-composition-off-allowed"
+why = "composition 關著也照走"
+at = "src/process-launcher.test.ts:434"
+asserts = 3
+proved = "第一個：composition 關著"
+
+[[mutation]]
+id = "pl-bsd-treated-as-darwin"
+how = "平台檢查把 BSD 家族當成跟 macOS 一樣放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "context.platform !== 'linux' && context.platform !== 'darwin') {"
+new = "context.platform !== 'linux' && context.platform !== 'darwin' && !context.platform.includes('bsd')) {"
+
+[[proof]]
+id = "pl-23"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > freebsd 沒給旗標就拋，點名平台、原因與 Docker 映像；設定列寫 single 或寫壞了也拋"
+origin = "docs/reference/process-model.md:13"
+behavior = "其他平台沒給旗標就拋，點名平台、原因與 Docker 映像"
+mutation = "pl-bsd-treated-as-darwin"
+why = "freebsd 沒有拋"
+at = "src/process-launcher.test.ts:466"
+asserts = 3
+proved = "第一個斷言（第一筆 argv）"
+feature = "freebsd"
+rows = 3
+literal_note = "bsd 是平台家族的判斷，改的是分支條件，不是比對整個案例值回錯值"
+
+[[mutation]]
+id = "pl-windows-treated-as-linux"
+how = "平台檢查把 Windows 家族當成跟 Linux 一樣放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "context.platform !== 'linux' && context.platform !== 'darwin') {"
+new = "context.platform !== 'linux' && context.platform !== 'darwin' && !context.platform.startsWith('win')) {"
+
+[[proof]]
+id = "pl-24"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > win32 沒給旗標就拋，點名平台、原因與 Docker 映像；設定列寫 single 或寫壞了也拋"
+origin = "docs/reference/process-model.md:13"
+behavior = "其他平台沒給旗標就拋，點名平台、原因與 Docker 映像"
+mutation = "pl-windows-treated-as-linux"
+why = "win32 沒有拋"
+at = "src/process-launcher.test.ts:466"
+asserts = 3
+proved = "第一個斷言（第一筆 argv）"
+feature = "win32"
+rows = 3
+literal_note = "win 是平台家族的判斷，改的是分支條件"
+
+[[mutation]]
+id = "pl-darwin-returns-print"
+how = "啟動器把 macOS 組合路徑當成只印東西回 false"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (model.mode === 'print') return false;"
+new = "  if (model.mode !== 'per-thread') return false;"
+
+[[proof]]
+id = "pl-25"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > launchProcessModel：macOS 出貨列回組合路徑的描述，不換成監督行程"
+origin = "harness/apps/harness/src/process-launcher.ts:798"
+behavior = "macOS 出貨列回組合路徑的描述，不換成監督行程"
+mutation = "pl-darwin-returns-print"
+why = "回了 false"
+at = "src/process-launcher.test.ts:481"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-flag-single-allowed"
+how = "旗標 single 不擋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (context.flag === 'single') {\n"
+new = "  if (false) {\n"
+
+[[proof]]
+id = "pl-26"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 旗標 per-thread 照走；旗標 single 一律拒"
+origin = "docs/reference/process-model.md:16"
+behavior = "旗標 per-thread 照走；旗標 single 一律拒"
+mutation = "pl-flag-single-allowed"
+why = "旗標 single 沒有拋"
+at = "src/process-launcher.test.ts:488"
+asserts = 2
+proved = "第二個：single 被拒"
+
+[[mutation]]
+id = "pl-idle-hardcoded"
+how = "閒置逐出時間寫死出廠值"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    idleMs: persisted ? parsed.data.idleEvictAfterMs : 0,"
+new = "    idleMs: persisted ? 7_200_000 : 0,"
+
+[[proof]]
+id = "pl-27"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > per-thread 把 thread-capacity 的閒置逐出時間交給監督行程"
+origin = "harness/apps/harness/src/process-launcher.ts:254"
+behavior = "thread-capacity 的閒置逐出時間交給監督行程"
+mutation = "pl-idle-hardcoded"
+why = "設的 60000 沒帶過去"
+at = "src/process-launcher.test.ts:496"
+asserts = 2
+proved = "第一個：整份結果"
+
+[[mutation]]
+id = "pl-model-requests-not-returned"
+how = "per-thread 的結果忘了帶模型請求上限"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    ...(modelRequests !== undefined && { modelRequests }),\n"
+new = ""
+
+[[proof]]
+id = "pl-28"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > per-thread 把 live-model 的模型請求並行上限交給監督行程；沒設、寫壞了都沒有"
+origin = "harness/apps/harness/src/process-launcher.ts:296"
+behavior = "live-model 的並行上限交給監督行程；沒設、寫壞都沒有"
+mutation = "pl-model-requests-not-returned"
+why = "設了上限結果裡沒有"
+at = "src/process-launcher.test.ts:509"
+asserts = 5
+proved = "第一個：設了上限"
+rows = 1
+
+[[mutation]]
+id = "pl-start-timeout-setting-zero"
+how = "startTimeoutMs 用真假值判斷，0 不交"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    ...(setting.startTimeoutMs !== undefined && { startTimeoutMs: setting.startTimeoutMs }),"
+new = "    ...(setting.startTimeoutMs && { startTimeoutMs: setting.startTimeoutMs }),"
+
+[[proof]]
+id = "pl-29"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > process-model 的 startTimeoutMs 只在 per-thread 交給監督行程，沒設就沒有"
+origin = "docs/reference/process-model.md:39"
+behavior = "startTimeoutMs 在 per-thread 交給監督行程（含 0），沒設就沒有"
+mutation = "pl-start-timeout-setting-zero"
+why = "0 沒有交出去"
+at = "src/process-launcher.test.ts:542"
+asserts = 4
+proved = "第三個：0"
+
+[[mutation]]
+id = "pl-start-timeout-negative-ok"
+how = "startTimeoutMs 的 schema 忘了非負"
+[[mutation.edits]]
+path = "harness/apps/harness/src/settings/process-model.ts"
+old = "  startTimeoutMs: z.number().int().nonnegative().optional(),"
+new = "  startTimeoutMs: z.number().int().optional(),"
+
+[[proof]]
+id = "pl-30"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > startTimeoutMs 要是非負整數"
+origin = "none"
+origin_note = "文件、檔頭與產品的註解都沒寫這個行為；只有程式碼與這條測試寫了"
+behavior = "startTimeoutMs 要是非負整數"
+mutation = "pl-start-timeout-negative-ok"
+why = "-1 被收下"
+at = "src/process-launcher.test.ts:556"
+asserts = 1
+proved = "迴圈第一筆：-1"
+rows = 3
+
+[[mutation]]
+id = "pl-idle-ignores-persistence"
+how = "不看落盤掛沒掛，照樣給閒置時間"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    idleMs: persisted ? parsed.data.idleEvictAfterMs : 0,"
+new = "    idleMs: parsed.data.idleEvictAfterMs,"
+
+[[proof]]
+id = "pl-31"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 沒落盤時不照時間收（收掉的行程不留日誌）"
+origin = "harness/apps/harness/src/process-launcher.ts:256"
+behavior = "沒落盤時不照時間收"
+mutation = "pl-idle-ignores-persistence"
+why = "idleMs 是 60000"
+at = "src/process-launcher.test.ts:566"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-persistence-config-unchecked"
+how = "落盤那一列只看有沒有停用，不驗設定"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      entry.disabled !== true &&\n      sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success,"
+new = "      entry.disabled !== true,"
+
+[[proof]]
+id = "pl-32"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 落盤那一列寫壞了（對話行程把它停用、只在記憶體裡）：同 disabled 不照時間收，沒給旗標的 Linux 也一樣（#4161）"
+origin = "harness/apps/harness/src/process-launcher.ts:284"
+behavior = "落盤那一列寫壞了同 disabled，不照時間收"
+mutation = "pl-persistence-config-unchecked"
+why = "寫壞的落盤列被當成掛著"
+at = "src/process-launcher.test.ts:575"
+asserts = 3
+proved = "第一個：明講 per-thread"
+
+[[mutation]]
+id = "pl-capacity-broken-defaults"
+how = "thread-capacity 寫壞時退回出廠值"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const parsed = threadCapacityConfigSchema.safeParse(found?.config ?? {});\n"
+new = "  const first = threadCapacityConfigSchema.safeParse(found?.config ?? {});\n  const parsed = first.success ? first : threadCapacityConfigSchema.safeParse({});\n"
+
+[[proof]]
+id = "pl-33"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 旗標明講 per-thread 時，設定寫壞了在啟動器就拋，不換成監督行程"
+origin = "harness/apps/harness/src/process-launcher.ts:260"
+behavior = "旗標明講 per-thread 時設定寫壞了在啟動器就拋"
+mutation = "pl-capacity-broken-defaults"
+why = "寫壞的值被當成沒寫"
+at = "src/process-launcher.test.ts:591"
+asserts = 2
+proved = "第一個：拋並指名那一列"
+
+[[mutation]]
+id = "pl-capacity-skipped-without-flag"
+how = "沒給旗標時不讀 thread-capacity"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const capacity = supervisorThreadCapacity(entries);"
+new = "  const capacity = context.flag === undefined ? {} : supervisorThreadCapacity(entries);"
+
+[[proof]]
+id = "pl-34"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > Linux 沒給旗標（出貨走 per-thread）、落盤開著、thread-capacity 寫壞了：在啟動器就拋、指名那一列，不退回 single（#4151）"
+origin = "harness/apps/harness/src/process-launcher.ts:651"
+behavior = "Linux 沒給旗標、thread-capacity 寫壞了，在啟動器就拋並指名"
+mutation = "pl-capacity-skipped-without-flag"
+why = "沒有拋"
+at = "src/process-launcher.test.ts:601"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-warm-cell-zero-dropped"
+how = "清單上的 warmProcesses 用真假值判斷，0 不交"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    ...(warmProcesses !== undefined && { warm: warmProcesses }),"
+new = "    ...(warmProcesses && { warm: warmProcesses }),"
+
+[[proof]]
+id = "pl-35"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > per-thread 把 thread-capacity 的 maxProcesses、warmProcesses、readOnlyIdleEvictAfterMs 交給監督行程；沒寫不交，single 拒絕（#4286）"
+origin = "harness/apps/harness/src/process-launcher.ts:255"
+behavior = "三格照原值交給監督行程（含 0），沒寫不交"
+mutation = "pl-warm-cell-zero-dropped"
+why = "warm: 0 不見了"
+at = "src/process-launcher.test.ts:609"
+asserts = 4
+proved = "迴圈第一筆：三格的值"
+
+[[mutation]]
+id = "pl-capacity-falls-back-to-threads"
+how = "沒寫 maxProcesses 時沿用 maxThreads"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    ...(maxProcesses !== undefined && { capacity: maxProcesses }),"
+new = "    capacity: maxProcesses ?? parsed.data.maxThreads,"
+
+[[proof]]
+id = "pl-36"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > maxProcesses 不沿用 maxThreads：只寫 maxThreads 時不交 --capacity（#4286）"
+origin = "harness/apps/harness/src/settings/thread-capacity.ts:44"
+behavior = "maxProcesses 不沿用 maxThreads：只寫 maxThreads 不交 --capacity"
+mutation = "pl-capacity-falls-back-to-threads"
+why = "交了 capacity 500"
+at = "src/process-launcher.test.ts:637"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-capacity-broken-ignored-unpersisted"
+how = "沒掛落盤時 thread-capacity 寫壞就略過"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (!parsed.success) {\n    throw new Error(\n      `${THREAD_CAPACITY_ENTRY_NAME}"
+new = "  if (!parsed.success && !persistenceRowMounted(entries)) return { idleMs: 0 };\n  if (!parsed.success) {\n    throw new Error(\n      `${THREAD_CAPACITY_ENTRY_NAME}"
+
+[[proof]]
+id = "pl-37"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 三格寫壞了：per-thread 不論落盤開關都在啟動器拋、指名那一列（#4286）"
+origin = "harness/apps/harness/src/settings/thread-capacity.ts:47"
+behavior = "三格寫壞了 per-thread 不論落盤開關都在啟動器拋"
+mutation = "pl-capacity-broken-ignored-unpersisted"
+why = "落盤關著時寫壞的值被放過"
+at = "src/process-launcher.test.ts:654"
+asserts = 2
+proved = "迴圈裡落盤關著的那一筆"
+rows = 28
+
+[[mutation]]
+id = "pl-table-darwin-per-thread"
+how = "macOS 出貨列回 per-thread 而不是組合路徑"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      mode: 'composition',\n      ...(setting.supervisorBinary"
+new = "      mode: 'per-thread',\n      ...(setting.supervisorBinary"
+
+[[proof]]
+id = "pl-38"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 判斷表：旗標 undefined、設定列 出貨值"
+origin = "harness/apps/harness/src/process-launcher.ts:646"
+behavior = "旗標（沒給、single、per-thread）× 設定列 × 平台，照表決定走哪一種或拋哪一句；沒有一格起出單一 server"
+mutation = "pl-table-darwin-per-thread"
+why = "macOS 那一格回了 per-thread；其他列在 macOS 都先拋了"
+at = "src/process-launcher.test.ts:706"
+asserts = 2
+proved = "Linux 那一格"
+feature = "旗標沒給、設定列出貨值"
+rows = 3
+
+[[mutation]]
+id = "pl-table-noflag-single"
+how = "沒給旗標時忽略「那一列寫著 single」這個問題，照起 per-thread"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const problem = rowProblem(entries);\n"
+new = "  const found = rowProblem(entries);\n  const problem = context.flag === undefined && found?.includes('mode: single') ? undefined : found;\n"
+
+[[proof]]
+id = "pl-39"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 判斷表：旗標 undefined、設定列 single"
+origin = "harness/apps/harness/src/process-launcher.ts:646"
+behavior = "旗標（沒給、single、per-thread）× 設定列 × 平台，照表決定走哪一種或拋哪一句；沒有一格起出單一 server"
+mutation = "pl-table-noflag-single"
+why = "這一格沒有拋出那一列的問題；另一種旗標的同一列照舊拋"
+at = "src/process-launcher.test.ts:707"
+asserts = 2
+proved = "Linux 那一格"
+feature = "旗標沒給旗標、設定列寫著 single"
+rows = 3
+literal_note = "多出的字串是設定列問題訊息裡的片段，改壞的是旗標與設定列誰優先，不是比對案例值回錯值"
+
+[[mutation]]
+id = "pl-table-noflag-off"
+how = "沒給旗標時忽略「那一列停用」這個問題，照起 per-thread"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const problem = rowProblem(entries);\n"
+new = "  const found = rowProblem(entries);\n  const problem = context.flag === undefined && found?.includes('被停用') ? undefined : found;\n"
+
+[[proof]]
+id = "pl-40"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 判斷表：旗標 undefined、設定列 停用"
+origin = "harness/apps/harness/src/process-launcher.ts:646"
+behavior = "旗標（沒給、single、per-thread）× 設定列 × 平台，照表決定走哪一種或拋哪一句；沒有一格起出單一 server"
+mutation = "pl-table-noflag-off"
+why = "這一格沒有拋出那一列的問題；另一種旗標的同一列照舊拋"
+at = "src/process-launcher.test.ts:707"
+asserts = 2
+proved = "Linux 那一格"
+feature = "旗標沒給旗標、設定列停用"
+rows = 3
+literal_note = "多出的字串是設定列問題訊息裡的片段，改壞的是旗標與設定列誰優先，不是比對案例值回錯值"
+
+[[mutation]]
+id = "pl-table-noflag-bad"
+how = "沒給旗標時寫壞的那一列被當成沒寫、用預設"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const problem = rowProblem(entries);\n"
+new = "  const found = rowProblem(entries);\n  const skipped = context.flag === undefined && found?.includes('設定不合') === true;\n  const problem = skipped ? undefined : found;\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const setting = processModelSetting(entries);\n"
+new = "  const setting = skipped ? processModelConfigSchema.parse({}) : processModelSetting(entries);\n"
+
+[[proof]]
+id = "pl-41"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 判斷表：旗標 undefined、設定列 寫壞"
+origin = "harness/apps/harness/src/process-launcher.ts:646"
+behavior = "旗標（沒給、single、per-thread）× 設定列 × 平台，照表決定走哪一種或拋哪一句；沒有一格起出單一 server"
+mutation = "pl-table-noflag-bad"
+why = "這一格沒有拋設定不合；另一種旗標的同一列照舊拋"
+at = "src/process-launcher.test.ts:707"
+asserts = 2
+proved = "Linux 那一格"
+feature = "旗標沒給旗標、設定列寫壞"
+rows = 3
+literal_note = "多出的字串是設定列問題訊息裡的片段，改壞的是旗標與設定列誰優先，不是比對案例值回錯值"
+
+[[mutation]]
+id = "pl-table-pt-single"
+how = "明講 per-thread時忽略「那一列寫著 single」這個問題，照起 per-thread"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const problem = rowProblem(entries);\n"
+new = "  const found = rowProblem(entries);\n  const problem = context.flag === 'per-thread' && found?.includes('mode: single') ? undefined : found;\n"
+
+[[proof]]
+id = "pl-42"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 判斷表：旗標 per-thread、設定列 single"
+origin = "docs/reference/process-model.md:16"
+behavior = "旗標（沒給、single、per-thread）× 設定列 × 平台，照表決定走哪一種或拋哪一句；沒有一格起出單一 server"
+mutation = "pl-table-pt-single"
+why = "這一格沒有拋出那一列的問題；另一種旗標的同一列照舊拋"
+at = "src/process-launcher.test.ts:707"
+asserts = 2
+proved = "Linux 那一格"
+feature = "旗標明講 per-thread、設定列寫著 single"
+rows = 3
+literal_note = "多出的字串是設定列問題訊息裡的片段，改壞的是旗標與設定列誰優先，不是比對案例值回錯值"
+
+[[mutation]]
+id = "pl-table-pt-off"
+how = "明講 per-thread時忽略「那一列停用」這個問題，照起 per-thread"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const problem = rowProblem(entries);\n"
+new = "  const found = rowProblem(entries);\n  const problem = context.flag === 'per-thread' && found?.includes('被停用') ? undefined : found;\n"
+
+[[proof]]
+id = "pl-43"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 判斷表：旗標 per-thread、設定列 停用"
+origin = "docs/reference/process-model.md:16"
+behavior = "旗標（沒給、single、per-thread）× 設定列 × 平台，照表決定走哪一種或拋哪一句；沒有一格起出單一 server"
+mutation = "pl-table-pt-off"
+why = "這一格沒有拋出那一列的問題；另一種旗標的同一列照舊拋"
+at = "src/process-launcher.test.ts:707"
+asserts = 2
+proved = "Linux 那一格"
+feature = "旗標明講 per-thread、設定列停用"
+rows = 3
+literal_note = "多出的字串是設定列問題訊息裡的片段，改壞的是旗標與設定列誰優先，不是比對案例值回錯值"
+
+[[mutation]]
+id = "pl-table-pt-bad"
+how = "明講 per-thread時寫壞的那一列被當成沒寫、用預設"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const problem = rowProblem(entries);\n"
+new = "  const found = rowProblem(entries);\n  const skipped = context.flag === 'per-thread' && found?.includes('設定不合') === true;\n  const problem = skipped ? undefined : found;\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const setting = processModelSetting(entries);\n"
+new = "  const setting = skipped ? processModelConfigSchema.parse({}) : processModelSetting(entries);\n"
+
+[[proof]]
+id = "pl-44"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 判斷表：旗標 per-thread、設定列 寫壞"
+origin = "docs/reference/process-model.md:16"
+behavior = "旗標（沒給、single、per-thread）× 設定列 × 平台，照表決定走哪一種或拋哪一句；沒有一格起出單一 server"
+mutation = "pl-table-pt-bad"
+why = "這一格沒有拋設定不合；另一種旗標的同一列照舊拋"
+at = "src/process-launcher.test.ts:707"
+asserts = 2
+proved = "Linux 那一格"
+feature = "旗標明講 per-thread、設定列寫壞"
+rows = 3
+literal_note = "多出的字串是設定列問題訊息裡的片段，改壞的是旗標與設定列誰優先，不是比對案例值回錯值"
+
+[[mutation]]
+id = "pl-table-single-flag-needs-good-row"
+how = "旗標 single 只在設定列有問題時才擋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (context.flag === 'single') {\n"
+new = "  if (context.flag === 'single' && rowProblem(launchEntries(context)) !== undefined) {\n"
+
+[[proof]]
+id = "pl-45"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 判斷表：旗標 single、設定列 出貨值"
+origin = "docs/reference/process-model.md:16"
+behavior = "旗標（沒給、single、per-thread）× 設定列 × 平台，照表決定走哪一種或拋哪一句；沒有一格起出單一 server"
+mutation = "pl-table-single-flag-needs-good-row"
+why = "設定列沒問題時旗標 single 被放行"
+at = "src/process-launcher.test.ts:707"
+asserts = 2
+proved = "Linux 那一格"
+feature = "旗標 single、設定列出貨值"
+rows = 3
+
+[[mutation]]
+id = "pl-table-single-flag-after-single"
+how = "那一列有「mode: single」的問題時，旗標 single 的檢查讓給設定列的訊息"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (context.flag === 'single') {\n"
+new = "  if (context.flag === 'single' && !rowProblem(launchEntries(context))?.includes('mode: single')) {\n"
+
+[[proof]]
+id = "pl-46"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 判斷表：旗標 single、設定列 single"
+origin = "docs/reference/process-model.md:16"
+behavior = "旗標（沒給、single、per-thread）× 設定列 × 平台，照表決定走哪一種或拋哪一句；沒有一格起出單一 server"
+mutation = "pl-table-single-flag-after-single"
+why = "拋的是設定列那一句，不是命令列旗標那一句"
+at = "src/process-launcher.test.ts:707"
+asserts = 2
+proved = "Linux 那一格"
+feature = "旗標 single、設定列 single"
+rows = 3
+literal_note = "多出的字串是設定列問題訊息裡的片段，改壞的是旗標與設定列誰優先，不是比對案例值回錯值"
+
+[[mutation]]
+id = "pl-table-single-flag-after-off"
+how = "那一列有「被停用」的問題時，旗標 single 的檢查讓給設定列的訊息"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (context.flag === 'single') {\n"
+new = "  if (context.flag === 'single' && !rowProblem(launchEntries(context))?.includes('被停用')) {\n"
+
+[[proof]]
+id = "pl-47"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 判斷表：旗標 single、設定列 停用"
+origin = "docs/reference/process-model.md:16"
+behavior = "旗標（沒給、single、per-thread）× 設定列 × 平台，照表決定走哪一種或拋哪一句；沒有一格起出單一 server"
+mutation = "pl-table-single-flag-after-off"
+why = "拋的是設定列那一句，不是命令列旗標那一句"
+at = "src/process-launcher.test.ts:707"
+asserts = 2
+proved = "Linux 那一格"
+feature = "旗標 single、設定列 停用"
+rows = 3
+literal_note = "多出的字串是設定列問題訊息裡的片段，改壞的是旗標與設定列誰優先，不是比對案例值回錯值"
+
+[[mutation]]
+id = "pl-table-single-flag-after-bad"
+how = "那一列有「設定不合」的問題時，旗標 single 的檢查讓給設定列的訊息"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (context.flag === 'single') {\n"
+new = "  if (context.flag === 'single' && !rowProblem(launchEntries(context))?.includes('設定不合')) {\n"
+
+[[proof]]
+id = "pl-48"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 判斷表：旗標 single、設定列 寫壞"
+origin = "docs/reference/process-model.md:16"
+behavior = "旗標（沒給、single、per-thread）× 設定列 × 平台，照表決定走哪一種或拋哪一句；沒有一格起出單一 server"
+mutation = "pl-table-single-flag-after-bad"
+why = "拋的是設定列那一句，不是命令列旗標那一句"
+at = "src/process-launcher.test.ts:707"
+asserts = 2
+proved = "Linux 那一格"
+feature = "旗標 single、設定列 寫壞"
+rows = 3
+literal_note = "多出的字串是設定列問題訊息裡的片段，改壞的是旗標與設定列誰優先，不是比對案例值回錯值"
+
+[[mutation]]
+id = "pl-table-per-thread-offlinux-good-row"
+how = "明講 per-thread 的平台檢查只在設定列有問題時做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (context.flag === 'per-thread' && context.platform !== 'linux') {"
+new = "  if (context.flag === 'per-thread' && context.platform !== 'linux' && rowProblem(launchEntries(context)) !== undefined) {"
+
+[[proof]]
+id = "pl-49"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 判斷表：旗標 per-thread、設定列 出貨值"
+origin = "docs/reference/process-model.md:16"
+behavior = "旗標（沒給、single、per-thread）× 設定列 × 平台，照表決定走哪一種或拋哪一句；沒有一格起出單一 server"
+mutation = "pl-table-per-thread-offlinux-good-row"
+why = "macOS 上明講 per-thread 加好的設定列沒有拋只在 Linux"
+at = "src/process-launcher.test.ts:707"
+asserts = 2
+proved = "Linux 那一格"
+feature = "旗標 per-thread、設定列出貨值"
+rows = 3
+
+[[mutation]]
+id = "pl-journal-blamed"
+how = "不帶 --patch 疊出任何問題就怪紀錄"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (rowProblem(without) === problem) return journal;"
+new = "  if (rowProblem(without) !== undefined) return journal;"
+
+[[proof]]
+id = "pl-50"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 紀錄與 --patch 同時寫壞：指到真正寫壞的那一層"
+origin = "harness/apps/harness/src/process-launcher.ts:623"
+behavior = "紀錄與 --patch 同時寫壞時指到真正寫壞的那一層"
+mutation = "pl-journal-blamed"
+why = "--patch 停用的列被怪到紀錄上"
+at = "src/process-launcher.test.ts:718"
+asserts = 2
+proved = "第一個：指到 --patch"
+
+[[mutation]]
+id = "pl-mode-error-appends-zod"
+how = "mode 不合的訊息後面附上驗證器原文"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "issue.path[0] === 'mode' ? '只收 per-thread' : issue.message"
+new = "issue.path[0] === 'mode' ? `只收 per-thread（${issue.message}）` : issue.message"
+
+[[proof]]
+id = "pl-51"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 寫壞的那一列：講是哪一層，不列出可填 single"
+origin = "docs/reference/process-model.md:36"
+behavior = "寫壞的那一列講是哪一層，不列出可填 single"
+mutation = "pl-mode-error-appends-zod"
+why = "訊息裡列出了 \"single\""
+at = "src/process-launcher.test.ts:735"
+asserts = 3
+proved = "第三個：不含 \"single\""
+
+[[mutation]]
+id = "pl-print-not-skipped"
+how = "只印東西的旗標沒有提早回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (isPrintOnly(context.argv)) return { mode: 'print' };\n"
+new = ""
+
+[[proof]]
+id = "pl-52"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 只印東西的旗標：不解行程模型、不找監督行程"
+origin = "harness/apps/harness/src/process-launcher.ts:127"
+behavior = "只印東西的旗標不解行程模型、不找監督行程"
+mutation = "pl-print-not-skipped"
+why = "--help 走到起監督行程那條路而拋錯"
+at = "src/process-launcher.test.ts:745"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-flag-message-lists-single"
+how = "打錯值的訊息把 single 也列成可填"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "throw new Error(`--process-model 只收 per-thread，收到"
+new = "throw new Error(`--process-model 只收 single 或 per-thread，收到"
+
+[[proof]]
+id = "pl-53"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > --process-model 打錯值：只列 per-thread"
+origin = "docs/reference/process-model.md:36"
+behavior = "--process-model 打錯值只列 per-thread"
+mutation = "pl-flag-message-lists-single"
+why = "訊息列了 single"
+at = "src/process-launcher.test.ts:752"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-disabled-setting-read"
+how = "停用的那一列照樣讀它的值"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    (entry) => entry.name === PROCESS_MODEL_ENTRY_NAME && entry.disabled !== true,"
+new = "    (entry) => entry.name === PROCESS_MODEL_ENTRY_NAME,"
+
+[[proof]]
+id = "pl-54"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 停用的那一列不算數：回 schema 的預設，不吃它寫的值"
+origin = "harness/apps/harness/src/process-launcher.ts:222"
+behavior = "停用的那一列不算數，回 schema 的預設"
+mutation = "pl-disabled-setting-read"
+why = "吃了停用列的 composition: true"
+at = "src/process-launcher.test.ts:767"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-source-probe-warns"
+how = "指層時再疊一次忘了關掉警告"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const without = composeDefaultEntries({ serve: true, env: context.env, warn: () => {} });"
+new = "  const without = composeDefaultEntries({ serve: true, env: context.env });"
+
+[[proof]]
+id = "pl-55"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 指層時再疊一次清單不重印警告"
+origin = "none"
+origin_note = "文件、檔頭與產品的註解都沒寫這個行為；只有程式碼與這條測試寫了"
+behavior = "指層時再疊一次清單不重印警告"
+mutation = "pl-source-probe-warns"
+why = "紀錄那一列的警告印到 stderr"
+at = "src/process-launcher.test.ts:792"
+asserts = 2
+proved = "第二個：stderr 沒有那一列"
+
+[[mutation]]
+id = "pl-missing-row-ok"
+how = "清單上沒有那一列當成沒問題"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (row === undefined) return `清單上沒有 ${PROCESS_MODEL_ENTRY_NAME} 那一列`;"
+new = "  if (row === undefined) return undefined;"
+
+[[proof]]
+id = "pl-56"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 清單上沒有那一列：不放行"
+origin = "docs/reference/process-model.md:16"
+behavior = "清單上沒有那一列不放行"
+mutation = "pl-missing-row-ok"
+why = "回了 undefined"
+at = "src/process-launcher.test.ts:796"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-error-drops-path"
+how = "設定不合的訊息漏了欄位名"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "`${issue.path.join('.')} ${"
+new = "`${"
+
+[[proof]]
+id = "pl-57"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 別的欄位寫錯：訊息指名那一欄"
+origin = "none"
+origin_note = "文件、檔頭與產品的註解都沒寫這個行為；只有程式碼與這條測試寫了"
+behavior = "別的欄位寫錯時訊息指名那一欄"
+mutation = "pl-error-drops-path"
+why = "訊息裡沒有 startTimeoutMs"
+at = "src/process-launcher.test.ts:804"
+asserts = 2
+proved = "第一個：指名欄位"
+
+[[mutation]]
+id = "pl-serve-continues-after-refusal"
+how = "啟動器拒絕之後沒有返回，接著起行程內的 server"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "    console.error(errorMessage(error));\n    process.exitCode = 1;\n    return;\n"
+new = "    console.error(errorMessage(error));\n    process.exitCode = 1;\n"
+
+[[proof]]
+id = "pl-58"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 出貨的 serve 拒絕之後不起任何 server"
+origin = "harness/apps/harness/src/process-launcher.ts:6"
+behavior = "出貨的 serve 拒絕之後不起任何 server"
+mutation = "pl-serve-continues-after-refusal"
+why = "拒絕訊息印完仍起了 server"
+at = "src/process-launcher.test.ts:833"
+asserts = 3
+proved = "第一個：沒有印網址"
+
+[[mutation]]
+id = "pl-patch-failure-ignored"
+how = "疊層失敗時退回不帶 --patch 的清單"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "function launchEntries(context: LaunchContext): readonly ConfigEntry[] {\n  const patches = patchesOf(context.argv);\n  return composeDefaultEntries({\n    serve: true,\n    env: context.env,\n    warn: () => {},\n    ...(patches !== undefined && { patches }),\n  });"
+new = "function launchEntries(context: LaunchContext): readonly ConfigEntry[] {\n  const patches = patchesOf(context.argv);\n  try {\n    return composeDefaultEntries({ serve: true, env: context.env, warn: () => {}, ...(patches !== undefined && { patches }) });\n  } catch {\n    return composeDefaultEntries({ serve: true, env: context.env, warn: () => {} });\n  }"
+
+[[proof]]
+id = "pl-59"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 疊層失敗：不論旗標有沒有給都拋"
+origin = "docs/reference/process-model.md:16"
+behavior = "疊層失敗不論旗標有沒有給都拋"
+mutation = "pl-patch-failure-ignored"
+why = "壞的 patch 被略過"
+at = "src/process-launcher.test.ts:841"
+asserts = 1
+proved = "迴圈第一筆：per-thread"
+rows = 2
+
+[[mutation]]
+id = "pl-source-omits-file"
+how = "指層訊息漏了是哪個檔"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  return `--patch 給的檔（${(patches ?? []).join('、')}）`;"
+new = "  return '--patch 給的檔';"
+
+[[proof]]
+id = "pl-60"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 錯誤訊息寫出是哪一層寫的：--patch 給的檔，或插件變更紀錄"
+origin = "docs/reference/process-model.md:16"
+behavior = "錯誤訊息寫出是哪一層：--patch 給的檔或插件變更紀錄"
+mutation = "pl-source-omits-file"
+why = "沒有檔案路徑"
+at = "src/process-launcher.test.ts:849"
+asserts = 2
+proved = "第一個：--patch 那一層"
+
+[[mutation]]
+id = "pl-per-thread-only-rejects-windows"
+how = "明講 per-thread 只擋 Windows"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (context.flag === 'per-thread' && context.platform !== 'linux') {"
+new = "  if (context.flag === 'per-thread' && context.platform === 'win32') {"
+
+[[proof]]
+id = "pl-61"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > per-thread 不在 Linux 就拋"
+origin = "docs/reference/process-model.md:15"
+behavior = "per-thread 不在 Linux 就拋"
+mutation = "pl-per-thread-only-rejects-windows"
+why = "macOS 上沒有拋"
+at = "src/process-launcher.test.ts:865"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "pl-62"
+test = "ts:src/process-launcher.test.ts > resolveProcessModel > 只印東西的旗標不解行程模型"
+origin = "harness/apps/harness/src/process-launcher.ts:127"
+behavior = "只印東西的旗標不解行程模型"
+mutation = "pl-print-not-skipped"
+why = "--help 加 per-thread 在 macOS 被平台檢查拋錯"
+at = "src/process-launcher.test.ts:870"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-host-after-front"
+how = "--host 那一組排到命令列最後"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      ...(input.host === undefined\n        ? []\n        : [\n            '--host',\n            input.host,\n            ...each('--host-arg', ['--plugins', join(input.home, HOST_PLUGINS_FILE)]),\n          ]),\n"
+new = ""
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "        ...(logRoot === undefined ? [] : ['--composition-session-log']),\n      ]),\n"
+new = "        ...(logRoot === undefined ? [] : ['--composition-session-log']),\n      ]),\n      ...(input.host === undefined\n        ? []\n        : [\n            '--host',\n            input.host,\n            ...each('--host-arg', ['--plugins', join(input.home, HOST_PLUGINS_FILE)]),\n          ]),\n"
+
+[[proof]]
+id = "pl-63"
+test = "ts:src/process-launcher.test.ts > 宿主 > supervisorLaunch：給了 host 就帶 --host，放在 --front 之前"
+origin = "harness/apps/harness/src/process-launcher.ts:372"
+behavior = "給了 host 就帶 --host，放在 --front 之前"
+mutation = "pl-host-after-front"
+why = "--host 排在 --front 之後"
+at = "src/process-launcher.test.ts:887"
+asserts = 2
+proved = "第二個：順序"
+
+[[mutation]]
+id = "pl-host-adds-eof-grace"
+how = "給了宿主就另外帶 --eof-grace-ms"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "            '--host',\n            input.host,\n"
+new = "            '--host',\n            input.host,\n            '--eof-grace-ms',\n            '1000',\n"
+
+[[proof]]
+id = "pl-64"
+test = "ts:src/process-launcher.test.ts > 宿主 > supervisorLaunch：不帶 --eof-grace-ms（拆除梯度用監督行程自己的預設，宿主等橋的 5.5 秒排在它裡面）"
+origin = "none"
+origin_note = "文件、檔頭與產品的註解都沒寫這個行為；只有程式碼與這條測試寫了"
+behavior = "不帶 --eof-grace-ms，拆除梯度用監督行程自己的預設"
+mutation = "pl-host-adds-eof-grace"
+why = "多帶了 --eof-grace-ms"
+at = "src/process-launcher.test.ts:892"
+asserts = 2
+proved = "第一個"
+literal_note = "這一條驗的就是不帶這個旗標，改壞只能是多帶它"
+
+[[mutation]]
+id = "pl-host-args-without-host"
+how = "沒給宿主仍帶宿主的參數"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      ...(input.host === undefined\n        ? []\n"
+new = "      ...(input.host === undefined\n        ? each('--host-arg', ['--plugins', join(input.home, HOST_PLUGINS_FILE)])\n"
+
+[[proof]]
+id = "pl-65"
+test = "ts:src/process-launcher.test.ts > 宿主 > supervisorLaunch：沒給 host 就不帶 --host，也不帶任何 --host-arg"
+origin = "harness/apps/harness/src/process-launcher.ts:372"
+behavior = "沒給 host 不帶 --host 也不帶任何 --host-arg"
+mutation = "pl-host-args-without-host"
+why = "多了 --host-arg"
+at = "src/process-launcher.test.ts:899"
+asserts = 3
+proved = "第二個"
+
+[[mutation]]
+id = "pl-missing-host-allowed"
+how = "不檢查宿主在不在"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (!existsSync(host)) {"
+new = "  if (false) {"
+
+[[proof]]
+id = "pl-66"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：監督行程旁邊沒有 nexus-host 就拒起，不換成監督行程"
+origin = "harness/apps/harness/src/process-launcher.ts:800"
+behavior = "監督行程旁邊沒有 nexus-host 就拒起"
+mutation = "pl-missing-host-allowed"
+why = "沒有因為宿主拋，拋的是後面組合行程那一句"
+at = "src/process-launcher.test.ts:917"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-write-roots-mode"
+how = "寫根用 0755 建"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "        mkdirSync(dir, { recursive: true, mode: 0o700 });\n        return true;"
+new = "        mkdirSync(dir, { recursive: true, mode: 0o755 });\n        return true;"
+
+[[proof]]
+id = "pl-67"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：對話行程的寫根照順序各帶一個 --conversation-write，建好、0700，不含 home 本身"
+origin = "harness/apps/harness/src/process-launcher.ts:517"
+behavior = "寫根照順序各帶一個 --conversation-write，建好、0700，不含 home"
+mutation = "pl-write-roots-mode"
+why = "目錄權限不是 0700"
+at = "src/process-launcher.test.ts:1006"
+asserts = 6
+proved = "迴圈裡的權限斷言"
+rows = 4
+
+[[mutation]]
+id = "pl-launch-drops-warm"
+how = "啟動時忘了把 warm 交給命令列"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    ...(model.warm !== undefined && { warm: model.warm }),\n"
+new = ""
+
+[[proof]]
+id = "pl-68"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：thread-capacity 的三格照原樣帶給監督行程，沒寫就不帶（#4286）"
+origin = "harness/apps/harness/src/process-launcher.ts:255"
+behavior = "三格照原樣帶給監督行程，沒寫就不帶"
+mutation = "pl-launch-drops-warm"
+why = "命令列沒有 --warm"
+at = "src/process-launcher.test.ts:1019"
+asserts = 8
+proved = "--warm 那一個"
+
+[[mutation]]
+id = "pl-shared-write-unchecked"
+how = "--workspace 不檢查在不在就給寫權"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  return workspace !== undefined &&\n    statSync(workspace, { throwIfNoEntry: false })?.isDirectory() === true\n    ? workspace\n    : undefined;"
+new = "  return workspace;"
+
+[[proof]]
+id = "pl-69"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：--workspace 指到不存在的目錄就不列也不建；沒給 --workspace 也不列"
+origin = "harness/apps/harness/src/process-launcher.ts:560"
+behavior = "--workspace 指到不存在的目錄不列也不建"
+mutation = "pl-shared-write-unchecked"
+why = "不存在的目錄也帶了 --shared-write"
+at = "src/process-launcher.test.ts:1032"
+asserts = 6
+proved = "第二個：沒有 --shared-write"
+
+[[mutation]]
+id = "pl-workspace-ignores-cwd"
+how = "相對的 --workspace 用行程的目前資料夾解"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  return typeof workspace === 'string' ? resolve(cwd, workspace) : undefined;"
+new = "  return typeof workspace === 'string' ? resolve(workspace) : undefined;"
+
+[[proof]]
+id = "pl-70"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：相對的 --workspace 照 context.cwd 解"
+origin = "none"
+origin_note = "文件、檔頭與產品的註解都沒寫這個行為；只有程式碼與這條測試寫了"
+behavior = "相對的 --workspace 照 context.cwd 解"
+mutation = "pl-workspace-ignores-cwd"
+why = "解到別的地方、目錄不存在，沒有 --shared-write"
+at = "src/process-launcher.test.ts:1047"
+asserts = 2
+proved = "第二個：路徑是 cwd 底下的 ws"
+
+[[mutation]]
+id = "pl-launch-drops-model-requests"
+how = "啟動時忘了把模型請求上限交給命令列"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    ...(model.modelRequests !== undefined && { modelRequests: model.modelRequests }),\n"
+new = ""
+
+[[proof]]
+id = "pl-71"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：live-model 設了上限，換成的監督行程帶 --model-requests 與排隊上限；沒設就不帶"
+origin = "harness/apps/harness/src/process-launcher.ts:296"
+behavior = "設了上限時監督行程帶 --model-requests 與排隊上限"
+mutation = "pl-launch-drops-model-requests"
+why = "命令列沒有這兩個旗標"
+at = "src/process-launcher.test.ts:1059"
+asserts = 4
+proved = "第二個：四個參數"
+
+[[mutation]]
+id = "pl-host-plugins-kept"
+how = "檔已經在就不重寫"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  writeHostPluginsFile(\n    join(home, HOST_PLUGINS_FILE),"
+new = "  if (!existsSync(join(home, HOST_PLUGINS_FILE))) writeHostPluginsFile(\n    join(home, HOST_PLUGINS_FILE),"
+
+[[proof]]
+id = "pl-72"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：換成監督行程之前，照啟動環境重寫 host-plugins.json（舊內容不留）"
+origin = "docs/reference/process-model.md:262"
+behavior = "換成監督行程之前照啟動環境重寫 host-plugins.json"
+mutation = "pl-host-plugins-kept"
+why = "舊內容留著"
+at = "src/process-launcher.test.ts:1076"
+asserts = 2
+proved = "第二個：內容"
+
+[[mutation]]
+id = "pl-dotenv-pollutes-env"
+how = "讀 .env 時直接寫進行程環境"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const env = { ...context.env };\n  const launchEnv"
+new = "  const env = context.env;\n  const launchEnv"
+
+[[proof]]
+id = "pl-73"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：帶 --live 時宿主代理也看 home 的 .env（D364），行程環境不被 .env 污染"
+origin = "docs/internals/process-model.md:299"
+behavior = "--live 時宿主代理看 home 的 .env，行程環境不被 .env 污染"
+mutation = "pl-dotenv-pollutes-env"
+why = "傳給 execve 的環境多了 HTTPS_PROXY"
+at = "src/process-launcher.test.ts:1100"
+asserts = 3
+proved = "第二個：行程環境沒有 .env 的值"
+
+[[mutation]]
+id = "pl-stdio-parent-env-unmerged"
+how = "stdio server 的父環境用沒併 .env 的行程環境"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    stdioHost: mcpStdioHost(proxied.env, proxied.launchEnv),"
+new = "    stdioHost: mcpStdioHost(context.env, proxied.launchEnv),"
+
+[[proof]]
+id = "pl-74"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：組合模式帶 --live，stdio server 的父環境含 .env 的值與子行程代理旗標"
+origin = "docs/internals/process-model.md:299"
+behavior = "--live 時 stdio server 的父環境含 .env 的值與子行程代理旗標"
+mutation = "pl-stdio-parent-env-unmerged"
+why = "父環境沒有 OTHER_VALUE"
+at = "src/process-launcher.test.ts:1115"
+asserts = 3
+proved = "第三個：父環境的值"
+
+[[mutation]]
+id = "pl-dotenv-beats-process"
+how = "啟動環境各層的先後寫反：.env 蓋過行程環境"
+[[mutation.edits]]
+path = "harness/apps/harness/src/launch-env.ts"
+old = "    { source: 'process', values: inherited },\n    ...(project === undefined ? [] : [{ source: 'project-env' as const, ...project }]),\n    ...(user === undefined ? [] : [{ source: 'user-env' as const, ...user }]),\n"
+new = "    ...(project === undefined ? [] : [{ source: 'project-env' as const, ...project }]),\n    ...(user === undefined ? [] : [{ source: 'user-env' as const, ...user }]),\n    { source: 'process', values: inherited },\n"
+
+[[proof]]
+id = "pl-75"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：行程環境的代理勝過 home 的 .env"
+origin = "docs/internals/process-model.md:299"
+behavior = "行程環境的代理勝過 home 的 .env"
+mutation = "pl-dotenv-beats-process"
+why = "用了 .env 的代理"
+at = "src/process-launcher.test.ts:1136"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-dotenv-read-without-live"
+how = "沒帶 --live 也讀 .env"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (!live) return { launchEnv: processLaunchEnv(context.env), env: context.env };\n"
+new = ""
+
+[[proof]]
+id = "pl-76"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：沒帶 --live 不讀 .env（跟 serve 為模型請求裝代理一致）"
+origin = "docs/internals/process-model.md:299"
+behavior = "沒帶 --live 不讀 .env"
+mutation = "pl-dotenv-read-without-live"
+why = "清單裡多了 .env 的代理"
+at = "src/process-launcher.test.ts:1146"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-bad-dotenv-swallowed"
+how = ".env 不合法時退回只看行程環境"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const proxied = proxyLaunchEnv(context, home);\n  // 宿主"
+new = "  let proxied: ReturnType<typeof proxyLaunchEnv>;\n  try {\n    proxied = proxyLaunchEnv(context, home);\n  } catch {\n    proxied = { launchEnv: processLaunchEnv(context.env), env: context.env };\n  }\n  // 宿主"
+
+[[proof]]
+id = "pl-77"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：帶 --live 且 home 的 .env 設了只有啟動環境能設的名字：啟動器就丟，清單不動"
+origin = "docs/internals/process-model.md:299"
+behavior = "--live 且 home 的 .env 設了不能設的名字，啟動器就丟，清單不動"
+mutation = "pl-bad-dotenv-swallowed"
+why = "沒有丟錯"
+at = "src/process-launcher.test.ts:1156"
+asserts = 2
+proved = "第一個：丟出並指名"
+
+[[mutation]]
+id = "pl-project-dotenv-skipped"
+how = "專案那層 .env 找錯資料夾（找成 home）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    cwd: context.cwd ?? process.cwd(),\n    home,\n    target: env,"
+new = "    cwd: home,\n    home,\n    target: env,"
+
+[[proof]]
+id = "pl-78"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：帶 --live 且目前資料夾的 .env 設了代理（專案那層不准設）：啟動器就丟，跟前台同一句"
+origin = "docs/internals/process-model.md:299"
+behavior = "--live 且目前資料夾的 .env 設了代理，啟動器就丟"
+mutation = "pl-project-dotenv-skipped"
+why = "專案的 .env 沒被讀到，沒有丟錯"
+at = "src/process-launcher.test.ts:1166"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-launcher-prints-env-warning"
+how = "啟動器沒有吞掉 .env 的警告"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    target: env,\n    warn: () => {},\n"
+new = "    target: env,\n"
+
+[[proof]]
+id = "pl-79"
+test = "ts:src/process-launcher.test.ts > 宿主 > launchProcessModel：.env 讀不了的警告啟動器不印（前台載同一份時印一次）"
+origin = "harness/apps/harness/src/process-launcher.ts:740"
+behavior = ".env 讀不了的警告啟動器不印"
+mutation = "pl-launcher-prints-env-warning"
+why = "stderr 出現 launch-env 的警告"
+at = "src/process-launcher.test.ts:1188"
+asserts = 2
+proved = "第二個"
+
+[[mutation]]
+id = "pl-supervisor-path-bin"
+how = "產物裡監督行程的位置寫成 bin/"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "export const SUPERVISOR_PATH = 'native/nexus-supervisor';"
+new = "export const SUPERVISOR_PATH = 'bin/nexus-supervisor';"
+
+[[proof]]
+id = "pl-80"
+test = "ts:src/process-launcher.test.ts > findSupervisorBinary > 發版包：往上找到 native/，沒有就找不到"
+origin = "harness/apps/harness/src/native-binary.ts:5"
+behavior = "發版包往上找到 native/，沒有就找不到"
+mutation = "pl-supervisor-path-bin"
+why = "放了 native/ 也找不到"
+at = "src/process-launcher.test.ts:1218"
+asserts = 2
+proved = "第二個：找到"
+
+[[mutation]]
+id = "pl-repo-root-old-accepted"
+how = "repo 根本身的舊位置當成新位置用"
+[[mutation.edits]]
+path = "harness/apps/harness/src/native-binary.ts"
+old = "      if (repoRoot !== undefined || existsSync(join(dir, 'pnpm-workspace.yaml'))) {"
+new = "      if (repoRoot !== undefined) {"
+
+[[proof]]
+id = "pl-81"
+test = "ts:src/process-launcher.test.ts > findSupervisorBinary > 原始碼樹只在舊位置放一支：拋錯，指名舊路徑與新位置，不回傳它"
+origin = "harness/apps/harness/src/native-binary.ts:8"
+behavior = "原始碼樹只在舊位置放一支時拋錯並指名，不回傳它"
+mutation = "pl-repo-root-old-accepted"
+why = "直接回傳舊檔"
+at = "src/process-launcher.test.ts:1227"
+asserts = 2
+proved = "第一個：拋錯"
+
+[[mutation]]
+id = "pl-new-complains-parent-old"
+how = "找到新位置後上一層還有舊檔就拋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/native-binary.ts"
+old = "      return candidate;\n    }\n"
+new = "      if (repoRoot === undefined && existsSync(join(dirname(dir), relativePath))) throw new Error('舊位置還有一支');\n      return candidate;\n    }\n"
+
+[[proof]]
+id = "pl-82"
+test = "ts:src/process-launcher.test.ts > findSupervisorBinary > 新位置有就用新位置，舊位置還在也不報錯"
+origin = "none"
+origin_note = "native-binary.ts 的檔頭只講舊位置「不拿來用，存在就拋錯」，沒寫新位置有時舊檔可以留著；只有這條測試寫了"
+behavior = "新位置有就用新位置，舊位置還在也不報錯"
+mutation = "pl-new-complains-parent-old"
+why = "因為舊位置還在而拋錯"
+at = "src/process-launcher.test.ts:1236"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-search-stops-at-root"
+how = "找到 repo 根就停，不看上一層"
+[[mutation.edits]]
+path = "harness/apps/harness/src/native-binary.ts"
+old = "    if (existsSync(join(dir, 'pnpm-workspace.yaml'))) repoRoot = dir;"
+new = "    if (existsSync(join(dir, 'pnpm-workspace.yaml'))) return undefined;"
+
+[[proof]]
+id = "pl-83"
+test = "ts:src/process-launcher.test.ts > findSupervisorBinary > 舊檔在 repo 根之上（本地 git 在外層）：拋錯，指名舊路徑與 repo 根底下的新位置"
+origin = "harness/apps/harness/src/native-binary.ts:8"
+behavior = "舊檔在 repo 根之上時拋錯並指名舊路徑與新位置"
+mutation = "pl-search-stops-at-root"
+why = "沒有拋，回 undefined"
+at = "src/process-launcher.test.ts:1245"
+asserts = 2
+proved = "第一個：拋錯指名舊路徑"
+
+[[mutation]]
+id = "pl-new-complains-grandparent-old"
+how = "找到新位置後往上兩層還有舊檔就拋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/native-binary.ts"
+old = "      return candidate;\n    }\n"
+new = "      if (repoRoot === undefined && existsSync(join(dirname(dirname(dir)), relativePath))) throw new Error('舊位置還有一支');\n      return candidate;\n    }\n"
+
+[[proof]]
+id = "pl-84"
+test = "ts:src/process-launcher.test.ts > findSupervisorBinary > 新位置有就用新位置，repo 根之上的舊檔也不報錯"
+origin = "none"
+origin_note = "native-binary.ts 的檔頭只講舊位置存在就拋，沒寫新位置有時不看它；只有這條測試寫了"
+behavior = "新位置有就用新位置，repo 根之上的舊檔也不報錯"
+mutation = "pl-new-complains-grandparent-old"
+why = "因為 repo 根之上的舊檔而拋錯"
+at = "src/process-launcher.test.ts:1256"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-search-past-root"
+how = "過了 repo 根的上一層還繼續往上找"
+[[mutation.edits]]
+path = "harness/apps/harness/src/native-binary.ts"
+old = "    if (repoRoot !== undefined) return undefined;\n"
+new = ""
+
+[[proof]]
+id = "pl-85"
+test = "ts:src/process-launcher.test.ts > findSupervisorBinary > 舊檔在 repo 根的上兩層以上：超出找的範圍，找不到也不報錯"
+origin = "harness/apps/harness/src/native-binary.ts:7"
+behavior = "舊檔在 repo 根的上兩層以上超出範圍，找不到也不報錯"
+mutation = "pl-search-past-root"
+why = "找到了上兩層的舊檔而拋錯"
+at = "src/process-launcher.test.ts:1265"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-not-found-returns-path"
+how = "找不到時回傳最後試的路徑"
+[[mutation.edits]]
+path = "harness/apps/harness/src/native-binary.ts"
+old = "    if (repoRoot !== undefined) return undefined;\n"
+new = "    if (repoRoot !== undefined) return candidate;\n"
+
+[[proof]]
+id = "pl-86"
+test = "ts:src/process-launcher.test.ts > findSupervisorBinary > 兩處都沒有：找不到"
+origin = "harness/apps/harness/src/native-binary.ts:5"
+behavior = "兩處都沒有就找不到"
+mutation = "pl-not-found-returns-path"
+why = "回了一個不存在的路徑"
+at = "src/process-launcher.test.ts:1271"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-composition-flag-always"
+how = "沒給 composition 也帶 --composition"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      ...(input.composition === undefined ? [] : ['--composition', input.composition]),"
+new = "      ...['--composition', input.composition ?? ''],"
+
+[[proof]]
+id = "pl-87"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > supervisorLaunch：沒給 composition，命令列與沒有這個欄位時逐字相同，不帶 --composition"
+origin = "harness/apps/harness/src/process-launcher.ts:396"
+behavior = "沒給 composition，命令列不帶 --composition"
+mutation = "pl-composition-flag-always"
+why = "多了 --composition"
+at = "src/process-launcher.test.ts:1281"
+asserts = 2
+proved = "第一個"
+
+[[mutation]]
+id = "pl-composition-path-rebased"
+how = "--composition 的路徑被接到 home 底下"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      ...(input.composition === undefined ? [] : ['--composition', input.composition]),"
+new = "      ...(input.composition === undefined ? [] : ['--composition', join(input.home, input.composition)]),"
+
+[[proof]]
+id = "pl-88"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > supervisorLaunch：給了 composition 就帶 --composition <路徑>，其餘不變"
+origin = "harness/apps/harness/src/process-launcher.ts:396"
+behavior = "給了 composition 就帶 --composition <路徑>，其餘不變"
+mutation = "pl-composition-path-rebased"
+why = "路徑不是給的那個"
+at = "src/process-launcher.test.ts:1311"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-composition-default-on"
+how = "composition 的 schema 預設寫成 true"
+[[mutation.edits]]
+path = "harness/apps/harness/src/settings/process-model.ts"
+old = "  composition: z.boolean().default(false),"
+new = "  composition: z.boolean().default(true),"
+
+[[proof]]
+id = "pl-89"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > resolveProcessModel：composition 預設關；開了只在 per-thread 下有作用"
+origin = "docs/reference/process-model.md:37"
+behavior = "composition 預設關"
+mutation = "pl-composition-default-on"
+why = "沒寫的那一列也開了組合模式"
+at = "src/process-launcher.test.ts:1346"
+asserts = 3
+proved = "第一個"
+
+[[mutation]]
+id = "pl-composition-from-binary"
+how = "旁邊有組合行程執行檔就開，不看開關"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    model.composition === true ? join(dirname(supervisor), COMPOSITION_BINARY_NAME) : undefined;"
+new = "    existsSync(join(dirname(supervisor), COMPOSITION_BINARY_NAME)) ? join(dirname(supervisor), COMPOSITION_BINARY_NAME) : undefined;"
+
+[[proof]]
+id = "pl-90"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：開關關著，傳給 execve 的命令列沒有 --composition"
+origin = "harness/apps/harness/src/process-launcher.ts:99"
+behavior = "開關關著時命令列沒有 --composition"
+mutation = "pl-composition-from-binary"
+why = "帶了 --composition"
+at = "src/process-launcher.test.ts:1402"
+asserts = 2
+proved = "第二個"
+
+[[mutation]]
+id = "pl-mount-never"
+how = "落盤一律判成沒掛"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  return entries.some(\n    (entry) =>\n      entry.name === SESSION_PERSISTENCE_ENTRY_NAME &&\n      entry.disabled !== true &&\n      sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success,\n  );"
+new = "  return false;"
+
+[[proof]]
+id = "pl-91"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：會話日誌那一列 掛著（出廠） 時，核准檢查帶不帶、照不照時間收都看它掛不掛著，日誌根照帶（#4261、#4415）"
+origin = "harness/apps/harness/src/process-launcher.ts:284"
+behavior = "落盤掛不掛：任何一列同名、啟用且設定驗得過就算；核准檢查與照時間收跟著它，日誌根照帶"
+mutation = "pl-mount-never"
+why = "出廠掛著的落盤被判成沒掛；其他三個「應該掛著」的案例也一起紅"
+at = "src/process-launcher.test.ts:1440"
+asserts = 3
+proved = "第二個：帶不帶核准檢查"
+feature = "掛著（出廠）"
+also_red = ["ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：會話日誌那一列 出貨那列停用、另一列同名的啟用著 時，核准檢查帶不帶、照不照時間收都看它掛不掛著，日誌根照帶（#4261、#4415）", "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：會話日誌那一列 出貨那列設定不合、另一列同名的啟用著 時，核准檢查帶不帶、照不照時間收都看它掛不掛著，日誌根照帶（#4261、#4415）", "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：會話日誌那一列 出貨那列啟用著、另一列同名的停用 時，核准檢查帶不帶、照不照時間收都看它掛不掛著，日誌根照帶（#4261、#4415）"]
+also_red_why = "掛著的基本情形沒有「只壞它」的改法：任何讓只有一列、啟用、設定合的清單判錯的改壞，同樣含這一列的其他清單也會判錯。它自己要的特徵（出廠那一列掛著就算）確實紅在它自己的斷言"
+
+[[mutation]]
+id = "pl-mount-ignores-disabled"
+how = "判掛沒掛時不看停用"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      entry.disabled !== true &&\n      sessionPersistenceConfigSchema"
+new = "      sessionPersistenceConfigSchema"
+
+[[proof]]
+id = "pl-92"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：會話日誌那一列 停用 時，核准檢查帶不帶、照不照時間收都看它掛不掛著，日誌根照帶（#4261、#4415）"
+origin = "harness/apps/harness/src/process-launcher.ts:284"
+behavior = "落盤掛不掛：任何一列同名、啟用且設定驗得過就算；核准檢查與照時間收跟著它，日誌根照帶"
+mutation = "pl-mount-ignores-disabled"
+why = "停用的那一列被當成掛著"
+at = "src/process-launcher.test.ts:1440"
+asserts = 3
+proved = "第二個：帶不帶核准檢查"
+feature = "停用"
+also_red = ["ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：會話日誌那一列 停用、插入一列別的模組 時，核准檢查帶不帶、照不照時間收都看它掛不掛著，日誌根照帶（#4261、#4415）"]
+also_red_why = "兩個案例的出貨那列都是停用的，不看停用時都會算掛著；這一條的清單只有那一列停用，紅的就是「停用不算」"
+
+[[mutation]]
+id = "pl-mount-ignores-config"
+how = "判掛沒掛時不驗設定"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      entry.disabled !== true &&\n      sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success,"
+new = "      entry.disabled !== true,"
+
+[[proof]]
+id = "pl-93"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：會話日誌那一列 設定不合 時，核准檢查帶不帶、照不照時間收都看它掛不掛著，日誌根照帶（#4261、#4415）"
+origin = "harness/apps/harness/src/process-launcher.ts:284"
+behavior = "落盤掛不掛：任何一列同名、啟用且設定驗得過就算；核准檢查與照時間收跟著它，日誌根照帶"
+mutation = "pl-mount-ignores-config"
+why = "設定不合的那一列被當成掛著"
+at = "src/process-launcher.test.ts:1440"
+asserts = 3
+proved = "第二個：帶不帶核准檢查"
+feature = "設定不合"
+
+[[mutation]]
+id = "pl-mount-first-disabled-wins"
+how = "第一列同名的停用就算沒掛"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  return entries.some(\n    (entry) =>\n      entry.name === SESSION_PERSISTENCE_ENTRY_NAME &&\n      entry.disabled !== true &&\n      sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success,\n  );"
+new = "  if (entries.filter((entry) => entry.name === SESSION_PERSISTENCE_ENTRY_NAME)[0]?.disabled === true) return false;\n  return entries.some(\n    (entry) =>\n      entry.name === SESSION_PERSISTENCE_ENTRY_NAME &&\n      entry.disabled !== true &&\n      sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success,\n  );"
+
+[[proof]]
+id = "pl-94"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：會話日誌那一列 出貨那列停用、另一列同名的啟用著 時，核准檢查帶不帶、照不照時間收都看它掛不掛著，日誌根照帶（#4261、#4415）"
+origin = "harness/apps/harness/src/process-launcher.ts:284"
+behavior = "落盤掛不掛：任何一列同名、啟用且設定驗得過就算；核准檢查與照時間收跟著它，日誌根照帶"
+mutation = "pl-mount-first-disabled-wins"
+why = "出貨那列停用就算沒掛，後面啟用的同名列沒被看到"
+at = "src/process-launcher.test.ts:1440"
+asserts = 3
+proved = "第二個：帶不帶核准檢查"
+feature = "出貨那列停用、另一列同名的啟用著"
+
+[[mutation]]
+id = "pl-mount-any-invalid-blocks"
+how = "任一列同名的設定不合就算沒掛"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  return entries.some(\n    (entry) =>\n      entry.name === SESSION_PERSISTENCE_ENTRY_NAME &&\n      entry.disabled !== true &&\n      sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success,\n  );"
+new = "  if (entries.filter((entry) => entry.name === SESSION_PERSISTENCE_ENTRY_NAME).some((entry) => !sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success)) return false;\n  return entries.some(\n    (entry) =>\n      entry.name === SESSION_PERSISTENCE_ENTRY_NAME &&\n      entry.disabled !== true &&\n      sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success,\n  );"
+
+[[proof]]
+id = "pl-95"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：會話日誌那一列 出貨那列設定不合、另一列同名的啟用著 時，核准檢查帶不帶、照不照時間收都看它掛不掛著，日誌根照帶（#4261、#4415）"
+origin = "harness/apps/harness/src/process-launcher.ts:284"
+behavior = "落盤掛不掛：任何一列同名、啟用且設定驗得過就算；核准檢查與照時間收跟著它，日誌根照帶"
+mutation = "pl-mount-any-invalid-blocks"
+why = "一列設定不合就把另一列合的也蓋掉"
+at = "src/process-launcher.test.ts:1440"
+asserts = 3
+proved = "第二個：帶不帶核准檢查"
+feature = "出貨那列設定不合、另一列同名的啟用著"
+
+[[mutation]]
+id = "pl-mount-last-row-wins"
+how = "只看最後一列同名的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  return entries.some(\n    (entry) =>\n      entry.name === SESSION_PERSISTENCE_ENTRY_NAME &&\n      entry.disabled !== true &&\n      sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success,\n  );"
+new = "  const entry = entries.filter((entry) => entry.name === SESSION_PERSISTENCE_ENTRY_NAME).at(-1);\n  return entry !== undefined && entry.disabled !== true && sessionPersistenceConfigSchema.safeParse(entry.config ?? {}).success;"
+
+[[proof]]
+id = "pl-96"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：會話日誌那一列 出貨那列啟用著、另一列同名的停用 時，核准檢查帶不帶、照不照時間收都看它掛不掛著，日誌根照帶（#4261、#4415）"
+origin = "harness/apps/harness/src/process-launcher.ts:284"
+behavior = "落盤掛不掛：任何一列同名、啟用且設定驗得過就算；核准檢查與照時間收跟著它，日誌根照帶"
+mutation = "pl-mount-last-row-wins"
+why = "最後那一列停用就算沒掛"
+at = "src/process-launcher.test.ts:1440"
+asserts = 3
+proved = "第二個：帶不帶核准檢查"
+feature = "出貨那列啟用著、另一列同名的停用"
+
+[[mutation]]
+id = "pl-mount-fuzzy-name"
+how = "模組名用模糊比對，別的 persistence 模組也算"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      entry.name === SESSION_PERSISTENCE_ENTRY_NAME &&\n      entry.disabled"
+new = "      (entry.name === SESSION_PERSISTENCE_ENTRY_NAME || entry.name.includes('persistence')) &&\n      entry.disabled"
+
+[[proof]]
+id = "pl-97"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：會話日誌那一列 停用、插入一列別的模組 時，核准檢查帶不帶、照不照時間收都看它掛不掛著，日誌根照帶（#4261、#4415）"
+origin = "harness/apps/harness/src/process-launcher.ts:284"
+behavior = "落盤掛不掛：任何一列同名、啟用且設定驗得過就算；核准檢查與照時間收跟著它，日誌根照帶"
+mutation = "pl-mount-fuzzy-name"
+why = "插入的別的模組被當成落盤"
+at = "src/process-launcher.test.ts:1440"
+asserts = 3
+proved = "第二個：帶不帶核准檢查"
+feature = "停用、插入一列別的模組"
+literal_note = "比對字串是落盤這個詞，改壞的是名字要完全相等，不是認這個案例的模組名"
+
+[[mutation]]
+id = "pl-write-root-follows-composition"
+how = "寫根只在起組合行程時才含會話日誌根"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    sessionLog: resolvedSessionLog,\n"
+new = "    sessionLog: sessionLogRoot,\n"
+
+[[proof]]
+id = "pl-98"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：會話日誌根只在起組合行程時交給組合行程，解不出來就不帶（#2571）；不論開關都是對話行程的寫根（#2698）"
+origin = "harness/apps/harness/src/process-launcher.ts:592"
+behavior = "會話日誌根只交給組合行程；不論開關都是對話行程的寫根"
+mutation = "pl-write-root-follows-composition"
+why = "開關關著時寫根裡沒有日誌根"
+at = "src/process-launcher.test.ts:1450"
+asserts = 8
+proved = "第二個：寫根"
+
+[[mutation]]
+id = "pl-host-mcp-always"
+how = "開關關著也把 MCP servers 表寫進宿主清單"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      composition === undefined ? undefined : compositionHostMcp(context, home, proxied),"
+new = "      compositionHostMcp(context, home, proxied),"
+
+[[proof]]
+id = "pl-99"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：開關開著，宿主清單的 mcp 列多寫 servers 表與受管憑證檔；關著不寫（#2699）"
+origin = "none"
+origin_note = "文件、檔頭與產品的註解都沒寫這個行為；只有程式碼與這條測試寫了"
+behavior = "開關開著宿主清單的 mcp 列才多寫 servers 表與憑證檔"
+mutation = "pl-host-mcp-always"
+why = "關著也寫了 servers"
+at = "src/process-launcher.test.ts:1500"
+asserts = 5
+proved = "關著那一半：沒有 servers"
+
+[[mutation]]
+id = "pl-composition-path-parent"
+how = "組合行程的位置從監督行程的上一層目錄找"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    model.composition === true ? join(dirname(supervisor), COMPOSITION_BINARY_NAME) : undefined;"
+new = "    model.composition === true ? join(dirname(dirname(supervisor)), COMPOSITION_BINARY_NAME) : undefined;"
+
+[[proof]]
+id = "pl-100"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：開關開著，帶監督行程旁邊的 nexus-composition"
+origin = "docs/reference/process-model.md:28"
+behavior = "開關開著帶監督行程旁邊的 nexus-composition"
+mutation = "pl-composition-path-parent"
+why = "找錯目錄，起不來"
+at = "src/process-launcher.test.ts:1506"
+asserts = 3
+proved = "第一個"
+
+[[mutation]]
+id = "pl-mcp-approval-without-log"
+how = "核准設定檔只看有沒有 composition，不看日誌根"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      ...(logRoot === undefined || input.mcpApprovalFile === undefined\n"
+new = "      ...(input.composition === undefined || input.mcpApprovalFile === undefined\n"
+
+[[proof]]
+id = "pl-101"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > supervisorLaunch：MCP 的核准設定檔只給組合行程，沒有會話日誌根就不帶（#4261）"
+origin = "harness/apps/harness/src/process-launcher.ts:384"
+behavior = "核准設定檔只給組合行程，沒有會話日誌根就不帶"
+mutation = "pl-mcp-approval-without-log"
+why = "沒有日誌根也帶了"
+at = "src/process-launcher.test.ts:1528"
+asserts = 4
+proved = "第二個"
+
+[[mutation]]
+id = "pl-mcp-approval-needs-agent-loop"
+how = "沒指定 agentLoop 時不寫核准設定檔"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    ...(sessionLogRoot !== undefined &&\n      persistenceRowMounted(entries) && {"
+new = "    ...(sessionLogRoot !== undefined &&\n      context.agentLoop !== undefined &&\n      persistenceRowMounted(entries) && {"
+
+[[proof]]
+id = "pl-102"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：預設（langgraph）把清單上的 MCP 核准設定寫成檔交給組合行程，前台也記核准（#4261）"
+origin = "harness/apps/harness/src/process-launcher.ts:384"
+behavior = "預設（langgraph）把清單上的 MCP 核准設定寫成檔交給組合行程，前台也記核准"
+mutation = "pl-mcp-approval-needs-agent-loop"
+why = "預設時沒有寫檔"
+at = "src/process-launcher.test.ts:1548"
+asserts = 5
+proved = "第一個：檔在 home 底下"
+
+[[mutation]]
+id = "pl-approval-file-fixed-name"
+how = "核准檔用固定檔名"
+[[mutation.edits]]
+path = "harness/apps/harness/src/host-mcp-servers.ts"
+old = "    `mcp-approval-${createHash('sha256').update(content).digest('hex')}.json`,"
+new = "    'mcp-approval.json',"
+
+[[proof]]
+id = "pl-103"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > writeMcpApprovalFile：設定不同就是另一個檔，先寫的那份不被換掉（#4261）"
+origin = "harness/apps/harness/src/host-mcp-servers.ts:132"
+behavior = "設定不同就是另一個檔，先寫的那份不被換掉"
+mutation = "pl-approval-file-fixed-name"
+why = "兩份設定寫到同一個檔"
+at = "src/process-launcher.test.ts:1562"
+asserts = 6
+proved = "第一個"
+
+[[mutation]]
+id = "pl-ledger-unless-langgraph"
+how = "只要不是明講 langgraph 就對帳"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    ...(context.agentLoop === 'native' && { approvalLedger: true }),"
+new = "    ...(context.agentLoop !== 'langgraph' && { approvalLedger: true }),"
+
+[[proof]]
+id = "pl-104"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：只有 native 讓組合行程對核准紀錄（#2572）"
+origin = "none"
+origin_note = "文件、檔頭與產品的註解都沒寫這個行為；只有程式碼與這條測試寫了"
+behavior = "只有 native 讓組合行程對核准紀錄"
+mutation = "pl-ledger-unless-langgraph"
+why = "沒指定時也帶了 --approval-ledger"
+at = "src/process-launcher.test.ts:1579"
+asserts = 3
+proved = "第三個：沒指定"
+
+[[mutation]]
+id = "pl-ledger-without-log"
+how = "對帳旗標不看日誌根"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const ledger = logRoot !== undefined && input.approvalLedger === true;"
+new = "  const ledger = input.approvalLedger === true;"
+
+[[proof]]
+id = "pl-105"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > supervisorLaunch：對帳旗標只給組合行程，沒有會話日誌根就不帶（#2572）"
+origin = "harness/apps/harness/src/process-launcher.ts:382"
+behavior = "對帳旗標只給組合行程，沒有日誌根就不帶"
+mutation = "pl-ledger-without-log"
+why = "沒有日誌根也帶了"
+at = "src/process-launcher.test.ts:1588"
+asserts = 3
+proved = "第二個"
+
+[[mutation]]
+id = "pl-record-follows-ledger"
+how = "前台記不記核准改看對帳旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "        ...(logRoot === undefined ? [] : [RECORD_APPROVALS_ARG]),"
+new = "        ...(ledger ? [RECORD_APPROVALS_ARG] : []),"
+
+[[proof]]
+id = "pl-106"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > supervisorLaunch：有組合行程的會話日誌根，前台就記核准，不看對帳旗標（#4261）"
+origin = "harness/apps/harness/src/process-launcher.ts:84"
+behavior = "有組合行程的日誌根前台就記核准，不看對帳旗標"
+mutation = "pl-record-follows-ledger"
+why = "沒帶對帳旗標時前台不記"
+at = "src/process-launcher.test.ts:1602"
+asserts = 5
+proved = "第一個"
+
+[[mutation]]
+id = "pl-log-root-without-composition"
+how = "沒有 composition 也帶日誌根"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  const logRoot = input.composition === undefined ? undefined : input.sessionLogRoot;"
+new = "  const logRoot = input.sessionLogRoot;"
+
+[[proof]]
+id = "pl-107"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > supervisorLaunch：會話日誌根只給組合行程，葉子的旗標跟著它（#2571）"
+origin = "harness/apps/harness/src/process-launcher.ts:380"
+behavior = "會話日誌根只給組合行程，葉子的旗標跟著它"
+mutation = "pl-log-root-without-composition"
+why = "沒給 composition 也帶了"
+at = "src/process-launcher.test.ts:1636"
+asserts = 5
+proved = "第三個"
+
+[[mutation]]
+id = "pl-tree-without-composition"
+how = "沒有 composition 也帶 --tree"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      ...(input.composition === undefined || input.kernelTree === undefined\n"
+new = "      ...(input.kernelTree === undefined\n"
+
+[[proof]]
+id = "pl-108"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > supervisorLaunch：給了期望樹就帶 --composition-arg --tree 與對話行程的 --kernel；沒給 composition 時不帶 --tree（#3444、#3027）"
+origin = "harness/apps/harness/src/process-launcher.ts:405"
+behavior = "給了期望樹就帶 --tree 與 --kernel；沒給 composition 不帶 --tree"
+mutation = "pl-tree-without-composition"
+why = "沒給 composition 也帶了 --tree"
+at = "src/process-launcher.test.ts:1660"
+asserts = 4
+proved = "第三個"
+
+[[mutation]]
+id = "pl-tree-file-always"
+how = "開關關著也寫期望樹檔"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (composition !== undefined) writeKernelTreeFile(kernelTree.file);"
+new = "  writeKernelTreeFile(kernelTree.file);"
+
+[[proof]]
+id = "pl-109"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：開關開著寫出期望樹檔並帶 --tree 與 --kernel；關著兩者都沒有、也不寫檔（#3444、#3027）"
+origin = "harness/apps/harness/src/process-launcher.ts:405"
+behavior = "開關關著不寫期望樹檔"
+mutation = "pl-tree-file-always"
+why = "關著也有檔"
+at = "src/process-launcher.test.ts:1674"
+asserts = 6
+proved = "最後一個：讀檔要失敗"
+
+[[mutation]]
+id = "pl-missing-composition-allowed"
+how = "不檢查組合行程在不在"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  if (composition !== undefined && !existsSync(composition)) {"
+new = "  if (false) {"
+
+[[proof]]
+id = "pl-110"
+test = "ts:src/process-launcher.test.ts > 組合行程開關（#3419） > launchProcessModel：開關開著而旁邊沒有 nexus-composition，拒起"
+origin = "docs/reference/process-model.md:28"
+behavior = "開關開著而旁邊沒有 nexus-composition 就拒起"
+mutation = "pl-missing-composition-allowed"
+why = "沒有拒起的訊息"
+at = "src/process-launcher.test.ts:1680"
+asserts = 2
+proved = "第二個：訊息"
+
+[[mutation]]
+id = "pl-write-roots-duplicated"
+how = "寫根清單不去重"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  return [\n    ...new Set([\n      ...made([resolveThreadRootsBase(input.env)]),"
+new = "  return [\n    ...([\n      ...made([resolveThreadRootsBase(input.env)]),"
+
+[[proof]]
+id = "pl-111"
+test = "ts:src/process-launcher.test.ts > conversationWriteRoots > 會話日誌的根有給就列在私有根之後、建好；同一個目錄只列一次"
+origin = "harness/apps/harness/src/process-launcher.ts:16"
+behavior = "會話日誌根列在私有根之後、建好；同一個目錄只列一次"
+mutation = "pl-write-roots-duplicated"
+why = "同一個目錄列了兩次"
+at = "src/process-launcher.test.ts:1708"
+asserts = 3
+proved = "第三個：只列一次"
+
+[[mutation]]
+id = "pl-stash-relative-kept"
+how = "root 解不出來時照原樣列它寫的值"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "  } catch {\n    stashRoot = resolveToolResultStashRoot(toolResultStashConfigSchema.parse({}), input.env);\n  }"
+new = "  } catch {\n    stashRoot = (stashEntry?.config as { root: string }).root;\n  }"
+
+[[proof]]
+id = "pl-112"
+test = "ts:src/process-launcher.test.ts > conversationWriteRoots > tool-result-stash 的 root 不是絕對路徑就用預設的根（前台與對話行程起動時照樣報錯）"
+origin = "harness/apps/harness/src/process-launcher.ts:521"
+behavior = "root 不是絕對路徑就用預設的根"
+mutation = "pl-stash-relative-kept"
+why = "列了相對路徑、沒有預設的根"
+at = "src/process-launcher.test.ts:1719"
+asserts = 2
+proved = "第一個"
+
+[[mutation]]
+id = "pl-stash-disabled-used"
+how = "停用的 tool-result-stash 列照樣讀它的 root"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    (entry) => entry.name === TOOL_RESULT_STASH_ENTRY_NAME && entry.disabled !== true,"
+new = "    (entry) => entry.name === TOOL_RESULT_STASH_ENTRY_NAME,"
+
+[[proof]]
+id = "pl-113"
+test = "ts:src/process-launcher.test.ts > conversationWriteRoots > tool-result-stash 那一列關掉時它的 root 不列，列預設的根"
+origin = "none"
+origin_note = "文件、檔頭與產品的註解都沒寫這個行為；只有程式碼與這條測試寫了"
+behavior = "那一列關掉時它的 root 不列，列預設的根"
+mutation = "pl-stash-disabled-used"
+why = "關掉的列的 root 還在"
+at = "src/process-launcher.test.ts:1736"
+asserts = 3
+proved = "第二個"
+
+[[mutation]]
+id = "pl-shared-write-file-ok"
+how = "是檔案也給寫權"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "    statSync(workspace, { throwIfNoEntry: false })?.isDirectory() === true\n"
+new = "    statSync(workspace, { throwIfNoEntry: false }) !== undefined\n"
+
+[[proof]]
+id = "pl-114"
+test = "ts:src/process-launcher.test.ts > supervisorLaunch 的 sharedWrite > --workspace 是現成目錄才給寫權：沒給、不存在、是檔案都不給"
+origin = "harness/apps/harness/src/process-launcher.ts:560"
+behavior = "--workspace 是現成目錄才給寫權"
+mutation = "pl-shared-write-file-ok"
+why = "檔案也給了"
+at = "src/process-launcher.test.ts:1749"
+asserts = 4
+proved = "第四個：是檔案"
+
+[[mutation]]
+id = "pl-shared-write-not-passed"
+how = "給了 sharedWrite 沒帶旗標"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      ...(input.sharedWrite === undefined ? [] : ['--shared-write', input.sharedWrite]),\n"
+new = ""
+
+[[proof]]
+id = "pl-115"
+test = "ts:src/process-launcher.test.ts > supervisorLaunch 的 sharedWrite > 有給就帶 --shared-write；沒給就不帶"
+origin = "harness/apps/harness/src/process-launcher.ts:402"
+behavior = "有給就帶 --shared-write，沒給不帶"
+mutation = "pl-shared-write-not-passed"
+why = "命令列沒有"
+at = "src/process-launcher.test.ts:1755"
+asserts = 2
+proved = "第二個"
+
+[[mutation]]
+id = "pl-conversation-write-single-flag"
+how = "只帶一個旗標後面接所有寫根"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      ...each('--conversation-write', input.conversationWrite ?? []),"
+new = "      '--conversation-write',\n      ...(input.conversationWrite ?? []),"
+
+[[proof]]
+id = "pl-116"
+test = "ts:src/process-launcher.test.ts > supervisorLaunch 的 conversationWrite > 每個寫根一個 --conversation-write；沒給就不帶"
+origin = "harness/apps/harness/src/process-launcher.ts:400"
+behavior = "每個寫根一個 --conversation-write，沒給不帶"
+mutation = "pl-conversation-write-single-flag"
+why = "沒給寫根也有旗標"
+at = "src/process-launcher.test.ts:1761"
+asserts = 2
+proved = "第一個：沒給不帶"
+
+[[mutation]]
+id = "pl-uncreatable-listed"
+how = "建不出來的目錄照樣列"
+[[mutation.edits]]
+path = "harness/apps/harness/src/process-launcher.ts"
+old = "      } catch {\n        return false;\n      }\n    });"
+new = "      } catch {\n        return true;\n      }\n    });"
+
+[[proof]]
+id = "pl-117"
+test = "ts:src/process-launcher.test.ts > conversationWriteRoots 建不出來的目錄 > 不列，其餘照列"
+origin = "harness/apps/harness/src/process-launcher.ts:522"
+behavior = "建不出來的目錄不列，其餘照列"
+mutation = "pl-uncreatable-listed"
+why = "建不出來的也列了"
+at = "src/process-launcher.test.ts:1784"
+asserts = 3
+proved = "第一個"
