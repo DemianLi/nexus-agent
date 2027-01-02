@@ -1349,9 +1349,8 @@ id = "torn-tail-is-corruption"
 how = "最後一行沒寫完就整份當壞檔"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "  return { events, validBytes };\n}\n\n/**\n * 中段壞掉"
-new = "  if (validBytes < body.byteLength && body.at(-1) !== 0x0a) {\n    throw new SessionCorruptionError(id, '尾行沒寫完');\n  }\n  return { events, validBytes };\n}\n\n/**\n * 中段壞掉"
-
+old = "    validBytes = lineEnd;\n  }\n  return { events, validBytes };\n}\n"
+new = "    validBytes = lineEnd;\n  }\n  if (validBytes < body.byteLength && body.at(-1) !== 0x0a) {\n    throw new SessionCorruptionError(id, '尾行沒寫完');\n  }\n  return { events, validBytes };\n}\n"
 [[mutation]]
 id = "read-depth-limit-500"
 how = "讀盤時把巢狀超過 500 層的行當壞行"
@@ -1389,9 +1388,8 @@ id = "duplicate-call-id-first-wins"
 how = "行裡的 callId 重複時只認第一個"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);\n"
-new = "      value = JSON.parse(line.replace(/(\"callId\":\"[^\"]*\",)\"callId\":\"[^\"]*\",/, '$1'));\n"
-
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第"
+new = "      value = JSON.parse(line.replace(/(\"callId\":\"[^\"]*\",)\"callId\":\"[^\"]*\",/, '$1'));\n    } catch {\n      problem = `第"
 [[proof]]
 id = "p-00"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '空本文'：補完再算一次是空的"
