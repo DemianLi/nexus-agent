@@ -1754,6 +1754,11 @@ mod tests {
 &[],
 ),
 (
+"先收掉的子代理，不跟它收掉之後才開始、還沒有結果的主對話呼叫搶",
+"R turn\nR step d:task e:task c\nR call d task\nR call e task\nR fg A d\nR fg B e\nB step k\nA step c\nA call c\nR ask i c\nR end\nR resume\nR reject i\nR call d task\nR call e task\nA call c\nA err c APPROVAL_REJECTED_BY_USER\nR ok d\nR call c\nR ok e\nR ok c\nR turn",
+&[],
+),
+(
 "派出之前就有下場的呼叫，不跟子代理搶",
 "R turn\nR step c d:task\nR call c\nR call c\nR err c MCP_UNREACHABLE\nR call d task\nR fg A d\nA call c\nR ask i c\nR end\nR resume\nR allow i\nA call c\nA err c MCP_BUSY\nR err d TOOL_OUTCOME_UNKNOWN",
 &["R 2"],
