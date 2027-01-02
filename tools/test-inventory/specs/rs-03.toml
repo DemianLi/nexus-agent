@@ -1155,10 +1155,10 @@ id = "kt-14"
 test = "rs:host/tests/composition_kernel.rs > a_leaf_consumer_is_not_applied_until_the_replacement_reports"
 origin = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs:12"
 behavior = "`apply` 的 `null` 只代表收到，掛好與否由 `report` 說"
-why = "提供者沒回報，消費者就被掛了"
+why = "提供者一發 apply 服務就算有了，消費者沒等回報就跟著掛"
 asserts = 3
 proved = "只掛了 top"
-mutation = "apply-ack-counts-as-applied"
+mutation = "provides-published-before-report"
 at = "host/tests/composition_kernel.rs:1379"
 
 [[mutation]]
@@ -1325,10 +1325,11 @@ test = "rs:host/tests/composition_kernel.rs > a_shutdown_while_old_rows_drain_an
 origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:1"
 behavior = "收尾時等收斂的那一則 `tree` 回錯，不回名單"
 why = "那一則回成功的空名單，或沒回就斷"
-asserts = 4
-proved = "回的是錯"
+at_note = "這一行的 expect 就是「收尾時那一則 tree 一定要回」的斷言"
+asserts = 5
+proved = "斷線前要回那一則 tree（expect）"
 mutation = "shutdown-forgets-pending-tree"
-at = "host/tests/composition_kernel.rs:1631"
+at = "host/tests/composition_kernel.rs:1624"
 
 [[mutation]]
 id = "switched-flag-not-reset"
@@ -1397,7 +1398,7 @@ behavior = "失敗的候選還在收時斷線，新葉子送的 `tree` 拿得到
 why = "新葉子的那一則拿不到成功的回覆"
 asserts = 0
 proved = "resend_after_a_cut 裡的斷言"
-mutation = "leaf-loss-revokes-nothing"
+mutation = "begin-only-before-first-fill"
 at = "host/tests/composition_kernel.rs:1532"
 rows = 3
 at_note = "這一行叫輔助函式 resend_after_a_cut，斷言都在裡面"
@@ -1421,3 +1422,31 @@ why = "紅在 resend_after_a_cut 裡（新葉子拿到「上一次提交還沒�
 [[note]]
 run = "rs-03-0058"
 why = "紅在 resend_after_a_cut 裡（新葉子拿到 busy），是要驗的行為；工具認不出輔助函式的 panic（同 rs-03-0001），維持未證明"
+
+[[mutation]]
+id = "provides-published-before-report"
+how = "宣告提供的服務在發 apply 的當下就登記，不等葉子回報掛好"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "        self.link.request_apply(self.row);\n        self.poll(cx)"
+new = "        self.link.request_apply(self.row);\n        if let Some(mut provide) = self.provide.take() {\n            provide(cx)?;\n        }\n        self.poll(cx)"
+
+[[mutation]]
+id = "begin-only-before-first-fill"
+how = "第一次填樹之後，新葉子登記時不再對它 begin"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs"
+old = "                if std::mem::replace(&mut self.begun, true) {"
+new = "                if std::mem::replace(&mut self.begun, true) || self.loaded {"
+
+[[note]]
+run = "rs-03-0052"
+why = "第一版改壞是把 apply 的 null 當掛好：紅在迴圈裡「只該收到 apply」那一行（1373，來的是舊列的 dispose），比要驗的「消費者要等」早。換成只讓提供的服務提早登記的改壞"
+
+[[note]]
+run = "rs-03-0063"
+why = "紅在 expect「沒回那一則 tree 就斷了」，也是要驗的行為（收尾要回那一則）；規格原本寫後面的 contains。改 at 到實際這一個斷言：沒回就走，後面兩行跑不到"
+
+[[note]]
+run = "rs-03-0073"
+why = "第二版改壞是斷線不卸列：仍綠。第三版改成新葉子不再 begin"
