@@ -78,3 +78,580 @@ why = "嵌入身分打 /threads 也回 true，前兩個帳號與擁有者的斷�
 at = "src/forwarded-principal.test.ts:66"
 asserts = 4
 proved = "第 3 個：嵌入身分打不到 /threads"
+
+# ── conversation-control.test.ts ──
+
+[[mutation]]
+id = "cc1"
+how = "沒等 open 結束就先回 bound"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "    this.#opening = true;\n    try {"
+new = "    this.#opening = true;\n    this.#send({ type: 'bound', threadId });\n    try {"
+
+[[proof]]
+id = "cc-1"
+test = "ts:src/conversation-control.test.ts > bind > 建起那一條再回 bound；boundThread 從送出 bind 那一刻就是它"
+origin = "harness/apps/harness/src/conversation-control.ts:7"
+behavior = "`bound` 要等 `open` 把 thread 建起來才回"
+mutation = "cc1"
+why = "open 還沒放行就已經有 bound，回報多一則"
+at = "src/conversation-control.test.ts:133"
+asserts = 4
+proved = "第 3 個：放行之前只有 ready"
+
+[[mutation]]
+id = "cc2"
+how = "open 失敗時漏記失敗時間"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "      this.#openFailedAt = this.#options.now();\n"
+new = ""
+
+[[proof]]
+id = "cc-2"
+test = "ts:src/conversation-control.test.ts > bind > 建不起來也回 bound、記一行；閒置從失敗那一刻算"
+origin = "harness/apps/harness/src/conversation-control.ts:100"
+behavior = "建不起來的 thread，閒置從失敗那一刻算"
+mutation = "cc2"
+why = "沒有失敗時間，建不起來的這條永遠不算閒，不送 idle"
+at = "src/conversation-control.test.ts:150"
+asserts = 3
+proved = "第 3 個：失敗 500ms 後送 idle"
+
+[[mutation]]
+id = "cc3"
+how = "拒絕別條之前已經把綁定改過去了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "        this.#options.warn(`[控制面] ${reason}`);\n"
+new = "        this.#options.warn(`[控制面] ${reason}`);\n        this.#bound = threadId;\n"
+
+[[proof]]
+id = "cc-3"
+test = "ts:src/conversation-control.test.ts > bind > 已綁了：同一條再回一次 bound，別條不改綁、記一行"
+origin = "harness/apps/harness/src/conversation-control.ts:244"
+behavior = "已綁一條時，別條的 bind 不改綁"
+mutation = "cc3"
+why = "記了一行、沒回 bound，但 boundThread 變成 t2"
+at = "src/conversation-control.test.ts:160"
+asserts = 4
+proved = "第 2 個：boundThread 還是 t1"
+
+[[mutation]]
+id = "cc4"
+how = "不閒就送 busy，漏了「上次送過 idle 才送」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "      if (this.#reportedIdleSince !== undefined) {\n        this.#reportedIdleSince = undefined;\n        this.#send({ type: 'busy' });\n      }"
+new = "      this.#reportedIdleSince = undefined;\n      this.#send({ type: 'busy' });"
+
+[[proof]]
+id = "cc-4"
+test = "ts:src/conversation-control.test.ts > 閒置回報 > 沒綁、還在建：不回報"
+origin = "harness/apps/harness/src/conversation-control.ts:11"
+behavior = "沒變成閒置過（沒綁、還在建）就沒有東西要回報"
+mutation = "cc4"
+why = "沒綁與還在建時各送一則 busy"
+at = "src/conversation-control.test.ts:175"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cc5"
+how = "漏了「同一段閒置報過就不再報」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "    if (since === this.#reportedIdleSince) return;\n"
+new = ""
+
+[[proof]]
+id = "cc-5"
+test = "ts:src/conversation-control.test.ts > 閒置回報 > 變成閒置送 idle（帶已經閒了多久），一直閒著不重送；不閒了送 busy"
+origin = "harness/apps/harness/src/conversation-control.ts:9"
+behavior = "變成閒置時送一次 `idle`，一直閒著不重送"
+mutation = "cc5"
+why = "第二次問又送一則 idle"
+at = "src/conversation-control.test.ts:187"
+asserts = 2
+proved = "第 1 個：兩次輪詢只有一則 idle"
+
+[[mutation]]
+id = "cc6"
+how = "只看報過沒有，沒看最後活動時間有沒有往前推"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "if (since === this.#reportedIdleSince) return;"
+new = "if (this.#reportedIdleSince !== undefined) return;"
+
+[[proof]]
+id = "cc-6"
+test = "ts:src/conversation-control.test.ts > 閒置回報 > 閒著的期間最後活動時間往前推了：再送一次 idle，從新的時間點算"
+origin = "harness/apps/harness/src/conversation-control.ts:10"
+behavior = "閒著的期間最後活動時間往前推了，再送一次 `idle`"
+mutation = "cc6"
+why = "第二則 idle 沒送出"
+at = "src/conversation-control.test.ts:203"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cc7"
+how = "閒置時間只看最後活動時間，漏了上一次問到不閒的時間"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "return this.#busySeenAt === undefined ? since : Math.max(since, this.#busySeenAt);"
+new = "return since;"
+
+[[proof]]
+id = "cc-7"
+test = "ts:src/conversation-control.test.ts > 閒置回報 > 不閒時不推最後活動時間的條件：閒置從最後一次問到不閒的時間算（同 sweepIdle 的重新計時）"
+origin = "harness/apps/harness/src/conversation-control.ts:9"
+behavior = "閒置從最後活動時間與上一次問到不閒的時間兩者較晚的那個算"
+mutation = "cc7"
+why = "idleMs 從 1000 的最後活動時間算成 5000，而不是 1000"
+at = "src/conversation-control.test.ts:218"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cc8"
+how = "drain 回 drained 前漏了停收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "    this.#options.handler.stopAdmission();\n    this.#send({ type: 'drained' });"
+new = "    this.#send({ type: 'drained' });"
+
+[[proof]]
+id = "cc-8"
+test = "ts:src/conversation-control.test.ts > drain > 仍閒置：停收新的一輪、回 drained"
+origin = "harness/apps/harness/src/conversation-control.ts:13"
+behavior = "`drain` 時仍閒置就停收會開新一輪的命令、回 `drained`"
+mutation = "cc8"
+why = "回了 drained 但停收次數是 0"
+at = "src/conversation-control.test.ts:230"
+asserts = 2
+proved = "第 2 個：停收叫了一次"
+
+[[mutation]]
+id = "cc9"
+how = "drain 看上次回報的結果，沒有當場再問一次"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "if (this.#idleSince() === undefined) {"
+new = "if (this.#reportedIdleSince === undefined) {"
+
+[[proof]]
+id = "cc-9"
+test = "ts:src/conversation-control.test.ts > drain > 不閒了：回 busy、照收"
+origin = "harness/apps/harness/src/conversation-control.ts:13"
+behavior = "`drain` 當場再問一次，不閒就回 `busy`"
+mutation = "cc9"
+why = "上次回報的是 idle，這時已經不閒卻回 drained"
+at = "src/conversation-control.test.ts:241"
+asserts = 2
+proved = "第 1 個：回 busy"
+
+[[mutation]]
+id = "cc10"
+how = "心跳等 open 完成才起"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "    this.#heartbeat = setInterval(\n      () => this.#send({ type: 'heartbeat' }),\n      this.#options.heartbeatMs,\n    );\n    this.#heartbeat.unref();\n    this.#opening = true;\n    try {\n      await this.#options.handler.open(threadId);"
+new = "    this.#opening = true;\n    try {\n      await this.#options.handler.open(threadId);\n      this.#heartbeat = setInterval(\n        () => this.#send({ type: 'heartbeat' }),\n        this.#options.heartbeatMs,\n      );"
+
+[[proof]]
+id = "cc-10"
+test = "ts:src/conversation-control.test.ts > 一輪 > 收到 bind 起每 heartbeatMs 一次心跳，open 還沒完成也送，跨過一輪照送，close 才停"
+origin = "harness/apps/harness/src/conversation-control.ts:14"
+behavior = "心跳從收到 `bind` 起送，在 `open` 之前就開始"
+mutation = "cc10"
+why = "open 還沒完成的 1500ms 內沒有心跳"
+at = "src/conversation-control.test.ts:255"
+asserts = 3
+proved = "第 1 個：open 完成前就有一次心跳"
+
+[[mutation]]
+id = "cc11"
+how = "ready 就起了心跳"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "    this.#send({ type: 'ready' });\n"
+new = "    this.#send({ type: 'ready' });\n    this.#heartbeat = setInterval(\n      () => this.#send({ type: 'heartbeat' }),\n      this.#options.heartbeatMs,\n    );\n"
+
+[[proof]]
+id = "cc-11"
+test = "ts:src/conversation-control.test.ts > 一輪 > 綁定之前不送心跳"
+origin = "harness/apps/harness/src/conversation-control.ts:14"
+behavior = "收到 `bind` 才開始送心跳"
+mutation = "cc11"
+why = "沒綁就每秒一則心跳"
+at = "src/conversation-control.test.ts:281"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cc12"
+how = "送一輪結束前漏了「看到過開始」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "    if (!this.#inTurn) return;\n"
+new = ""
+
+[[proof]]
+id = "cc-12"
+test = "ts:src/conversation-control.test.ts > 一輪 > 沒看到開始的結束、別條 thread 的邊緣：不送"
+origin = "harness/apps/harness/src/conversation-control.ts:17"
+behavior = "沒看到開始的結束不送"
+mutation = "cc12"
+why = "續接補寫的結束也送出一則 turn end"
+at = "src/conversation-control.test.ts:289"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cc13"
+how = "漏接 stdin 的 end"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "    options.input.on('end', () => this.#end());\n"
+new = ""
+
+[[proof]]
+id = "cc-13"
+test = "ts:src/conversation-control.test.ts > stdin > EOF 叫 onEnd 一次"
+origin = "harness/apps/harness/src/conversation-control.ts:20"
+behavior = "stdin 讀到 EOF 叫 `onEnd` 一次"
+mutation = "cc13"
+why = "EOF 之後 onEnd 沒被叫"
+at = "src/conversation-control.test.ts:298"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cc14"
+how = "收資料時漏了「已經結束就不理」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "    if (this.#ended) return;\n    let frames"
+new = "    let frames"
+
+[[proof]]
+id = "cc-14"
+test = "ts:src/conversation-control.test.ts > stdin > 解不開的框當成 EOF、記一行，之後的框不理"
+origin = "harness/apps/harness/src/conversation-control.ts:81"
+behavior = "框解不開之後的位元組一律不理"
+mutation = "cc14"
+why = "之後的 bind 照樣處理，多回一則 bound"
+at = "src/conversation-control.test.ts:309"
+asserts = 3
+proved = "第 3 個：之後的框沒有作用"
+
+[[mutation]]
+id = "cc15"
+how = "切框時漏接上一段剩下的位元組"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "takeFrames(Buffer.concat([this.#pending, chunk]))"
+new = "takeFrames(chunk)"
+
+[[proof]]
+id = "cc-15"
+test = "ts:src/conversation-control.test.ts > stdin > 一個框拆成兩段送到也收得齊"
+origin = "harness/apps/harness/src/sandbox-protocol.ts:214"
+behavior = "不完整的框留著，接上下一段再切"
+mutation = "cc15"
+why = "第二段單獨拿去切，原本的 bind 框拼不回來，沒有 bound"
+at = "src/conversation-control.test.ts:320"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cc16"
+how = "建構時漏送自己的 hello"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "    this.#send({ type: 'hello', version: PROTOCOL_VERSION, runsLoop: true });\n"
+new = "    queueMicrotask(() => {});\n"
+
+[[proof]]
+id = "cc-16"
+test = "ts:src/conversation-control.test.ts > hello > 一建構就先送自己的 hello；監督行程的 hello 帶來 token，之後照常 bind"
+origin = "harness/apps/harness/src/conversation-control.ts:5"
+behavior = "建構時就送自己的 `hello`，宣告 loop 在自己這裡"
+mutation = "cc16"
+why = "stdout 上沒有 hello"
+at = "src/conversation-control.test.ts:331"
+asserts = 4
+proved = "第 1 個：建構後就有 hello"
+
+[[mutation]]
+id = "cc17"
+how = "第一框只在它是 hello 時查版本"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "if (command.type !== 'hello' || command.version !== PROTOCOL_VERSION) {"
+new = "if (command.type === 'hello' && command.version !== PROTOCOL_VERSION) {"
+
+[[proof]]
+id = "cc-17"
+test = "ts:src/conversation-control.test.ts > hello > 第一框不是 hello：當成解不開的框，結束、記一行，之後的框不理"
+origin = "harness/apps/harness/src/conversation-control.ts:5"
+behavior = "監督行程的第一框要是版本相同的 `hello`，不是就當成解不開的框"
+feature = "第一框不是 hello"
+mutation = "cc17"
+why = "bind 當第一框被放過，之後的 hello 照收，沒有結束；版本不對的案例仍被擋"
+at = "src/conversation-control.test.ts:350"
+asserts = 5
+proved = "第 1 個：有結束"
+
+[[mutation]]
+id = "cc18"
+how = "第一框只查種類、漏查版本"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "if (command.type !== 'hello' || command.version !== PROTOCOL_VERSION) {"
+new = "if (command.type !== 'hello') {"
+
+[[proof]]
+id = "cc-18"
+test = "ts:src/conversation-control.test.ts > hello > 第一框版本不對：當成解不開的框，結束、記一行，之後的框不理"
+origin = "harness/apps/harness/src/conversation-control.ts:5"
+behavior = "監督行程的第一框要是版本相同的 `hello`，不是就當成解不開的框"
+feature = "第一框是版本不對的 hello"
+mutation = "cc18"
+why = "版本多一號的 hello 被收下，沒有結束；不是 hello 的案例仍被擋"
+at = "src/conversation-control.test.ts:350"
+asserts = 5
+proved = "第 1 個：有結束"
+
+[[mutation]]
+id = "cc19"
+how = "重複的 hello 記了「不理」卻還是換了 token"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "if (command.type === 'hello') this.#options.warn('[控制面] 監督行程又送了一次 hello，不理');"
+new = "if (command.type === 'hello') {\n        this.#hostToken = command.token;\n        this.#options.warn('[控制面] 監督行程又送了一次 hello，不理');\n      }"
+
+[[proof]]
+id = "cc-19"
+test = "ts:src/conversation-control.test.ts > hello > 之後又來的 hello 不換 token、記一行"
+origin = "harness/apps/harness/src/conversation-control.ts:233"
+behavior = "之後又來的 hello 不理，token 不換"
+origin_note = "文件沒寫；出處是程式在這一行記的那句「監督行程又送了一次 hello，不理」"
+mutation = "cc19"
+why = "token 換成第二顆的"
+at = "src/conversation-control.test.ts:366"
+asserts = 3
+proved = "第 1 個：token 沒換"
+
+[[mutation]]
+id = "cc20"
+how = "沒列到的命令一律記警告，leaf 漏列"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "        this.#options.requestGate?.onCommand(command);\n      }\n"
+new = "        this.#options.requestGate?.onCommand(command);\n      } else this.#options.warn(`[控制面] 不認得的命令 ${command.type}`);\n"
+
+[[proof]]
+id = "cc-20"
+test = "ts:src/conversation-control.test.ts > hello > 收到給組合行程的 leaf 不理：不回報、不記警告"
+origin = "harness/apps/harness/src/conversation-control.ts:12"
+behavior = "`leaf` 是給組合行程的，對話行程不理"
+mutation = "cc20"
+why = "leaf 被記一行警告"
+at = "src/conversation-control.test.ts:376"
+asserts = 2
+proved = "第 2 個：沒有警告"
+
+[[mutation]]
+id = "cc21"
+how = "同一條再綁時只回 ok，漏送 bound"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "      this.#send({ type: 'bound', threadId });\n      return { ok: true };\n    }\n    this.#bound = threadId;"
+new = "      return { ok: true };\n    }\n    this.#bound = threadId;"
+
+[[proof]]
+id = "cc-21"
+test = "ts:src/conversation-control.test.ts > bind() 與橋的 attach 共用一條路（#2769） > bind() 回 ok、bound 已送出；同一條再綁一次也回 ok 並再送一次 bound"
+origin = "harness/apps/harness/src/conversation-control.ts:244"
+behavior = "回 `ok: true` 時 `bound` 已送出"
+mutation = "cc21"
+why = "第二次綁回了 ok 但沒有 bound"
+at = "src/conversation-control.test.ts:387"
+asserts = 5
+proved = "第 4 個：第二次也送 bound"
+
+[[mutation]]
+id = "cc22"
+how = "拒絕的分支回成功"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "        return { ok: false, reason };"
+new = "        return { ok: true };"
+
+[[proof]]
+id = "cc-22"
+test = "ts:src/conversation-control.test.ts > bind() 與橋的 attach 共用一條路（#2769） > 已綁別條就拒，回原因、記一行、不改綁"
+origin = "harness/apps/harness/src/conversation-control.ts:244"
+behavior = "已綁別條 thread 時 `bind` 拒絕"
+mutation = "cc22"
+why = "呼叫端以為綁上了"
+at = "src/conversation-control.test.ts:396"
+asserts = 5
+proved = "第 1 個：回拒絕"
+
+[[mutation]]
+id = "cc23"
+how = "attached 只看指定了沒，漏了 open 還在跑"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "return this.#bound !== undefined && !this.#opening;"
+new = "return this.#bound !== undefined;"
+
+[[proof]]
+id = "cc-23"
+test = "ts:src/conversation-control.test.ts > bind() 與橋的 attach 共用一條路（#2769） > attached：沒綁與 open 還在跑都是 false，open 結束（含失敗）才是 true"
+origin = "harness/apps/harness/src/conversation-control.ts:130"
+behavior = "`attached` 要 thread 指定了而且 `open` 也結束"
+mutation = "cc23"
+why = "open 還沒放行就回 true"
+at = "src/conversation-control.test.ts:408"
+asserts = 4
+proved = "第 2 個：open 還在跑時是 false"
+
+[[mutation]]
+id = "cc24"
+how = "沒綁的行程當成閒"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "return this.#idleSince() !== undefined;"
+new = "return this.#bound === undefined || this.#idleSince() !== undefined;"
+
+[[proof]]
+id = "cc-24"
+test = "ts:src/conversation-control.test.ts > bind() 與橋的 attach 共用一條路（#2769） > isIdle 與回報給監督行程的閒置同一個口徑；沒綁不算閒；stopAdmission 轉給 handler"
+origin = "harness/apps/harness/src/conversation-control.ts:135"
+behavior = "沒綁 thread 不算閒"
+mutation = "cc24"
+why = "還沒綁就回閒"
+at = "src/conversation-control.test.ts:422"
+asserts = 4
+proved = "第 1 個：沒綁不算閒"
+
+[[mutation]]
+id = "cc25"
+how = "心跳的計時器起了但沒送框"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "      () => this.#send({ type: 'heartbeat' }),"
+new = "      () => undefined,"
+
+[[proof]]
+id = "cc-25"
+test = "ts:src/conversation-control.test.ts > bind() 與橋的 attach 共用一條路（#2769） > stdio 的 bind 照舊：送 bound、起心跳（沒旗標的路徑不動）"
+origin = "harness/apps/harness/src/conversation-control.ts:14"
+behavior = "`bind` 起每 `heartbeatMs` 送一次 `heartbeat`"
+mutation = "cc25"
+why = "有 bound 沒有 heartbeat"
+at = "src/conversation-control.test.ts:440"
+asserts = 2
+proved = "第 2 個：有心跳"
+
+[[mutation]]
+id = "cc26"
+how = "交給閘的上限沒照 hello 的值，有上限就當 1"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "command.modelRequests);"
+new = "command.modelRequests > 0 ? 1 : 0);"
+
+[[proof]]
+id = "cc-26"
+test = "ts:src/conversation-control.test.ts > 模型請求閘 > 監督行程 hello 帶的上限交給閘；acquire／release 經控制面送出，granted 交回閘；EOF 關掉閘"
+origin = "harness/apps/harness/src/conversation-control.ts:18"
+behavior = "監督行程 `hello` 帶的上限交給模型請求閘"
+mutation = "cc26"
+why = "閘的上限是 1 不是 3"
+at = "src/conversation-control.test.ts:450"
+asserts = 5
+proved = "第 1 個：上限是 3"
+
+[[mutation]]
+id = "cc27"
+how = "之後的 hello 又接一次閘，上限被蓋掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "if (command.type === 'hello') this.#options.warn('[控制面] 監督行程又送了一次 hello，不理');"
+new = "if (command.type === 'hello') {\n        this.#options.requestGate?.attach((report) => this.#send(report), command.modelRequests);\n      }"
+
+[[proof]]
+id = "cc-27"
+test = "ts:src/conversation-control.test.ts > 模型請求閘 > 之後又來的 hello 不換上限"
+origin = "harness/apps/harness/src/conversation-control.ts:233"
+behavior = "之後又來的 hello 不理，上限不換"
+origin_note = "文件沒寫；出處是程式在這一行記的那句「監督行程又送了一次 hello，不理」"
+mutation = "cc27"
+why = "第二顆 hello 把上限換成 9"
+at = "src/conversation-control.test.ts:475"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cc28"
+how = "判出有內容之後還是原樣回閒置"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "return { idle: false, lastActiveAt: state.lastActiveAt };"
+new = "return state;"
+
+[[proof]]
+id = "cc-28"
+test = "ts:src/conversation-control.test.ts > holdUnpersisted：沒落盤的對話行程（#4161） > 記憶體裡有內容的 thread 閒著也回不閒：監督行程不照閒置時間收、名額滿也不挑它"
+origin = "harness/apps/harness/src/conversation-control.ts:47"
+behavior = "沒落盤時，記憶體裡有內容的 thread 一律回不閒"
+mutation = "cc28"
+why = "有事件的 thread 仍回閒，會被監督行程收掉"
+at = "src/conversation-control.test.ts:495"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cc29"
+how = "讀不到事件清單時當成有內容"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "?.length ?? 0) === 0) {"
+new = "?.length ?? 1) === 0) {"
+
+[[proof]]
+id = "cc-29"
+test = "ts:src/conversation-control.test.ts > holdUnpersisted：沒落盤的對話行程（#4161） > 還沒建好、建了但沒有內容、本來就不閒的：照原樣"
+origin = "harness/apps/harness/src/conversation-control.ts:49"
+behavior = "還沒建好或沒有內容的照原樣"
+mutation = "cc29"
+why = "事件清單是 undefined 的閒置 thread 被改回不閒"
+at = "src/conversation-control.test.ts:505"
+asserts = 4
+proved = "第 3 個：沒有事件清單的照原樣"
+
+[[mutation]]
+id = "cc30"
+how = "包一層時漏把停收轉下去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/conversation-control.ts"
+old = "      handler.stopAdmission();\n"
+new = ""
+
+[[proof]]
+id = "cc-30"
+test = "ts:src/conversation-control.test.ts > holdUnpersisted：沒落盤的對話行程（#4161） > open 與 stopAdmission 交給原 handler"
+origin = "none"
+behavior = "包一層之後 `open` 與 `stopAdmission` 照樣交給原 handler"
+origin_note = "holdUnpersisted 的說明只講 idleState 怎麼改，沒寫另外兩個要原樣轉；docs 與 README 也沒寫"
+mutation = "cc30"
+why = "原 handler 的停收沒被叫，drain 之後照收新的一輪"
+at = "src/conversation-control.test.ts:517"
+asserts = 2
+proved = "第 2 個：停收轉下去"
