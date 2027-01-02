@@ -124,6 +124,14 @@ path = "harness/apps/harness/src/thread-plugin-list.ts"
 old = "      if (told.has(key)) continue;\n      const untold"
 new = "      const untold"
 
+[[mutation]]
+id = "failed-rows-retried-every-read"
+how = "推清單之前把每一個沒起來（FAILED）的列用原本的設定再更新一次，於是每讀一次清單它的 apply 就再跑一次"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "      if (this.#includeState(root) !== FIBER_STATE.ACTIVE) {\n        // 上一次沒起來"
+new = "      await Promise.allSettled(\n        previous\n          .filter((fiber) => fiber.ctx.fiber.state === FIBER_STATE.FAILED)\n          .map(async (fiber) => fiber.ctx.fiber.update(fiber.ctx.fiber.config)),\n      );\n      if (this.#includeState(root) !== FIBER_STATE.ACTIVE) {\n        // 上一次沒起來"
+
 [[proof]]
 id = "nf-1"
 test = "ts:src/plugin-tree-new-failure.test.ts > 樹上：重組時一列新掉 > 設定改成讓 apply 拋錯的值：讀清單照常回來，那一列掉在 apply、原因帶插件的錯；別列照樣掛著"
@@ -140,8 +148,8 @@ id = "nf-2"
 test = "ts:src/plugin-tree-new-failure.test.ts > 樹上：重組時一列新掉 > 同樣的失敗不算新：宣告沒變，再讀幾次清單 apply 都不再跑、每次報同一個原因；宣告一改就重試一次"
 origin = "harness/apps/harness/src/plugin-tree.ts:423"
 behavior = "宣告沒變的列 Loader 不重掛，掉在 apply 的列不會每次都重跑 apply；宣告一改就重掛一次"
-mutation = "every-sync-forced"
-why = "每次推都帶新的 epoch，沒起來的列每讀一次就再跑一次 apply，三次重讀後次數超過 2"
+mutation = "failed-rows-retried-every-read"
+why = "每次讀清單都重跑沒起來那一列的 apply，三次重讀後次數超過 2"
 at = "src/plugin-tree-new-failure.test.ts:152"
 asserts = 4
 rows = 3
@@ -157,3 +165,7 @@ why = "每條 thread 讀清單都重講一次，a、b、c 三條就不只一行"
 at = "src/plugin-tree-new-failure.test.ts:225"
 asserts = 8
 proved = "第四個：日誌只有一行"
+
+[[note]]
+run = "ts-11-0009"
+why = "改壞沒生效：`epoch` 只讓停用的列重掛，宣告沒變、FAILED 的列 Include 照樣不動。改成直接重跑 FAILED 的列"
