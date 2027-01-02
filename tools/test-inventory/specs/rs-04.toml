@@ -305,7 +305,7 @@ test = "rs:host/tests/kernel_binding.rs > losing_the_bound_provider_reloads_the_
 origin = "docs/internals/kernel-semantics.md:35"
 behavior = "綁著的提供者失效，消費者重載到剩下的那一個"
 mutation = "no-reschedule-after-provider-gone"
-why = "提供者開始收時消費者收掉舊綁定，之後沒有任何事再叫它解析，停在 Pending"
+why = "提供者開始收時消費者開始卸舊綁定，之後沒有任何事再推它走下去，停在 Unloading，沒重載到剩下的提供者"
 at = "host/tests/kernel_binding.rs:416"
 asserts = 4
 proved = "第 3 個：重載後是 Active"
@@ -3401,3 +3401,7 @@ why = "出處指的那一行沒有真的寫這個行為，改出處後重跑"
 [[note]]
 run = "rs-04-0101"
 why = "出處指的那一行沒有真的寫這個行為，改出處後重跑"
+
+[[note]]
+run = "rs-04-0027"
+why = "紅在該紅的行，但實得是 Unloading，why 原本寫 Pending；改 why 重跑"
