@@ -117,6 +117,14 @@ old = "        } else {\n            say!(\"停機已經開始"
 new = "        } else {\n            say!(\"停機中又收到停止訊號，所有對話行程與宿主當場 SIGKILL\");\n            self.kill_children();\n            say!(\"停機已經開始"
 
 [[mutation]]
+id = "one-slot-per-poll"
+how = "poll 回來只處理第一個有事的通道就回到迴圈開頭"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "                    }\n                }\n            }\n            if signals {"
+new = "                    }\n                }\n                break;\n            }\n            if signals {"
+
+[[mutation]]
 id = "kill-without-shutdown-cause"
 how = "當場 SIGKILL 對話行程時漏記死因 shutdown"
 [[mutation.edits]]
@@ -604,8 +612,8 @@ id = "rs10-028"
 test = "rs:tests/supervisor.rs > a_front_that_dies_after_hello_but_before_ready_leaves_no_orphan"
 origin = "harness/native/sandbox-spawner/README.md:65"
 behavior = "起好之前連續失敗而停機時，對話行程收乾淨"
-mutation = "forget-conversation-stage"
-why = "停機不收對話行程就結束，結束時它還活著"
+mutation = "forget-conversation-stage-no-pdeathsig"
+why = "停機不收對話行程就結束、子行程也沒設 PDEATHSIG，結束時它還活著"
 at = "tests/supervisor.rs:1130"
 asserts = 1
 proved = "對話行程不在了"
@@ -656,6 +664,7 @@ why = "照樣起，/bin/true 前台失敗 5 次後回 6"
 at = "tests/supervisor.rs:1182"
 asserts = 1
 proved = "結束碼是 1"
+literal_note = "`audit.jsonl` 只是備援檔的名字，任何開不起來的稽核路徑都走同一條"
 
 [[proof]]
 id = "rs10-033"
@@ -672,9 +681,9 @@ proved = "結束碼是 2"
 id = "rs10-034"
 test = "rs:tests/supervisor.rs > flooding_conversation_does_not_starve_the_others"
 origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:13"
-behavior = "一次最多讀 READ_BUDGET，一直寫的對話行程不讓別的餓死"
-mutation = "read-without-budget"
-why = "狂寫的那條讀不完，下一條的 up 一直出不來。餓死只能由期限內收不收得到看出來"
+behavior = "一直寫的對話行程不讓別的餓死：每一輪其他通道照樣輪得到"
+mutation = "one-slot-per-poll"
+why = "每輪只處理第一個有事的通道，排在前面又一直寫的那條每輪都佔走，b 的回報一直沒人讀。餓死只能由期限內收不收得到看出來"
 at = "tests/supervisor.rs:1200"
 asserts = 4
 proved = "狂寫中別的對話照樣起得來"
@@ -695,3 +704,15 @@ proved = "0644 的稽核檔讓它回 1"
 [[note]]
 run = "rs-10-0009"
 why = "紅在預期的那一行（728），只是跑之前寫的 top 抄錯行號：`wait_exit` 裡的斷言在第 490 行，不是 532。改 top 重跑"
+
+[[note]]
+run = "rs-10-0021"
+why = "停機漏收對話行程仍綠：監督行程一結束，PDEATHSIG 與關掉的 stdin 照樣讓對話行程死掉。改成連 PDEATHSIG 一起拿掉再試"
+
+[[note]]
+run = "rs-10-0032"
+why = "拿掉讀取上限仍綠：對方寫得再快，讀端偶爾仍會讀到 EAGAIN 交回迴圈，沒有餓死。改成每輪只處理第一個有事的通道"
+
+[[note]]
+run = "rs-10-0036"
+why = "紅在預期的那一行，但 check 指出改壞多了測試裡也有的字面值 `audit.jsonl`，補 literal_note 重跑"
