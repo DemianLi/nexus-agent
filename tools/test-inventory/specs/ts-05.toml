@@ -198,3 +198,135 @@ proved = "唯一的斷言"
 [[note]]
 run = "ts-05-0004"
 why = "紅在預期的行；規格少了 literal_note（改壞裡的 `--funlock` 測試也有），補上後重跑"
+
+# ── kernel-file-lock.integration.test.ts ──
+
+[[mutation]]
+id = "contended-exit-as-taken"
+how = "helper 回「搶不到」的結束碼也當成拿到了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-file-lock.ts"
+old = "else if (status === FLOCK_CONTENDED) reject(lockError('鎖被別人握著', 'EWOULDBLOCK'));"
+new = "else if (status === FLOCK_CONTENDED) resolve();"
+
+[[proof]]
+id = "lockint-1"
+test = "ts:src/kernel-file-lock.integration.test.ts > 真的 spawner > 同行程的第二個把手搶不到；第一個關了才拿得到"
+origin = "harness/apps/harness/src/kernel-file-lock.ts:15"
+behavior = "真的 kernel 鎖被握著時，同一個行程的第二個把手拿到 contended"
+mutation = "contended-exit-as-taken"
+why = "spawner 回 10 被當成拿到，第二次回的是握著的把手，不是 { contended: true }"
+at = "src/kernel-file-lock.integration.test.ts:34"
+asserts = 2
+proved = "第 1 個：第二個把手是 contended"
+
+[[mutation]]
+id = "contended-lock-file-removed"
+how = "搶不到就當成上次留下的鎖檔，刪掉重建再拿"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-file-lock.ts"
+old = "          await handle.close();\n          return { contended: true };"
+new = "          await handle.close();\n          await (await import('node:fs/promises')).rm(path, { force: true });\n          continue;"
+
+[[proof]]
+id = "lockint-2"
+test = "ts:src/kernel-file-lock.integration.test.ts > 真的 spawner > 別的行程握著：搶不到；它被 SIGKILL 之後拿得到"
+origin = "harness/apps/harness/src/kernel-file-lock.ts:5"
+behavior = "活著的持有者不會被搶：別的行程握著時拿到 contended"
+mutation = "contended-lock-file-removed"
+why = "刪掉鎖檔後在新的 inode 上拿到鎖，回的是握著的把手，不是 contended"
+at = "src/kernel-file-lock.integration.test.ts:73"
+asserts = 3
+proved = "第 2 個：持有者活著時搶不到"
+
+# ── kernel-host-services.test.ts ──
+
+[[mutation]]
+id = "leaf-memory-handle-dropped"
+how = "葉子接得到的 handle 清單漏了 memory"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "  'memory',\n  ...TREE_HOST_SERVICE_NAMES,"
+new = "  ...TREE_HOST_SERVICE_NAMES,"
+
+[[proof]]
+id = "hs-1"
+test = "ts:src/kernel-host-services.test.ts > 宿主服務表兩邊對得上（#3459） > Rust HOST_SERVICES 的每個名字：葉子接得到 handle，或在缺口名單上"
+origin = "harness/apps/harness/src/kernel-tree.ts:96"
+behavior = "Rust 認得的宿主服務，葉子接不到的一定要列在缺口名單上"
+mutation = "leaf-memory-handle-dropped"
+why = "memory 葉子接不到、缺口名單上也沒有，missing 不是空的"
+at = "src/kernel-host-services.test.ts:18"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "stale-gap-entry"
+how = "缺口名單留著一格葉子早就接得到的服務"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "export const KERNEL_HOST_SERVICE_GAPS: Readonly<Record<string, string>> = {};"
+new = "export const KERNEL_HOST_SERVICE_GAPS: Readonly<Record<string, string>> = { memory: '待補' };"
+
+[[proof]]
+id = "hs-2"
+test = "ts:src/kernel-host-services.test.ts > 宿主服務表兩邊對得上（#3459） > 缺口名單上的名字：Rust 還有、葉子還接不到；補上之後這一格要拿掉"
+origin = "harness/apps/harness/src/kernel-tree.ts:96"
+behavior = "缺口名單只能列葉子接不到的服務，接得到了要拿掉"
+mutation = "stale-gap-entry"
+why = "名單上的 memory 葉子接得到，not.toContain 紅"
+at = "src/kernel-host-services.test.ts:25"
+asserts = 2
+rows = 0
+proved = "第 2 個。名單是空的，迴圈平常一次都不跑，改壞多出一格才跑到"
+
+[[proof]]
+id = "hs-3"
+test = "ts:src/kernel-host-services.test.ts > 宿主服務表兩邊對得上（#3459） > 今天沒有缺口"
+origin = "none"
+origin_note = "kernel-tree.ts 只說明缺口名單是什麼，沒有文件寫「現在要是空的」；只有測試名稱寫"
+behavior = "目前缺口名單是空的"
+mutation = "stale-gap-entry"
+why = "名單多出一格，keys 不是空陣列"
+at = "src/kernel-host-services.test.ts:30"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "ts-service-renamed"
+how = "TS 這一側把 memory 服務改了名，Rust 與葉子沒跟著改"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "{ name: 'memory', version: '1.0.0' };"
+new = "{ name: 'memoryStore', version: '1.0.0' };"
+
+[[proof]]
+id = "hs-4"
+test = "ts:src/kernel-host-services.test.ts > 宿主服務表兩邊對得上（#3459） > TS 這一側宣告提供給內核的服務，Rust 都認得、葉子也都接得到"
+origin = "harness/apps/harness/src/kernel-tree.ts:63"
+behavior = "組合行程提供的服務，名字要在 Rust 的 HOST_SERVICES 表裡"
+mutation = "ts-service-renamed"
+why = "memoryStore 不在 Rust 的表裡"
+at = "src/kernel-host-services.test.ts:37"
+asserts = 3
+rows = 2
+proved = "第 1 個：宣告的名字在 Rust 表裡"
+
+[[mutation]]
+id = "host-names-miss-durable"
+how = "`provider: host` 收的名字漏了隨清單有無的那一組"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "[...KERNEL_HOST_SERVICES, ...KERNEL_DURABLE_HOST_SERVICES].map(({ name }) => name),"
+new = "KERNEL_HOST_SERVICES.map(({ name }) => name),"
+
+[[proof]]
+id = "hs-5"
+test = "ts:src/kernel-host-services.test.ts > 宿主服務表兩邊對得上（#3459） > `provider: 'host'` 收的名字跟 Rust HOST_SERVICES 一樣多：少了會擋掉能用的，多了內核會退回整份"
+origin = "harness/apps/harness/src/kernel-tree.ts:99"
+behavior = "`provider: host` 收的名字是內核認得的全部，含隨清單有無的"
+mutation = "host-names-miss-durable"
+why = "少了 sessionDurability，兩邊不相等"
+at = "src/kernel-host-services.test.ts:45"
+asserts = 1
+proved = "唯一的斷言"
