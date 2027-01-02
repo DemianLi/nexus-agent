@@ -562,3 +562,304 @@ proved = "第 1 個：目錄在 base 底下"
 [[note]]
 run = "ts-12-0029"
 why = "結果不變，補 literal_note 後重跑"
+
+# ── sandbox-policy.test.ts ──
+
+[[mutation]]
+id = "prompt-appends-host-root"
+how = "有圍堵時政策句後面把可寫根的主機路徑也印出來"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts"
+old = "    text: () => sandboxPolicySentence(resolveMode(), options),"
+new = "    text: () =>\n      sandboxPolicySentence(resolveMode(), options) +\n      (options.root === undefined ? '' : ` Writable root on disk: ${options.root}.`),"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts"
+old = "  options: { readonly contained: boolean; readonly sharedPrefix?: string },\n): ToolThreadSection {"
+new = "  options: { readonly contained: boolean; readonly sharedPrefix?: string; readonly root?: string },\n): ToolThreadSection {"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts"
+old = "      contained: true,\n"
+new = "      contained: true,\n      root: policy.rootDir,\n"
+
+[[mutation]]
+id = "fence-strips-host-root"
+how = "fence 看到以可寫根主機路徑開頭的路徑就把前綴剝掉，當成根底下的相對路徑"
+[[mutation.edits]]
+path = "harness/apps/harness/src/contained-backend.ts"
+old = "    const virtualPath = filePath.startsWith('/') ? filePath : `/${filePath}`;\n    // 先擋字面上的穿越"
+new = "    const virtualPath = filePath.startsWith(`${this.cwd}/`)\n      ? filePath.slice(this.cwd.length)\n      : filePath.startsWith('/')\n        ? filePath\n        : `/${filePath}`;\n    // 先擋字面上的穿越"
+
+[[mutation]]
+id = "readonly-drops-no-refuse"
+how = "read-only 那句漏掉「不要先拒絕」那一段"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts"
+old = "        '**Do not refuse a needed change just because of this**: call the tool and follow the refusal and escalation guidance it returns.'"
+new = "        'Call the tool and follow the refusal and escalation guidance it returns.'"
+
+[[mutation]]
+id = "uncontained-claims-contained"
+how = "沒有圍堵時仍照有圍堵的句子講"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts"
+old = "        contained: false,\n"
+new = "        contained: true,\n"
+
+[[mutation]]
+id = "contained-says-uncontained"
+how = "有圍堵時照沒有圍堵的句子講，沒指名可寫根"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts"
+old = "      contained: true,\n"
+new = "      contained: false,\n"
+
+[[mutation]]
+id = "shipped-list-drops-row"
+how = "出貨清單漏了 sandbox-policy 那一列"
+[[mutation.edits]]
+path = "harness/apps/harness/cordis.yml"
+old = "- id: sandbox-policy\n  name: '@nexus/plugin-sandbox-policy'\n"
+new = ""
+
+[[mutation]]
+id = "disabled-row-treated-as-intentional"
+how = "清單把這一列標成 disabled 時當成使用者刻意關掉，不做圍堵必備檢查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "if (workspaceRoot !== undefined && !(rowsMissing && kernelRowsPending)) {"
+new = "if (\n    workspaceRoot !== undefined &&\n    !(rowsMissing && kernelRowsPending) &&\n    !plugins.some((row) => row.id === 'sandbox-policy' && row.disabled === true)\n  ) {"
+
+[[mutation]]
+id = "absent-row-not-checked"
+how = "清單裡沒有這一列時當成這個組裝不需要它，不做圍堵必備檢查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "if (workspaceRoot !== undefined && !(rowsMissing && kernelRowsPending)) {"
+new = "if (\n    workspaceRoot !== undefined &&\n    !(rowsMissing && kernelRowsPending) &&\n    plugins.some((row) => row.id === 'sandbox-policy')\n  ) {"
+
+[[mutation]]
+id = "containment-check-ignores-workspace"
+how = "圍堵必備檢查忘了只在有 --workspace 時做"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "if (workspaceRoot !== undefined && !(rowsMissing && kernelRowsPending)) {"
+new = "if (!(rowsMissing && kernelRowsPending)) {"
+
+[[mutation]]
+id = "backend-mode-snapshot"
+how = "backend 建構時就把來源讀成固定值"
+[[mutation.edits]]
+path = "harness/apps/harness/src/contained-backend.ts"
+old = "this.resolveMode = typeof mode === 'function' ? mode : (): SandboxMode => mode;"
+new = "const first = typeof mode === 'function' ? mode() : mode;\n    this.resolveMode = (): SandboxMode => first;"
+
+[[mutation]]
+id = "backend-ignores-literal-mode"
+how = "只認函式形式的 mode，字面值被丟掉用預設"
+[[mutation.edits]]
+path = "harness/apps/harness/src/contained-backend.ts"
+old = "const mode = options.mode ?? 'workspace-write';"
+new = "const mode = typeof options.mode === 'function' ? options.mode : 'workspace-write';"
+
+[[mutation]]
+id = "sandbox-without-workspace-accepted"
+how = "漏了「--sandbox 要配 --workspace」的檢查"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "  if (workspace === undefined) {\n    throw new Error(\n      `--sandbox 要配"
+new = "  if (workspace === undefined && raw === '') {\n    throw new Error(\n      `--sandbox 要配"
+
+[[mutation]]
+id = "unknown-mode-falls-back"
+how = "認不得的模式名靜靜當成預設"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "  if (!isSandboxMode(mode)) {\n    throw new Error("
+new = "  if (!isSandboxMode(mode)) return 'workspace-write';\n  if (!isSandboxMode(mode)) {\n    throw new Error("
+
+[[mutation]]
+id = "serve-drops-sandbox-flag"
+how = "serve 解析完沒把 --sandbox 帶出去"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "    ...(sandbox !== undefined && { sandbox }),\n"
+new = ""
+
+[[mutation]]
+id = "parse-defaults-workspace-write"
+how = "沒給 --sandbox 時解析器自己填預設值"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "): SandboxMode | undefined {\n  if (raw === undefined) return undefined;"
+new = "): SandboxMode | undefined {\n  if (raw === undefined) return workspace === undefined ? undefined : 'workspace-write';"
+
+[[proof]]
+id = "po-1"
+test = "ts:src/sandbox-policy.test.ts > 模型知不知道自己在哪一格 > 掛了 --workspace 的組裝會講，而且用工具收的位址指名可寫根：`/`，不給主機路徑"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts:38"
+behavior = "給模型的政策句用工具收的位址 /，不給主機路徑"
+mutation = "prompt-appends-host-root"
+why = "prompt 多了主機路徑，not.toContain(root) 紅"
+at = "src/sandbox-policy.test.ts:80"
+asserts = 4
+proved = "第 3 個：prompt 裡沒有主機路徑"
+
+[[proof]]
+id = "po-2"
+test = "ts:src/sandbox-policy.test.ts > 模型知不知道自己在哪一格 > 句子教的位址，backend 真的收：`/` 開頭落在可寫根，主機路徑落成巢狀"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts:34"
+behavior = "主機路徑傳進去當成根底下的子路徑"
+mutation = "fence-strips-host-root"
+why = "host.txt 落在根下而不是巢狀，讀得到，rejects 紅"
+at = "src/sandbox-policy.test.ts:93"
+asserts = 3
+proved = "第 3 個：根下沒有 host.txt"
+
+[[proof]]
+id = "po-3"
+test = "ts:src/sandbox-policy.test.ts > 模型知不知道自己在哪一格 > --sandbox read-only 講的是 read-only 那一段，而且叫模型不要先拒絕"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts:19"
+behavior = "read-only 那句叫模型不要先拒絕"
+mutation = "readonly-drops-no-refuse"
+why = "prompt 少了 Do not refuse 那句"
+at = "src/sandbox-policy.test.ts:102"
+asserts = 3
+proved = "第 2 個：有 Do not refuse"
+
+[[proof]]
+id = "po-4"
+test = "ts:src/sandbox-policy.test.ts > 模型知不知道自己在哪一格 > 沒有 --workspace 照樣講那一句政策，但不宣稱有誰在擋，也不長出 /sandbox"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts:55"
+behavior = "沒有圍堵時的政策句不宣稱圍堵"
+mutation = "uncontained-claims-contained"
+why = "句子變成指名工作區根的版本，toContain 沒圍堵版紅"
+at = "src/sandbox-policy.test.ts:110"
+asserts = 5
+proved = "第 1 個：講的是沒圍堵那一句"
+
+[[proof]]
+id = "po-5"
+test = "ts:src/sandbox-policy.test.ts > 模型知不知道自己在哪一格 > 有 --workspace 與沒有，句子差在哪一格而不是在說不說"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts:116"
+behavior = "只有有圍堵時句子指名可寫根"
+mutation = "contained-says-uncontained"
+why = "有 workspace 卻講沒圍堵版，第一個 toContain 紅"
+at = "src/sandbox-policy.test.ts:123"
+asserts = 2
+proved = "第 1 個：有圍堵講指名根的版本"
+
+[[proof]]
+id = "po-6"
+test = "ts:src/sandbox-policy.test.ts > sandbox-policy 是清單上的一列（#669） > 出貨清單上真的有這一列"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts:51"
+behavior = "sandbox-policy 是 cordis.yml 的一列"
+mutation = "shipped-list-drops-row"
+why = "清單裡找不到這個 id"
+at = "src/sandbox-policy.test.ts:144"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "po-7"
+test = "ts:src/sandbox-policy.test.ts > sandbox-policy 是清單上的一列（#669） > 有 --workspace 而這一列disabled：起不來，訊息指名是哪一列"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts:62"
+behavior = "有圍堵時這一列被關掉，組裝起不來並指名這一列"
+mutation = "disabled-row-treated-as-intentional"
+why = "disabled 的清單跳過檢查，組裝成功；absent 那份清單裡沒有列，照舊拋"
+at = "src/sandbox-policy.test.ts:152"
+asserts = 1
+proved = "唯一的斷言"
+feature = "disabled：列還在清單上但關著"
+literal_note = "plugins 那一列的 id 是產品自己的列名，檢查要靠它認出列"
+
+[[proof]]
+id = "po-8"
+test = "ts:src/sandbox-policy.test.ts > sandbox-policy 是清單上的一列（#669） > 有 --workspace 而這一列absent：起不來，訊息指名是哪一列"
+origin = "docs/reference/plugins.md:77"
+behavior = "有圍堵時清單沒有這一列，組裝起不來並指名這一列"
+mutation = "absent-row-not-checked"
+why = "absent 的清單跳過檢查，組裝成功；disabled 的列仍在清單上，照舊拋"
+at = "src/sandbox-policy.test.ts:152"
+asserts = 1
+proved = "唯一的斷言"
+feature = "absent：清單裡沒有這一列"
+literal_note = "plugins 那一列的 id 是產品自己的列名，檢查要靠它認出列"
+
+[[proof]]
+id = "po-9"
+test = "ts:src/sandbox-policy.test.ts > sandbox-policy 是清單上的一列（#669） > 沒有 --workspace 時關掉這一列是合法的：起得來，只是少了那一句"
+origin = "docs/reference/plugins.md:66"
+behavior = "沒有 --workspace 時可以關掉這一列，照樣起得來"
+mutation = "containment-check-ignores-workspace"
+why = "沒圍堵的組裝也要求服務，createCliAgent 拋"
+at = "src/sandbox-policy.test.ts:157"
+asserts = 1
+proved = "起得來（createCliAgent 不拋）"
+at_note = "紅在組裝本身拋錯，這條驗的就是起得來"
+
+[[proof]]
+id = "po-10"
+test = "ts:src/sandbox-policy.test.ts > fence 讀的是來源不是快照 > 同一顆 backend，來源換一格，下一次呼叫就照新的那一格判"
+origin = "harness/apps/harness/src/contained-backend.ts:440"
+behavior = "給函式就是每次呼叫重新解析模式"
+mutation = "backend-mode-snapshot"
+why = "換成 read-only 之後仍照舊那格放行，沒有 error"
+at = "src/sandbox-policy.test.ts:190"
+asserts = 4
+proved = "第 2 個：第二次寫被擋"
+
+[[proof]]
+id = "po-11"
+test = "ts:src/sandbox-policy.test.ts > fence 讀的是來源不是快照 > 給字面值等於給一個恆定的來源"
+origin = "harness/apps/harness/src/contained-backend.ts:441"
+behavior = "給字面值等於恆定的來源"
+mutation = "backend-ignores-literal-mode"
+why = "danger-full-access 被丟掉，讀到 workspace-write"
+at = "src/sandbox-policy.test.ts:199"
+asserts = 1
+proved = "唯一的斷言"
+
+[[proof]]
+id = "po-12"
+test = "ts:src/sandbox-policy.test.ts > --sandbox 的解析 > 沒配 --workspace 就拋——那個組合底下這個模式一個位元組都影響不到"
+origin = "harness/apps/harness/src/assembly-root.ts:293"
+behavior = "--sandbox 沒配 --workspace 就拋"
+mutation = "sandbox-without-workspace-accepted"
+why = "不拋了"
+at = "src/sandbox-policy.test.ts:205"
+asserts = 2
+proved = "第 1 個：CLI 拋"
+
+[[proof]]
+id = "po-13"
+test = "ts:src/sandbox-policy.test.ts > --sandbox 的解析 > 認不得的模式名要拋，不能靜靜當成 workspace-write"
+origin = "harness/apps/harness/src/assembly-root.ts:298"
+behavior = "認不得的模式名要拋"
+mutation = "unknown-mode-falls-back"
+why = "readonly 被當成預設收下"
+at = "src/sandbox-policy.test.ts:210"
+asserts = 2
+proved = "第 1 個：CLI 拋"
+literal_note = "改壞填的是產品的預設模式名，名稱講的就是靜靜當成它"
+
+[[proof]]
+id = "po-14"
+test = "ts:src/sandbox-policy.test.ts > --sandbox 的解析 > 兩個入口收下同一個值"
+origin = "harness/apps/harness/src/assembly-root.ts:301"
+behavior = "cli 與 serve 兩個入口收下同一個值"
+mutation = "serve-drops-sandbox-flag"
+why = "serve 解出 undefined"
+at = "src/sandbox-policy.test.ts:216"
+asserts = 2
+proved = "第 2 個：serve 拿到 read-only"
+
+[[proof]]
+id = "po-15"
+test = "ts:src/sandbox-policy.test.ts > --sandbox 的解析 > 沒給就是不給——預設留給 backend 決定"
+origin = "harness/apps/harness/src/assembly-root.ts:307"
+behavior = "沒給 --sandbox 時解析結果是 undefined"
+mutation = "parse-defaults-workspace-write"
+why = "解出 workspace-write"
+at = "src/sandbox-policy.test.ts:222"
+asserts = 1
+proved = "唯一的斷言"
