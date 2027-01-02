@@ -125,8 +125,8 @@ id = "log-seq-restarts-each-turn"
 how = "日誌的 seq 從上一個 turn/end 之後重新起算，變成每一輪各自編號"
 [[mutation.edits]]
 path = "harness/packages/nexus-core/src/session-log.ts"
-old = "      seq: SessionSeq(this.#events.length),"
-new = "      seq: SessionSeq(this.#events.length - (this.#events.findLastIndex((e) => e.type === 'turn/end') + 1)),"
+old = "      seq: SessionSeq(this.#events.length),\n      time: Date.now(),\n      data: snapshot,"
+new = "      seq: SessionSeq(this.#events.length - (this.#events.findLastIndex((e) => e.type === 'turn/end') + 1)),\n      time: Date.now(),\n      data: snapshot,"
 
 [[proof]]
 id = "ts14-007"
