@@ -93,8 +93,8 @@ new = "ledger.open.clear();"
 [[proof]]
 id = "ap-2"
 test = "rs:host/src/lib.rs > composition::approval_port::tests::a_disconnected_leaf_takes_its_judgements_with_it"
-origin = "none"
-origin_note = "檔頭第 8 行只寫閘門鏈在葉子斷線時全丟，沒寫帳本裡判過的紀錄；docs/ 也沒有"
+origin = "docs/internals/process-model.md:201"
+origin_note = "這一行寫對話行程重起後補寫的也會被記成對不上，也就是斷線前判過的不留；檔頭只寫閘門鏈全丟"
 behavior = "葉子斷線，它判過的紀錄一起丟掉"
 mutation = "ap-disconnect-keeps-judged"
 why = "斷線後舊的判斷還在，asked 用得掉它、回 None"
@@ -280,7 +280,7 @@ behavior = "葉子斷線時問題簿清空，舊問題的回答算過期"
 mutation = "md-lost-leaf-keeps-questions"
 why = "問題還在簿子裡，回答第一題回 Repeated 而不是 Stale"
 at = "host/src/composition/mod.rs:853"
-asserts = 6
+asserts = 5
 rows = 2
 proved = "迴圈第 1 筆：斷線後舊問題的回答是 Stale"
 
@@ -321,7 +321,7 @@ behavior = "三筆不明的回條准三行，一筆一行"
 mutation = "oc-lines-zipped"
 why = "只有一個 current，配完只剩第一筆答案，後兩行沒有對應的回條"
 at = "host/src/composition/outcome_choice.rs:394"
-asserts = 3
+asserts = 1
 proved = "第 2、3 行收得下"
 at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
 
@@ -341,7 +341,7 @@ behavior = "一題的每個 current 各准寫一次"
 mutation = "oc-one-line-uses-whole-receipt"
 why = "寫了 current 9 那一行整張回條就沒了，current 10 那一行被拒"
 at = "host/src/composition/outcome_choice.rs:406"
-asserts = 3
+asserts = 1
 proved = "第二個 current 那一行收得下"
 at_note = "這一行的 `.unwrap()` 就是驗「另一個 current 也收得下」"
 
@@ -361,7 +361,7 @@ behavior = "回條可以好幾張一起等；用完的讓出位子，不把還�
 mutation = "oc-empty-receipts-stay"
 why = "空殼累積到 256 張，最早那張還沒寫的回條被擠掉"
 at = "host/src/composition/outcome_choice.rs:424"
-asserts = 3
+asserts = 0
 proved = "300 張用掉之後最早那張還寫得進去"
 rows = 300
 at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
@@ -401,7 +401,7 @@ behavior = "葉子要寫的那一行要跟回條組出來的一模一樣才收"
 mutation = "oc-match-receipt-keys-only"
 why = "多一格 `note` 的那一行被收下，`expect_err` 拿到 Ok"
 at = "host/src/composition/outcome_choice.rs:483"
-asserts = 7
+asserts = 3
 proved = "表格裡 \"extra\" 那一筆"
 rows = 18
 at_note = "`expect_err` 就是驗「這一批要被拒」的那一步"
@@ -422,7 +422,7 @@ behavior = "核不過的一批整批拒收，一行都不寫下去"
 mutation = "oc-refused-batch-still-written"
 why = "被拒的批寫進磁碟，\"none\" 那份的目錄出現了"
 at = "host/src/composition/outcome_choice.rs:535"
-asserts = 3
+asserts = 1
 proved = "被拒的那幾份日誌都沒有落盤"
 rows = 6
 
@@ -442,16 +442,16 @@ behavior = "對話自己的日誌（含分叉出來的）收選擇，子代理�
 mutation = "oc-fork-counts-as-child"
 why = "分叉出來的對話被當成子代理，抄來的那一行被拒"
 at = "host/src/composition/outcome_choice.rs:566"
-asserts = 3
+asserts = 1
 proved = "分叉出來的對話收得下"
 at_note = "這一行的 `.unwrap()` 就是驗「分叉出來的對話收得下」"
 
 [[mutation]]
-id = "oc-disconnect-sends-no-reset"
-how = "`LogPort::disconnected` 只加代數，沒有叫寫入執行緒重設"
+id = "oc-reset-keeps-receipts"
+how = "寫入執行緒重設時漏了清掉回條"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
-old = "        let _ = self.jobs.send(Job::Reset);\n"
+old = "                        self.receipts.disconnected();\n"
 new = ""
 
 [[proof]]
@@ -459,8 +459,8 @@ id = "oc-8"
 test = "rs:host/src/lib.rs > composition::outcome_choice::tests::a_gone_leaf_takes_its_receipts_with_it"
 origin = "none"
 behavior = "葉子斷線，還沒寫的回條一起丟掉"
-mutation = "oc-disconnect-sends-no-reset"
-why = "寫入執行緒的回條沒清，新日誌照收"
+mutation = "oc-reset-keeps-receipts"
+why = "斷線後回條沒清，新日誌照收"
 at = "host/src/composition/outcome_choice.rs:576"
 asserts = 0
 proved = "唯一的 `refused`"
@@ -484,7 +484,7 @@ behavior = "整批都收才用掉回條；被核准閘門擋下的批不用掉"
 mutation = "oc-consume-before-gate"
 why = "第一批被閘門擋下時回條已經用掉，之後合法的那一批也被拒"
 at = "host/src/composition/outcome_choice.rs:595"
-asserts = 1
+asserts = 0
 proved = "被拒過兩批之後同一行仍收得下"
 at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
 
@@ -504,7 +504,7 @@ behavior = "分叉時從來源日誌原樣抄來的行要收"
 mutation = "oc-compare-processed-data"
 why = "原樣抄來的行跟少了 interruptId 的 data 不相等，被拒"
 at = "host/src/composition/outcome_choice.rs:610"
-asserts = 5
+asserts = 1
 proved = "分叉的第一批抄來源的行收得下"
 rows = 3
 at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
@@ -525,7 +525,7 @@ behavior = "callId 有落單代理對時，葉子照收到的寫或照原樣寫�
 mutation = "oc-fold-unknown-only"
 why = "`current.callId` 換成幾個 U+FFFD 不同就配不到"
 at = "host/src/composition/outcome_choice.rs:691"
-asserts = 6
+asserts = 5
 proved = "回條與行的寫法不同的那幾筆收得下"
 rows = 6
 at_note = "這一行的 `.unwrap()` 就是驗「這一批要收」"
@@ -617,11 +617,19 @@ rows = 7
 
 [[mutation]]
 id = "qs-4-m"
-how = "同一份回答第二次到時又回 Recorded"
+how = "收回答時比對中斷編號：同一題從另一顆中斷答，當成過期"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
-old = "Some(first) if *first == choices => UnknownOutcome::Repeated,"
-new = "Some(first) if *first == choices => UnknownOutcome::Recorded,"
+old = "    choices: Option<Vec<Choice>>,\n}"
+new = "    choices: Option<Vec<Choice>>,\n    answered_from: Option<Vec<u8>>,\n}"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "            choices: None,\n        });"
+new = "            choices: None,\n            answered_from: None,\n        });"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/questions.rs"
+old = "result: found.map_or(UnknownOutcome::Stale, |question| question.settle(answers)),"
+new = "result: found.map_or(UnknownOutcome::Stale, |question| {\n                let from = question.answered_from.get_or_insert_with(|| _interrupt_id.to_vec());\n                if from.as_slice() != _interrupt_id {\n                    return UnknownOutcome::Stale;\n                }\n                question.settle(answers)\n            }),"
 
 [[proof]]
 id = "qs-4"
@@ -629,9 +637,9 @@ test = "rs:host/src/lib.rs > composition::questions::tests::the_same_answer_from
 origin = "harness/native/sandbox-spawner/host/src/composition/questions.rs:110"
 behavior = "不記中斷編號：從哪一顆中斷答都是同一題，同一份第二次是 Repeated"
 mutation = "qs-4-m"
-why = "第二顆中斷送同一份拿到 Recorded。回答裡本來就不比中斷編號，要分中斷的錯得另加紀錄，所以改壞落在「同一份是重複」這一半"
+why = "第二顆中斷送同一份拿到 Stale，該是 Repeated"
 at = "host/src/composition/questions.rs:324"
-asserts = 3
+asserts = 2
 proved = "第 2 個：另一顆中斷是 Repeated"
 
 [[mutation]]
@@ -787,7 +795,7 @@ behavior = "滿了丟最早開的那一題答過的"
 mutation = "qs-12-m"
 why = "丟掉的是第 7 題，第 3 題還在"
 at = "host/src/composition/questions.rs:487"
-asserts = 7
+asserts = 8
 proved = "最早開的答過題被丟掉"
 
 [[note]]
@@ -895,7 +903,7 @@ why = "`connect` 擋住，30 秒內沒有回來"
 at = "host/src/composition/forward.rs:483"
 asserts = 2
 proved = "connect 不擋住"
-at_note = "`recv_timeout(…).expect(\"connect 擋住了\")` 就是驗「馬上回」"
+at_note = "`recv_timeout(…).expect(\"connect 擋住了\")` 就是驗「馬上回」。不加 `--narrow` 跑整個模組會逾時（300 秒）、沒有結果"
 
 [[mutation]]
 id = "fw-6-m"
@@ -942,8 +950,8 @@ id = "fw-8-m"
 how = "連之前沒檢查路徑長度，交給 rustix"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
-old = "    if std::os::unix::net::SocketAddr::from_pathname(path).is_err() {"
-new = "    if std::os::unix::net::SocketAddr::from_pathname(path).is_err() && path.as_os_str().len() > 200 {"
+old = "    if std::os::unix::net::SocketAddr::from_pathname(path).is_err() {\n        return Err(std::io::Error::new(\n            std::io::ErrorKind::InvalidInput,\n            too_long,\n        ));\n    }\n"
+new = "    let _ = too_long;\n"
 
 [[proof]]
 id = "fw-8"
@@ -994,8 +1002,9 @@ behavior = "不管哪一種結果，決定過就用掉那張核准"
 mutation = "ag-2-m"
 why = "取消過的 `a` 之後還能 `allowed-once`"
 at = "host/src/composition/approval_gate.rs:265"
-asserts = 6
+asserts = 5
 proved = "第 2 個：取消之後不能再放行"
+origin_note = "這一行只寫 `allowed-once` 時同一個 `id` 還沒用掉，沒明寫「哪一種結果都算用掉」"
 
 [[mutation]]
 id = "ag-3-m"
@@ -1038,11 +1047,11 @@ proved = "第 2 個"
 
 [[mutation]]
 id = "ag-5-m"
-how = "不是受管事件的行沒有略過，當成決定往下核"
+how = "不是受管事件的行只略過空行，其他當成決定往下核"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
 old = "                None => continue,\n"
-new = "                None => {}\n"
+new = "                None if line.is_empty() => continue,\n                None => {}\n"
 
 [[proof]]
 id = "ag-5"
@@ -1178,6 +1187,7 @@ asserts = 3
 proved = "`linked` 目錄那一筆"
 rows = 7
 at_note = "`unwrap_err()` 就是驗「這個來源要被拒」"
+origin_note = "這一行只寫來源讀不到時分叉失敗，沒寫符號連結"
 
 [[mutation]]
 id = "ag-12-m2"
@@ -1235,7 +1245,7 @@ behavior = "帶 `delegation` 的 `approval/policy` 只能是 `never`"
 mutation = "ag-14-m"
 why = "委派而 `ask` 的事件被收下"
 at = "host/src/composition/approval_gate.rs:553"
-asserts = 6
+asserts = 7
 proved = "委派 ask 那一筆"
 rows = 39
 at_note = "`unwrap_err()` 在測試自己的 `refused` 閉包裡，就是驗「這個值要被拒」"
@@ -1366,22 +1376,21 @@ new = "    set_nonblocking(&fd)?;\n    rustix::net::connect"
 [[proof]]
 id = "hl-1"
 test = "rs:host/src/lib.rs > composition::host_link::tests::the_connected_fd_is_nonblocking_and_close_on_exec"
-origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:440"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:111"
 behavior = "連宿主的 fd 是非阻塞、close-on-exec"
 mutation = "hl-1-m"
 why = "`FD_CLOEXEC` 沒設上"
 at = "host/src/composition/host_link.rs:452"
 asserts = 2
 proved = "第 2 個：有 FD_CLOEXEC"
-origin_note = "close-on-exec 只寫在這條測試自己的註解，檔頭與 docs/ 沒寫"
 
 [[mutation]]
 id = "hl-2-m"
 how = "連之前沒檢查路徑長度，交給 rustix"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
-old = "    if std::os::unix::net::SocketAddr::from_pathname(path).is_err() {"
-new = "    if std::os::unix::net::SocketAddr::from_pathname(path).is_err() && path.as_os_str().len() > 200 {"
+old = "    if std::os::unix::net::SocketAddr::from_pathname(path).is_err() {\n        return Err(std::io::Error::new(\n            std::io::ErrorKind::InvalidInput,\n            too_long,\n        ));\n    }\n"
+new = "    let _ = too_long;\n"
 
 [[proof]]
 id = "hl-2"
@@ -1458,8 +1467,8 @@ id = "hl-6-m"
 how = "漏了檢查編出來超過一框"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
-old = "if bytes.len() > MAX_FRAME {"
-new = "if bytes.len() > MAX_FRAME * 2 {"
+old = "        if bytes.len() > MAX_FRAME {\n            return Err(HostSendError::TooLarge);\n        }\n        self.next_id += 1;"
+new = "        self.next_id += 1;"
 
 [[proof]]
 id = "hl-6"
@@ -1621,14 +1630,13 @@ new = "}) if self.in_flight.contains(&id) => {"
 [[proof]]
 id = "hl-16"
 test = "rs:host/src/lib.rs > composition::host_link::tests::host_frames_only_count_for_the_clients_own_calls_in_flight_and_a_result_counts_once"
-origin = "none"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:8"
 behavior = "一個呼叫的結果只算一次，之後的框不再成事件"
 mutation = "hl-16-m"
 why = "第二份結果與之後的塊也交成事件"
 at = "host/src/composition/host_link.rs:976"
 asserts = 6
 proved = "第 3 個：只有兩筆事件"
-origin_note = "host_link.rs 的註解與 docs/ 都沒寫一個呼叫的結果只算一次"
 
 [[mutation]]
 id = "hl-17-m"
@@ -1672,43 +1680,46 @@ rows = 2
 origin_note = "host_link.rs:86 只寫消化不了時不讀宿主送來的，沒寫問候階段不受影響"
 
 [[mutation]]
-id = "hl-12-m3"
-how = "被隔離後 `deadline` 還要人醒來"
+id = "hl-12-m4"
+how = "被 `quarantined` 拒絕當成一般拒絕：退避後重連"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
-old = "            State::Up { .. } | State::Quarantined => None,"
-new = "            State::Up { .. } => None,\n            State::Quarantined => Some(Instant::now()),"
+old = "                self.state = State::Quarantined;"
+new = "                self.retry_later(reason.to_string(), now);"
 
 [[proof]]
 id = "hl-12"
 test = "rs:host/src/lib.rs > composition::host_link::tests::a_quarantine_before_or_after_the_hello_stops_the_link_for_good"
 origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:7"
-behavior = "隔離後沒有要醒來的時刻"
-mutation = "hl-12-m3"
-why = "隔離後 deadline 有值"
-at = "host/src/composition/host_link.rs:822"
+behavior = "被隔離後不再連"
+mutation = "hl-12-m4"
+why = "隔離後又重連了 1 次，該是 0 次"
+at = "host/src/composition/host_link.rs:818"
 asserts = 0
-proved = "無：斷言全在 `quarantine_stops` 裡"
-at_note = "這條自己沒有斷言"
+proved = "`quarantine_stops` 裡「重連次數是 0」那個斷言"
+at_note = "這條自己沒有斷言，檢查寫在 `quarantine_stops`；:818 是測試走進去的那一行"
+top = "host/src/composition/host_link.rs:799"
 
 [[mutation]]
-id = "hl-14-m3"
-how = "被 `retry_later` 拒絕後把下一次重連排到很久以後"
+id = "hl-14-m2"
+how = "第一次被拒之後把 token 丟了，之後不再連"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
 old = "RejectCode::RetryLater => self.drop_link(format!(\"宿主拒絕這條連線：{reason}\"), now),"
-new = "RejectCode::RetryLater => { self.drop_link(format!(\"宿主拒絕這條連線：{reason}\"), now); self.state = State::Idle { at: now + HELLO_WAIT * 10 }; }"
+new = "RejectCode::RetryLater => { self.drop_link(format!(\"宿主拒絕這條連線：{reason}\"), now); self.token = None; }"
 
 [[proof]]
 id = "hl-14"
 test = "rs:host/src/lib.rs > composition::host_link::tests::a_retry_later_keeps_reconnecting_until_the_identity_arrives"
 origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:5"
 behavior = "一般拒絕只退避重連"
-mutation = "hl-14-m3"
-why = "下一次問候等不到"
-at = "host/src/composition/host_link.rs:882"
+mutation = "hl-14-m2"
+why = "拒絕後沒有下一次連線，`pump` 等不到下一次問候"
+at = "host/src/composition/host_link.rs:858"
 asserts = 1
-proved = "唯一的斷言"
+proved = "`pump` 的「等不到」：重連有繼續。`ups() == 2` 那個斷言走不到，沒證明到"
+top = "host/src/composition/host_link.rs:434"
+at_note = "斷言在 `pump` 裡；:858 是測試走進去的那一行"
 
 [[note]]
 run = "rs-01-0080"
@@ -1853,14 +1864,15 @@ why = "`tools:A` 停在核准那一筆沒列，第 3 行不存在"
 at = "host/src/composition/unknown_calls.rs:1935"
 asserts = 2
 proved = "第 2 個：A 那一筆有列"
+at_note = "紅的是索引超界：清單少了 A 那一筆，`said[2]` 不存在，就是這個斷言要驗的「A 有列」"
 
 [[mutation]]
 id = "uc-7-m"
 how = "讀過的子代理重開時又從磁碟整份重讀"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs"
-old = "            .is_some_and(|log| log.subagent && !log.unreadable)"
-new = "            .is_some_and(|log| log.subagent && log.unreadable)"
+old = "            .is_some_and(|log| log.subagent && !log.unreadable)\n        {\n            return Vec::new();\n        }"
+new = "            .is_some_and(|log| log.subagent && !log.unreadable)\n        {\n            return self.load(layout, id);\n        }"
 
 [[proof]]
 id = "uc-7"
@@ -1884,14 +1896,14 @@ new = "            .is_some_and(|log| log.subagent)"
 [[proof]]
 id = "uc-8"
 test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_subagent_whose_log_became_readable_is_read_when_it_is_opened"
-origin = "none"
+origin = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs:294"
 behavior = "之前讀不到的子代理，打開時重新讀"
 mutation = "uc-8-m"
 why = "之前那一筆沒讀進來"
 at = "host/src/composition/unknown_calls.rs:1961"
 asserts = 1
 proved = "唯一的斷言"
-origin_note = "unknown_calls.rs 的註解與 docs/internals/mcp-host.md〈結果不明的呼叫〉都沒寫這一點"
+origin_note = "這一行寫接著寫的日誌從磁碟讀；哪些情況略過重讀沒有另外的註解"
 
 [[mutation]]
 id = "uc-9-m"
@@ -2000,13 +2012,14 @@ new = "let mut escaped = text.chars();"
 [[proof]]
 id = "uc-14"
 test = "rs:host/src/lib.rs > composition::unknown_calls::tests::what_is_printed_is_escaped_and_short_and_has_no_arguments"
-origin = "docs/internals/mcp-host.md:293"
+origin = "none"
 behavior = "印出來的字串跳脫、截短，不帶參數"
 mutation = "uc-14-m"
 why = "控制字元原樣印出"
 at = "host/src/composition/unknown_calls.rs:2029"
 asserts = 4
 proved = "第 2 個：沒有控制字元"
+origin_note = "docs/internals/mcp-host.md:293 只寫不帶參數與 server 的訊息，沒寫跳脫，而這次證明的正是跳脫；截短寫在 unknown_calls.rs:26（`SHOWN`）"
 
 [[mutation]]
 id = "uc-15-m"
@@ -2046,6 +2059,7 @@ why = "被拒絕那一筆沒列，第 3 行不存在"
 at = "host/src/composition/unknown_calls.rs:2058"
 asserts = 2
 proved = "第 2 個"
+at_note = "紅的是索引超界：清單少了被拒絕那一筆，`said[2]` 不存在，就是這個斷言要驗的「那一筆有列」"
 
 [[mutation]]
 id = "uc-17-m"
@@ -2077,14 +2091,14 @@ new = "            .is_some_and(|log| !log.unreadable)"
 [[proof]]
 id = "uc-18"
 test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_conversation_opened_again_is_read_again"
-origin = "none"
+origin = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs:294"
 behavior = "主對話的日誌重開時重讀磁碟"
 mutation = "uc-18-m"
 why = "重開什麼都沒印"
 at = "host/src/composition/unknown_calls.rs:2085"
 asserts = 3
 proved = "第 1 個：重讀印兩行"
-origin_note = "unknown_calls.rs 的註解與 docs/internals/mcp-host.md〈結果不明的呼叫〉都沒寫這一點"
+origin_note = "這一行寫接著寫的日誌從磁碟讀；主對話每次重開都重讀沒有另外的註解"
 
 [[mutation]]
 id = "uc-19-m"
@@ -2097,14 +2111,13 @@ new = "if !tail.is_empty() {"
 [[proof]]
 id = "uc-19"
 test = "rs:host/src/lib.rs > composition::unknown_calls::tests::a_torn_last_line_is_not_a_broken_log"
-origin = "none"
+origin = "harness/native/sandbox-spawner/host/src/session_log/verdict.rs:156"
 behavior = "寫一半的最後一行不算壞"
 mutation = "uc-19-m"
 why = "整份算不出來，只印一行"
 at = "host/src/composition/unknown_calls.rs:2103"
 asserts = 1
 proved = "唯一的斷言"
-origin_note = "unknown_calls.rs 的註解與 docs/internals/mcp-host.md〈結果不明的呼叫〉都沒寫這一點"
 
 [[mutation]]
 id = "uc-20-m"
@@ -2156,7 +2169,7 @@ new = "let found = self.found.clone();"
 [[proof]]
 id = "uc-22"
 test = "rs:host/src/lib.rs > composition::unknown_calls::tests::what_was_printed_is_not_printed_again_and_a_long_batch_is_cut"
-origin = "docs/internals/mcp-host.md:289"
+origin = "harness/native/sandbox-spawner/host/src/composition/unknown_calls.rs:370"
 behavior = "印過的不再印"
 mutation = "uc-22-m"
 why = "第二次又印同一筆"
