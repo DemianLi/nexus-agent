@@ -1032,3 +1032,15 @@ asserts = 3
 proved = "「解碼不 panic」"
 top = "host/src/pair_protocol.rs:269"
 at_note = "這條測的就是不 panic：紅在呼叫解碼的那一行，panic 在產品裡"
+
+[[note]]
+run = "rs-02-0037"
+why = "紅了（產品裡 panic，回溯走到測試的呼叫行），但工具把 host 套件回溯裡的路徑記成 `src/…`、少了 `host/`，對不回測試的行，`at` 是空的。三種看得見 panic 的改壞（pp-12、pp-12b、pp-12c）都一樣，留給覆核的人"
+
+[[note]]
+run = "rs-02-0038"
+why = "紅了（產品裡 panic，回溯走到測試的呼叫行），但工具把 host 套件回溯裡的路徑記成 `src/…`、少了 `host/`，對不回測試的行，`at` 是空的。三種看得見 panic 的改壞（pp-12、pp-12b、pp-12c）都一樣，留給覆核的人"
+
+[[note]]
+run = "rs-02-0039"
+why = "紅了（產品裡 panic，回溯走到測試的呼叫行），但工具把 host 套件回溯裡的路徑記成 `src/…`、少了 `host/`，對不回測試的行，`at` 是空的。三種看得見 panic 的改壞（pp-12、pp-12b、pp-12c）都一樣，留給覆核的人"
