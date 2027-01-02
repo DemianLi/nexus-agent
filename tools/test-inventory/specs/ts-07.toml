@@ -232,7 +232,7 @@ old = "/^[A-Za-z0-9]$/u.test(raw)"
 new = "/^[\\s\\S]$/u.test(raw)"
 
 [[proof]]
-id = "pt-known"
+id = "p-pt-known"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 手上知道的值不管長什麼樣都遮，網址編碼過的也遮"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "出處在測試用 fixture 的檔頭；docs/ 沒寫這份測試輸出的遮法"
@@ -252,7 +252,7 @@ old = "(?:nvapi|sk)-[\\w-]+"
 new = "(?:nvapi|sk)-\\w+"
 
 [[proof]]
-id = "pt-nvapi"
+id = "p-pt-nvapi"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：nvapi- 開頭"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -273,7 +273,7 @@ old = "(?:nvapi|sk)-"
 new = "(?:nvapi)-"
 
 [[proof]]
-id = "pt-sk"
+id = "p-pt-sk"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：sk- 開頭"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -294,7 +294,7 @@ old = "(?:Bearer|Basic) )[^\\s\"]+"
 new = "(?:Bearer|Basic) )[^\\s]+"
 
 [[proof]]
-id = "pt-bearer"
+id = "p-pt-bearer"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：Bearer"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -315,7 +315,7 @@ old = "(?:Bearer|Basic) )"
 new = "(?:Bearer) )"
 
 [[proof]]
-id = "pt-basic"
+id = "p-pt-basic"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：Basic"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -336,7 +336,7 @@ old = "[^/\\s]+(?=@)"
 new = "[^/\\s:]+(?=@)"
 
 [[proof]]
-id = "pt-urlcred"
+id = "p-pt-urlcred"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：網址裡的帳密"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -359,7 +359,7 @@ old = "[^\\s\"&]+/giu"
 new = "[^\\s\"]+/giu"
 
 [[proof]]
-id = "pt-query"
+id = "p-pt-query"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：網址的 query"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -380,7 +380,7 @@ old = "\"?[=:] ?\"?)"
 new = "[=:] ?\"?)"
 
 [[proof]]
-id = "pt-json"
+id = "p-pt-json"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：JSON 欄位"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -401,7 +401,7 @@ old = "token|secret|password"
 new = "token|password"
 
 [[proof]]
-id = "pt-secret"
+id = "p-pt-secret"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：secret 欄位"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -422,7 +422,7 @@ old = "[^\\s\"&]+/giu"
 new = "[^\\s\"&]+/gu"
 
 [[proof]]
-id = "pt-envvar"
+id = "p-pt-envvar"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：大寫的環境變數"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -443,7 +443,7 @@ old = "api_key|authorization|cookie"
 new = "api_key|cookie"
 
 [[proof]]
-id = "pt-auth"
+id = "p-pt-auth"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：authorization 標頭"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -470,7 +470,7 @@ old = "/((?:token|secret|password|api_key|authorization|cookie)\"?[=:] ?\"?)[^\\
 new = "/((?:token|secret|password|api_key|authorization|cookie)\"?[=:] ?\"?)[^\\s\"&]+/giu,\n  /((?:Bearer|Basic) )[^\\s\"]+/gu,"
 
 [[proof]]
-id = "pt-authbearer"
+id = "p-pt-authbearer"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：authorization 標頭帶 Bearer：值遮掉，多遮一個字"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -491,7 +491,7 @@ old = "authorization|cookie"
 new = "authorization"
 
 [[proof]]
-id = "pt-cookie"
+id = "p-pt-cookie"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：cookie 標頭"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -512,7 +512,7 @@ old = "[\\w-]+/gu,"
 new = "[\\w-]+/u,"
 
 [[proof]]
-id = "pt-two-keys"
+id = "p-pt-two-keys"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：一行兩個 key"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -533,7 +533,7 @@ old = "[^\\s\"]+/gu,"
 new = "[^\\s\"]+/u,"
 
 [[proof]]
-id = "pt-two-bearer"
+id = "p-pt-two-bearer"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：一行兩個 Bearer"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -554,7 +554,7 @@ old = "(?=@)/gu"
 new = "(?=@)/u"
 
 [[proof]]
-id = "pt-two-urls"
+id = "p-pt-two-urls"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：一行兩個網址"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -575,7 +575,7 @@ old = "[^\\s\"&]+/giu"
 new = "[^\\s\"&]+/iu"
 
 [[proof]]
-id = "pt-two-fields"
+id = "p-pt-two-fields"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不知道的值照形狀遮：一行兩個欄位"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:3"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -596,7 +596,7 @@ old = "(?:nvapi|sk)-[\\w-]+"
 new = "(?:(?:nvapi|sk)-[\\w-]+|\\d{5,})"
 
 [[proof]]
-id = "pt-keep-boot"
+id = "p-pt-keep-boot"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：[nexus-supervisor] 對話行程 4242 起了 30000 ms 還沒 ready，殺掉"
 origin = "none"
 origin_note = "fixture 與 docs/ 都沒寫哪些行要原樣留著"
@@ -611,7 +611,7 @@ asserts = 1
 proved = "唯一的斷言"
 
 [[proof]]
-id = "pt-keep-silent"
+id = "p-pt-keep-silent"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：[nexus-supervisor] 對話行程 4242 已經 15000 ms 沒有回報（壓住時停住的時間不算），殺掉"
 origin = "none"
 origin_note = "fixture 與 docs/ 都沒寫哪些行要原樣留著"
@@ -634,7 +634,7 @@ old = "(?:token|secret|password|api_key|authorization|cookie)\"?"
 new = "(?:token|secret|password|api_key|authorization|cookie|\\w+(?=\"))\"?"
 
 [[proof]]
-id = "pt-keep-json"
+id = "p-pt-keep-json"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：{\"role\":\"conversation\",\"thread\":\"thread-lag-2\",\"pid\":4242,\"cause\":\"stalled\",\"signal\":9}"
 origin = "none"
 origin_note = "fixture 檔頭只寫「不知道的照形狀遮」，沒寫哪些要原樣留著；docs/ 也沒寫"
@@ -655,7 +655,7 @@ old = "(\\b)(?:nvapi|sk)-"
 new = "()(?:nvapi|sk)-"
 
 [[proof]]
-id = "pt-keep-tokens"
+id = "p-pt-keep-tokens"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：[對話 4242] maxTokens: 4096, tokens=12, task-7"
 origin = "none"
 origin_note = "fixture 檔頭只寫「不知道的照形狀遮」，沒寫哪些要原樣留著；docs/ 也沒寫"
@@ -676,7 +676,7 @@ old = "\"?[=:] ?\"?)"
 new = "\"?[=:：] ?\"?)"
 
 [[proof]]
-id = "pt-keep-fullwidth"
+id = "p-pt-keep-fullwidth"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：NVIDIA_API_KEY：來自啟動環境"
 origin = "none"
 origin_note = "fixture 檔頭只寫「不知道的照形狀遮」，沒寫哪些要原樣留著；docs/ 也沒寫"
@@ -697,7 +697,7 @@ old = "[^/\\s]+(?=@)"
 new = "[^\\s]+(?=@)"
 
 [[proof]]
-id = "pt-keep-atpath"
+id = "p-pt-keep-atpath"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：http://127.0.0.1:80/a@b"
 origin = "none"
 origin_note = "fixture 檔頭只寫「不知道的照形狀遮」，沒寫哪些要原樣留著；docs/ 也沒寫"
@@ -718,7 +718,7 @@ old = "[^/\\s]+(?=@)"
 new = "[^/]+(?=@)"
 
 [[proof]]
-id = "pt-keep-atspace"
+id = "p-pt-keep-atspace"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 不是憑證的原樣留著：http://127.0.0.1:80 寄給 a@b"
 origin = "none"
 origin_note = "fixture 檔頭只寫「不知道的照形狀遮」，沒寫哪些要原樣留著；docs/ 也沒寫"
@@ -739,7 +739,7 @@ old = "redactReport(text, secrets).slice(-REPORT_TAIL_CHARS)"
 new = "redactReport(text.slice(-REPORT_TAIL_CHARS), secrets)"
 
 [[proof]]
-id = "pt-cut"
+id = "p-pt-cut"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 先遮再截：憑證跨在截斷點上也不留半截"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:38"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -759,7 +759,7 @@ old = "audit ?? '（沒讀到）'"
 new = "audit ?? ''"
 
 [[proof]]
-id = "pt-render"
+id = "p-pt-render"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 每台一段日誌、每個 home 一份稽核檔；沒讀到稽核檔就講"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:41"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -779,7 +779,7 @@ old = "return Object.values(refs).filter((value) => typeof value === 'string');"
 new = "return Object.values(refs).filter((value) => typeof value === 'string').slice(0, 1);"
 
 [[proof]]
-id = "pt-cred-all"
+id = "p-pt-cred-all"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 憑證檔：refs 的每個值"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:20"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -800,7 +800,7 @@ old = "return Object.values(refs).filter((value) => typeof value === 'string');"
 new = "return Object.values(refs) as string[];"
 
 [[proof]]
-id = "pt-cred-number"
+id = "p-pt-cred-number"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 憑證檔：值是數字的不收"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:20"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -821,7 +821,7 @@ old = "const refs = (parse(text) as { refs?: Record<string, unknown> } | null)?.
 new = "const doc = parse(text) as { refs?: Record<string, unknown> } | null;\n    if (doc && !doc.refs) return undefined;\n    const refs = doc?.refs ?? {};"
 
 [[proof]]
-id = "pt-cred-norefs"
+id = "p-pt-cred-norefs"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 憑證檔：沒有 refs"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:20"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -842,7 +842,7 @@ old = "| null)?.refs"
 new = "| null)!.refs"
 
 [[proof]]
-id = "pt-cred-empty"
+id = "p-pt-cred-empty"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 憑證檔：空的"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:20"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -863,7 +863,7 @@ old = "return undefined;\n  }"
 new = "return [];\n  }"
 
 [[proof]]
-id = "pt-cred-broken"
+id = "p-pt-cred-broken"
 test = "ts:src/per-thread-failure-report.test.ts > per-thread 失敗時印的內容 > 憑證檔：解不開"
 origin = "harness/apps/harness/src/per-thread-failure-report.fixture.ts:20"
 origin_note = "這個行為只寫在測試用的 fixture 檔頭與註解；docs/ 沒寫（它是 CI 失敗時印日誌的測試工具，不是產品）"
@@ -874,3 +874,127 @@ why = "回 [] 而不是 undefined，之後會照印沒遮的日誌"
 at = "src/per-thread-failure-report.test.ts:94"
 asserts = 1
 proved = "唯一的斷言"
+
+[[note]]
+run = "ts-07-0011"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0012"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0013"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0014"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0015"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0016"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0017"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0018"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0019"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0020"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0021"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0022"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0023"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0024"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0025"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0026"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0027"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0028"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0029"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0030"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0031"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0032"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0033"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0034"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0035"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0036"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0037"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0038"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0039"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0040"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
+
+[[note]]
+run = "ts-07-0041"
+why = "證明的 id 跟改壞的 id 撞名，check.py 不收；只改了證明的 id，改壞與預期不變，重跑"
