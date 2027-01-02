@@ -381,7 +381,7 @@ why = "apply 帶的世代是 2，begin 給的是 1"
 asserts = 5
 proved = "apply 的世代等於 begin 的世代"
 mutation = "apply-era-off-by-one"
-at = "host/tests/composition_kernel.rs:185"
+at = "host/tests/composition_kernel.rs:184"
 
 [[mutation]]
 id = "loading-row-counts-as-settled"
@@ -405,7 +405,7 @@ why = "apply 一送出就接著送 attach，葉子在回報前收到它"
 asserts = 3
 proved = "apply 回報之前沒有別的指令"
 mutation = "loading-row-counts-as-settled"
-at = "host/tests/composition_kernel.rs:215"
+at = "host/tests/composition_kernel.rs:217"
 at_note = "這一行是迴圈裡收到指令就 panic，就是「不該在這時送」的斷言"
 
 [[mutation]]
@@ -495,7 +495,7 @@ why = "dispose 一送出行程就結束了"
 asserts = 3
 proved = "300 ms 後行程還在"
 mutation = "first-sigterm-not-drained"
-at = "host/tests/composition_kernel.rs:322"
+at = "host/tests/composition_kernel.rs:318"
 
 [[mutation]]
 id = "second-sigterm-ignored"
@@ -519,7 +519,7 @@ why = "等滿 5 秒時限才結束"
 asserts = 4
 proved = "結束時間短於收尾上限"
 mutation = "second-sigterm-ignored"
-at = "host/tests/composition_kernel.rs:353"
+at = "host/tests/composition_kernel.rs:349"
 
 [[mutation]]
 id = "bad-tree-exit-1"
@@ -632,27 +632,31 @@ mutation = "spec-cache-never-reused"
 at = "host/tests/composition_kernel.rs:596"
 
 [[mutation]]
-id = "old-disposed-before-new"
-how = "提交時就先收舊列，不等候選起來"
+id = "old-disposed-before-candidate-mounts"
+how = "提交時先要求收掉被換掉的舊列，才掛候選"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
 old = '''
-        self.carry_wires(&plan.rebuilt, &successors, &doomed);'''
+        for (parent, row, fresh) in plan.adds {
+            roots.push(self.mount_candidate(parent, row, fresh, id));
+'''
 new = '''
-        self.carry_wires(&plan.rebuilt, &successors, &doomed);
-        for old in &doomed {
+        for (old, _, _) in &plan.replaces {
             self.request_dispose(*old);
-        }'''
+        }
+        for (parent, row, fresh) in plan.adds {
+            roots.push(self.mount_candidate(parent, row, fresh, id));
+'''
 
 [[proof]]
 id = "ck-13"
 test = "rs:host/tests/composition_kernel.rs > a_changed_config_mounts_a_new_row_first_and_only_then_disposes_the_old_one"
 origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:22"
 behavior = "換設定時新列先掛起來，切換之後才收舊的"
-why = "dispose 舊列跑到 apply 新列前面"
+why = "舊列的 dispose 排到新列 apply 前面，指令順序跟預期相反"
 asserts = 2
 proved = "指令的順序"
-mutation = "old-disposed-before-new"
+mutation = "old-disposed-before-candidate-mounts"
 at = "host/tests/composition_kernel.rs:605"
 
 [[mutation]]
@@ -796,3 +800,31 @@ asserts = 2
 proved = "該被拒"
 mutation = "any-provider-accepted"
 at = "host/tests/composition_kernel.rs:775"
+
+[[note]]
+run = "rs-03-0022"
+why = "第一版改壞在掛完候選之後才要求收舊列：仍綠。這條只斷言兩道指令的先後（apply 在前），沒有斷言舊列要等新列回報成功才收。換成收舊列排到掛候選之前的改壞"
+
+[[note]]
+run = "rs-03-0026"
+why = "紅在 leaf.call 裡的斷言（composition_kernel.rs:73，讀到 None），回溯走進測試第 239 行。工具認不出輔助函式的 panic（同 rs-03-0001 的原因），這條的「attach 有沒有來」只在 leaf.call 裡驗，維持未證明"
+
+[[note]]
+run = "rs-03-0035"
+why = "紅在要驗的那個 panic，規格的行號數錯（寫 215，panic 在 217；215 是 match 的另一個分支）。改 at"
+
+[[note]]
+run = "rs-03-0036"
+why = "不等葉子回報就走，葉子在 report 裡讀到橋斷了：紅在輔助函式 report，工具認不出是哪一行走進去的（同 rs-03-0001）。這條「等葉子收完」只在 leaf.call／leaf.report 裡驗得到，維持未證明"
+
+[[note]]
+run = "rs-03-0038"
+why = "紅在要驗的斷言「沒等葉子收完就結束了」，規格的行號數錯（寫 322，斷言在 318）。改 at"
+
+[[note]]
+run = "rs-03-0039"
+why = "紅在要驗的斷言 assert_eq!(apply_era, era)，規格的行號數錯（寫 185，斷言在 184）。改 at"
+
+[[note]]
+run = "rs-03-0029"
+why = "紅在要驗的 assert!(asked.elapsed() < WIND_DOWN)，規格的行號數錯（寫 353，assert! 開頭在 349）。改 at"
