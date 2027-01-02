@@ -1284,6 +1284,7 @@ mutation = "ci8"
 why = "CLI 死了之後組合行程還活著，等到上限"
 at = "src/cli-composition.integration.test.ts:251"
 at_note = "這一行是 until：等不到就拋，是這條要驗的斷言"
+top = "src/cli-composition.integration.test.ts:95"
 asserts = 4
 proved = "第 3 個：組合行程結束"
 
@@ -1514,3 +1515,7 @@ why = "收不掉時紅在整條逾時：等待的上限跟測試的逾時一樣�
 [[note]]
 run = "ts-01-0064"
 why = "不確定這一條的嘗試，預期就是綠的，見規格的 why"
+
+[[note]]
+run = "ts-01-0073"
+why = "紅在等待用的輔助函式 until 拋錯的那一行（第 95 行），測試這邊是第 251 行；規格補了 top，改壞不變"
