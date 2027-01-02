@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把示範以外的測試切成每批約 120 條，寫 `batches.json`（#4827）。同一個檔不拆開；超過 200 條的檔照最外層的 `describe` 或模組切，都沒有就照原始碼的先後切。
+"""把示範與 `specs/gaps.toml` 以外的測試切成每批約 120 條，寫 `batches.json`（#4827）。同一個檔不拆開；超過 200 條的檔照最外層的 `describe` 或模組切，都沒有就照原始碼的先後切。
 
 `batches.py --ts-overhead <秒> --rs-overhead <秒>`：每處改壞除了跑測試檔以外的時間，取示範量到的。
 """
@@ -40,7 +40,7 @@ def main() -> None:
     base = {x['id']: x['state'] for x in lib.rows(lib.BASELINE)}
     ms = {x['id']: x.get('ms', 0) for x in lib.rows(lib.BASELINE)}
     seconds = json.loads((lib.HERE / 'seconds.json').read_text())
-    shown = {p['test'] for p in lib.load_spec((lib.SPECS / 'demo.toml').read_text())['proofs']}
+    shown = {p['test'] for name in ('demo', 'gaps') for p in lib.load_spec((lib.SPECS / f'{name}.toml').read_text())['proofs']}
     files: dict[tuple, list[dict]] = defaultdict(list)
     blocked = []
     for x in lib.rows(lib.INVENTORY):

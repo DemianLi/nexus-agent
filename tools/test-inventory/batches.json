@@ -3682,8 +3682,5 @@
    ]
   }
  ],
- "blocked": [
-  "ts:src/per-thread.integration.test.ts > per-thread：前台併發量測 > 每輪約 2400 顆、開到指定條數：前台 CPU 與每顆經前台多出來的時間",
-  "rs:tests/supervisor.rs > model_request_round_trip_and_supervisor_cpu"
- ]
+ "blocked": []
 }

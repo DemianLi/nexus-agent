@@ -30,9 +30,9 @@ class Tree:
     def run(self, lang: str, group: tuple) -> dict:
         """跑一個測試檔。回 `{tests, problems}`；編不過時 tests 是空的、problems 是編譯錯誤。"""
         if lang == 'ts':
-            return lib.run_ts(self.root, [group[0]], self.timeout, self.target, group[1])
-        key, prefix, extra, names = group
-        bins, error = lib.rust_build(self.root, [key])
+            return lib.run_ts(self.root, [group[0]], self.timeout, self.target, group[1], dict(group[2]))
+        key, prefix, extra, names, hooks = group
+        bins, error = lib.rust_build(self.root, [key], hooks=hooks)
         if error:
             return dict(tests={}, problems=['編不過：' + error], seconds=0)
         self.exe = bins[key]
@@ -59,12 +59,14 @@ def family(item: dict, items: dict) -> list[str]:
 
 
 def group_of(item: dict, names: tuple = ()) -> tuple:
-    """目標測試所在的檔。`src/` 裡的單元測試都編在同一支執行檔，只跑同一個模組。names 是 `--narrow` 時只跑的那幾條。"""
+    """目標測試所在的檔。`src/` 裡的單元測試都編在同一支執行檔，只跑同一個模組。names 是 `--narrow` 時只跑的那幾條。名單上的 `run` 是基線沒跑到的那幾條要的環境變數、參數或編法。"""
+    special = item.get('run', {})
     if item['lang'] == 'ts':
-        return item['file'].removeprefix(lib.APP + '/'), names
+        return item['file'].removeprefix(lib.APP + '/'), names, tuple(special.get('env', {}).items())
     key, name = item['id'].removeprefix('rs:').split(' > ')
     prefix = name.rsplit('::', 1)[0] + '::' if key.endswith('src/lib.rs') else ''
-    return key, prefix, ('--ignored',) if Path(key).stem == 'pair_leaf' else (), names
+    ignored = Path(key).stem == 'pair_leaf' or special.get('ignored')
+    return key, prefix, ('--ignored',) if ignored else (), names, special.get('hooks', True)
 
 
 def apply(root: Path, mutation: dict) -> tuple[dict[Path, bytes], list[tuple[str, int, int]]]:
@@ -154,7 +156,7 @@ def main() -> None:
                 group, todo = queues[lang].get_nowait()
             except queue.Empty:
                 return
-            tree = tree or Tree(Path(args.copies, name), lang == 'rs', Path(args.target), args.timeout)
+            tree = tree or Tree(Path(args.copies, name).resolve(), lang == 'rs', Path(args.target), args.timeout)
             mutation = todo[0][2]
             control = tree.clean_run(lang, group)
             started, clock = datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds'), time.time()
@@ -185,7 +187,7 @@ def main() -> None:
             for p, item, _ in todo:
                 row = found.pop(0)
                 record(dict(proof=p['id'], test=p['test'], mutation=p['mutation'], entry=lib.fingerprint(p, mutation), spec_commit=commit, started=started, **row, **({'narrow': True} if args.narrow else {}), seconds=seconds))
-                if row['state'] != 'failed' and not p.get('verdict'):
+                if row['state'] != 'failed' and (not p.get('verdict') or p.get('scope') == 'common'):
                     failures.append(p['id'])
 
     names = [('ts', f'ts{n}') for n in range(args.jobs)] + [('rs', 'rs0')]
@@ -227,7 +229,7 @@ def judge(tree: Tree, lang: str, p: dict, item: dict, control: dict, res: dict, 
         stacks = [unshift(s, lang, shifts) for s in got['errors'][0]['stacks']]
         if lang == 'rs' and not lib.own_line(item, stacks):
             # panic 在輔助函式裡：單獨再跑這一條，從回溯找它是從測試的哪一行走進去的。
-            key, _, extra, _ = group_of(item)
+            key, _, extra, *_ = group_of(item)
             again = lib.run_rust(tree.root, key, *tree.exe, tree.timeout, item['id'].split(' > ')[1], '--exact', *extra, backtrace=True)
             errors = again['tests'].get(p['test'], {}).get('errors') or [{'stacks': []}]
             deep = [unshift(s, lang, shifts) for s in errors[0]['stacks']]
@@ -237,7 +239,8 @@ def judge(tree: Tree, lang: str, p: dict, item: dict, control: dict, res: dict, 
                 'errors': len(got['errors'])}
     kin = family(item, items)
     red = {i for i, x in res['tests'].items() if x['state'] == 'failed'}
-    return row | {'family': {'red': len(red & set(kin)), 'total': len(kin)}, 'red_in_file': len(red)}
+    cases = [i for i in kin if i in red]
+    return row | {'family': {'red': len(cases), 'total': len(kin), 'cases': cases}, 'red_in_file': len(red)}
 
 
 if __name__ == '__main__':

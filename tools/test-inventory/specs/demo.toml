@@ -20,6 +20,8 @@ mutation = "blocks-not-wrapped"
 why = "單一物件不能展開，算補結時就拋錯，這條拿不到空字串。contentBlocks 是陣列、或沒有 contentBlocks 的案例走不到這一行"
 at = "src/session-log-closers-vectors.test.ts:107"
 top = "../../packages/nexus-core/src/nexus-message.ts:120"
+asserts = 1
+proved = "唯一的斷言"
 
 [[mutation]]
 id = "v1-reads-content-blocks"
@@ -38,7 +40,9 @@ feature = "不讀 contentBlocks"
 mutation = "v1-reads-content-blocks"
 verdict = "uncertain"
 probe = "cd harness/apps/harness && node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json ../../../tools/test-inventory/probes/closers.ts 'v1 的 content 是字串：不讀 contentBlocks'"
-why = "名稱的後半「不讀 contentBlocks」：向量裡已提交的補結帶著 turn/end，接回去那一輪就收了，多讀到一個呼叫也不會再補，預期仍綠；probe 看沒接回補結時算出來的東西有沒有變"
+why = "名稱講兩個特徵，這一份改壞後半「不讀 contentBlocks」，看不見：已提交的補結帶著 turn/end，接回去那一輪就收了，多讀到一個呼叫也不會再補，仍綠，而 probe 沒接回補結時算出來的變了。前半看得見（s01-2b）。一半看得見、一半看不見：不算已證明，也不算只有共同行為，所以不確定"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
 
 [[mutation]]
 id = "v1-string-not-wrapped"
@@ -58,7 +62,9 @@ mutation = "v1-string-not-wrapped"
 verdict = "uncertain"
 at = "src/session-log-closers-vectors.test.ts:107"
 top = "../../packages/nexus-core/src/nexus-message.ts:120"
-why = "名稱的前半「v1 的 content 是字串」改壞會紅；後半「不讀 contentBlocks」見 s01-2a，這條的斷言看不見。名稱講的特徵只證明到一半，所以整條歸不確定"
+why = "名稱講兩個特徵，這一份改壞前半「v1 的 content 是字串」，看得見：一塊文字沒包成陣列就不能展開，算補結時拋錯，只有它紅。後半「不讀 contentBlocks」看不見（s01-2a）。理由同 s01-2a，所以不確定"
+asserts = 1
+proved = "唯一的斷言"
 
 [[mutation]]
 id = "unparsable-args-still-count"
@@ -73,11 +79,14 @@ id = "s01-3a"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式參數是 null 與溢位數字'：補完再算一次是空的"
 origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
 behavior = "舊格式呼叫的參數是溢位數字（讀成 Infinity，不是合法 JSON）時不算要了的呼叫"
+features = ["參數是 null", "參數是溢位數字"]
 feature = "參數是溢位數字"
 mutation = "unparsable-args-still-count"
-verdict = "ineffective"
+verdict = "common-only"
 probe = "cd harness/apps/harness && node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json ../../../tools/test-inventory/probes/closers.ts '舊格式參數是 null 與溢位數字'"
-why = "多補了兩個呼叫的結果，但已提交的補結帶著 turn/end，接回去那一輪就收了，再算還是空的。它只跟其他案例一起守「補過的不再補」這個共同行為（第二段 s01）；這個形狀的補結內容由同檔「已提交的 JSON 沒過期」比對"
+why = "多補了兩個呼叫的結果，但已提交的補結帶著 turn/end，接回去那一輪就收了，再算還是空的。它只跟其他案例一起守「補過的不再補」這個共同行為（s01-3c）；這個形狀的補結內容由同檔「已提交的 JSON 沒過期」比對"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
 
 [[mutation]]
 id = "null-args-not-counted"
@@ -92,11 +101,36 @@ id = "s01-3b"
 test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式參數是 null 與溢位數字'：補完再算一次是空的"
 origin = "harness/packages/nexus-core/src/nexus-message.ts:78"
 behavior = "舊格式呼叫的參數是 null 時是合法 JSON，照樣算要了的呼叫"
+features = ["參數是 null", "參數是溢位數字"]
 feature = "參數是 null"
 mutation = "null-args-not-counted"
-verdict = "ineffective"
+verdict = "common-only"
 probe = "cd harness/apps/harness && node_modules/.bin/tsx --tsconfig ../../../tsconfig.runtime.json ../../../tools/test-inventory/probes/closers.ts '舊格式參數是 null 與溢位數字'"
 why = "少補了一個呼叫的結果，但已提交的補結裡本來就有它，接回去照樣是空的。理由同 s01-3a"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+
+[[mutation]]
+id = "interrupted-end-not-closing"
+how = "補上的 turn/end（interrupted）不算收尾，補完再算還會再補"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/interrupted-turn.ts"
+old = "  for (const event of events) {\n    turn = foldTurn(turn, event);"
+new = "  for (const event of events) {\n    if (event.type === 'turn/end' && event.data.reason?.kind === 'interrupted') continue;\n    turn = foldTurn(turn, event);"
+
+[[proof]]
+id = "s01-3c"
+test = "ts:src/session-log-closers-vectors.test.ts > 和 Rust 補結共用的向量 > '舊格式參數是 null 與溢位數字'：補完再算一次是空的"
+origin = "harness/packages/nexus-core/src/interrupted-turn.ts:60"
+behavior = "補上的 turn/end 收掉那一輪，所以補過的日誌再算一次補結是空的"
+features = ["參數是 null", "參數是溢位數字"]
+mutation = "interrupted-end-not-closing"
+verdict = "common-only"
+scope = "common"
+why = "名稱講的兩個形狀各改壞一次都看不見（s01-3a、s01-3b）；整組共同的「補過的不再補」改壞時它跟別的案例一起紅在自己的斷言，所以不是無效，是可能多餘。這個形狀的補結內容由同檔「已提交的 JSON 沒過期」比對"
+at = "src/session-log-closers-vectors.test.ts:107"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
 
 # ── TypeScript：展開出來的 6 條 ──
 
@@ -118,6 +152,8 @@ mutation = "unbound-lookup-not-guarded"
 why = "只有沒叫過 bind 時 lookup 是 undefined，`find()` 變成拋 TypeError；另外兩個案例叫過 bind，不受影響"
 at = "src/sandbox-mode-access.test.ts:26"
 top = "src/sandbox-mode-access.ts:43"
+asserts = 7
+proved = "第 1 個：find 回 undefined"
 
 [[mutation]]
 id = "missing-service-not-guarded"
@@ -137,6 +173,8 @@ mutation = "missing-service-not-guarded"
 why = "只有這個案例的 get 回 undefined，`find()` 變成拋 TypeError；沒接上查詢的那條整串短路，沒有這條 thread 的那條服務在"
 at = "src/sandbox-mode-access.test.ts:26"
 top = "src/sandbox-mode-access.ts:43"
+asserts = 7
+proved = "第 1 個：find 回 undefined"
 
 [[mutation]]
 id = "only-service-presence-checked"
@@ -155,14 +193,16 @@ feature = "服務沒有這條 thread"
 mutation = "only-service-presence-checked"
 why = "服務在，所以不拒絕，接著讀 undefined 的 current，拋的是 TypeError，不是 SandboxModeUnavailableError；另外兩個案例服務不在，照樣拒絕"
 at = "src/sandbox-mode-access.test.ts:27"
+asserts = 7
+proved = "第 2 個：source 拋 SandboxModeUnavailableError"
 
 [[mutation]]
-id = "group-bits-ignored"
-how = "權限的遮罩漏了群組那三個位元"
+id = "group-read-enter-ignored"
+how = "權限的遮罩對群組只留寫入那個位元，漏了讀與進入"
 [[mutation.edits]]
 path = "harness/apps/harness/src/peer-socket-auth.ts"
 old = "info.mode & 0o777;"
-new = "info.mode & 0o707;"
+new = "info.mode & 0o727;"
 
 [[proof]]
 id = "ts-p4"
@@ -170,9 +210,11 @@ test = "ts:src/peer-socket-auth.test.ts > openPeerSocketAuth > 權限 488：起�
 origin = "harness/apps/harness/src/peer-socket-auth.ts:9"
 behavior = "socket 目錄的權限要恰好 0700，群組讀得到、進得去也不行"
 feature = "488 是 0o750：只有群組多了讀與進入"
-mutation = "group-bits-ignored"
-why = "0o750 去掉群組位元就是 0o700，被放行；0o755、0o701、0o600 去掉之後仍不是 0o700，照樣拒絕"
+mutation = "group-read-enter-ignored"
+why = "0o750 去掉群組的讀與進入就是 0o700，被放行；0o770 還留著群組寫入，0o755 與 0o701 還有其他人的位元，0o600 少了擁有者的進入，照樣拒絕"
 at = "src/peer-socket-auth.test.ts:53"
+asserts = 1
+proved = "唯一的斷言"
 
 [[mutation]]
 id = "only-extra-bits-refused"
@@ -191,6 +233,8 @@ feature = "384 是 0o600：擁有者自己少了進入權限，別人沒有多"
 mutation = "only-extra-bits-refused"
 why = "0o600 沒有群組與其他人的位元，被放行；另外四個案例都有多出來的位元，照樣拒絕"
 at = "src/peer-socket-auth.test.ts:53"
+asserts = 1
+proved = "唯一的斷言"
 
 [[mutation]]
 id = "killed-helper-counts-as-success"
@@ -209,6 +253,8 @@ feature = "被訊號殺掉（沒有結束碼）"
 mutation = "killed-helper-counts-as-success"
 why = "被訊號殺掉時 status 是 null，變成放鎖成功；回 77 的那個案例照樣往外拋"
 at = "src/kernel-file-lock.test.ts:70"
+asserts = 1
+proved = "唯一的斷言"
 
 # ── TypeScript：沒展開的 6 條 ──
 
@@ -228,6 +274,9 @@ behavior = "身分標頭多出欄位就當沒認證"
 mutation = "extra-principal-field-accepted"
 why = "清單最後一筆多了 extra，變成解得出嵌入身分，不是 undefined"
 at = "src/forwarded-principal.test.ts:38"
+asserts = 1
+rows = 5
+proved = "第 5 筆：多了 extra"
 
 [[mutation]]
 id = "abort-does-not-cancel"
@@ -245,6 +294,8 @@ behavior = "等待中被中止要送 cancel，監督行程才會把它移出隊�
 mutation = "abort-does-not-cancel"
 why = "送出的框只剩 acquire，少了 cancel"
 at = "src/supervisor-request-gate.test.ts:70"
+asserts = 2
+proved = "第 2 個：送出的框"
 
 [[mutation]]
 id = "release-not-idempotent"
@@ -262,6 +313,8 @@ behavior = "還名額是冪等的，叫兩次只送一次 release"
 mutation = "release-not-idempotent"
 why = "測試叫了兩次 release，送出的框多一個"
 at = "src/supervisor-request-gate.test.ts:56"
+asserts = 3
+proved = "第 3 個：release 只有一個"
 
 [[mutation]]
 id = "symlink-followed"
@@ -283,6 +336,8 @@ behavior = "socket 目錄要是真的目錄，指向合格目錄的符號連結�
 mutation = "symlink-followed"
 why = "跟著連結看到的是 0700 的真目錄，被放行"
 at = "src/peer-socket-auth.test.ts:69"
+asserts = 1
+proved = "唯一的斷言"
 
 [[mutation]]
 id = "stdio-header-swapped"
@@ -300,6 +355,8 @@ behavior = "stdio 連線的標頭先是要求的 id，再來是 fd"
 mutation = "stdio-header-swapped"
 why = "位元組變成 fd 在前、id 在後"
 at = "src/sandbox-protocol.test.ts:80"
+asserts = 1
+proved = "唯一的斷言"
 
 [[mutation]]
 id = "release-only-closes"
@@ -318,6 +375,8 @@ mutation = "release-only-closes"
 why = "副本還開著，鎖沒放，第二次拿到的是 contended"
 at = "src/kernel-file-lock.integration.test.ts:50"
 at_note = "這條用 `if (!('held' in again)) throw` 當斷言，訊息是「放了還拿不到」"
+asserts = 2
+proved = "第 2 個：放了還拿得到（throw）"
 
 # ── Rust：`src/` 裡的單元測試 ──
 
@@ -337,6 +396,8 @@ behavior = "持有名額的行程結束時，名額全部收回、交給隊首"
 mutation = "dead-process-keeps-slots"
 why = "死掉的行程還佔著兩個名額，隊首拿不到，回的是空清單"
 at = "src/supervisor/gate.rs:313"
+asserts = 3
+proved = "第 1 個：名額交給隊首"
 
 [[mutation]]
 id = "unreachable-waiter-gets-slot"
@@ -354,6 +415,8 @@ behavior = "收不到框的行程輪到時直接丟掉，名額給下一個"
 mutation = "unreachable-waiter-gets-slot"
 why = "名額交給收不到框的 2 號行程，不是 3 號"
 at = "src/supervisor/gate.rs:380"
+asserts = 2
+proved = "第 1 個：名額給下一個"
 
 [[mutation]]
 id = "zombie-with-threads-is-dead"
@@ -371,6 +434,8 @@ behavior = "狀態是 Z 但還有執行緒的行程沒死"
 mutation = "zombie-with-threads-is-dead"
 why = "兩條執行緒的殭屍也被判成死了"
 at = "src/supervisor/sweep.rs:479"
+asserts = 6
+proved = "第 4 個：兩條執行緒的殭屍沒死"
 
 [[mutation]]
 id = "name-ends-at-first-paren"
@@ -388,6 +453,8 @@ behavior = "行程名裡有空白與 `)` 也從最後一個 `)` 切，後面的�
 mutation = "name-ends-at-first-paren"
 why = "名字的後半段被當成欄位，session 往前錯一格，讀成 2"
 at = "src/supervisor/sweep.rs:624"
+asserts = 7
+proved = "第 2 個：session"
 
 # ── Rust：宿主的整合測試 ──
 
@@ -407,6 +474,8 @@ behavior = "waterfall 的每個 listener 收前一個的結果、回下一個"
 mutation = "waterfall-drops-result"
 why = "第二個 listener 的結果沒接上，最後的值少了 b"
 at = "host/tests/kernel_event.rs:295"
+asserts = 2
+proved = "第 1 個：最後的值"
 
 [[mutation]]
 id = "loopback-only-one-address"
@@ -424,6 +493,9 @@ behavior = "整段 127.0.0.0/8 都算這台機器，跟 TypeScript 那一側照�
 mutation = "loopback-only-one-address"
 why = "樣本裡 127.255.255.255 是迴圈位址，改壞後不算"
 at = "host/tests/proxy.rs:34"
+asserts = 1
+rows = 20
+proved = "第 10 筆：127.255.255.255"
 
 [[mutation]]
 id = "proxy-error-shows-value"
@@ -441,6 +513,9 @@ behavior = "代理設定的錯誤訊息只講欄位名，不帶值"
 mutation = "proxy-error-shows-value"
 why = "解析不了的那一筆，訊息多了原值"
 at = "host/tests/proxy.rs:63"
+asserts = 1
+rows = 7
+proved = "第 5 筆：httpsProxy 解析不了"
 
 [[mutation]]
 id = "service-version-ignored"
@@ -458,6 +533,8 @@ behavior = "介面相同而版本不同回 ContractMismatch，附雙方的鍵"
 mutation = "service-version-ignored"
 why = "版本不同沒被擋，走到後面的型別檢查，回的是 TypeMismatch"
 at = "host/tests/kernel_service_key.rs:95"
+asserts = 6
+proved = "第 1 個：service 回 ContractMismatch"
 
 [[mutation]]
 id = "service-hash-ignored"
@@ -475,6 +552,8 @@ behavior = "版本相同而 schema 雜湊不同也回 ContractMismatch"
 mutation = "service-hash-ignored"
 why = "雜湊不同沒被擋，走到後面的型別檢查，回的是 TypeMismatch"
 at = "host/tests/kernel_service_key.rs:130"
+asserts = 1
+proved = "唯一的斷言"
 
 [[mutation]]
 id = "last-rule-wins"
@@ -492,6 +571,8 @@ behavior = "同一個消費者與服務有多列符合時，取最前面那一�
 mutation = "last-rule-wins"
 why = "窄的在前、寬的在後時取到寬的，write 被放行"
 at = "host/tests/kernel_grant.rs:350"
+asserts = 2
+proved = "第 1 個：窄的在前"
 
 [[mutation]]
 id = "log-readable-by-others"
@@ -509,6 +590,8 @@ behavior = "自己建的日誌檔是 0600"
 mutation = "log-readable-by-others"
 why = "目錄仍是 0700，日誌檔變成 0644"
 at = "host/tests/session_log.rs:160"
+asserts = 5
+proved = "第 3 個：日誌檔的權限"
 
 [[mutation]]
 id = "contended-lease-ignored"
@@ -526,6 +609,8 @@ behavior = "同一份會話同一時間只有一個寫入者，第二個回 Lock
 mutation = "contended-lease-ignored"
 why = "第一個寫入者還在時，第二個也開得起來"
 at = "host/tests/session_log.rs:279"
+asserts = 4
+proved = "第 1 個：open 回 Locked"
 
 [[mutation]]
 id = "credentials-need-exactly-600"
@@ -543,6 +628,9 @@ behavior = "只看群組與其他人的位元，擁有者自己的不看：0400�
 mutation = "credentials-need-exactly-600"
 why = "樣本裡 0400 要收，改壞後被拒絕"
 at = "host/tests/credentials.rs:140"
+asserts = 2
+rows = 9
+proved = "第 2 筆：0400 要收"
 
 # ── Rust：spawner 與監督行程 ──
 
@@ -567,6 +655,8 @@ behavior = "子行程的環境就是要求帶的那一份，不繼承 spawner �
 mutation = "child-inherits-environment"
 why = "`env` 印出來的多了 spawner 自己的變數"
 at = "tests/spawner.rs:580"
+asserts = 1
+proved = "唯一的斷言"
 
 [[mutation]]
 id = "read-only-not-evicted-first"
@@ -585,3 +675,5 @@ mutation = "read-only-not-evicted-first"
 why = "閒置更久的 run 先被收，等 ro 的 down 卻收到 run 的"
 at = "tests/supervisor.rs:1824"
 top = "tests/supervisor.rs:461"
+asserts = 2
+proved = "第 1 個：先收的是 ro"

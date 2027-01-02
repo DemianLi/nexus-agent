@@ -1040,7 +1040,7 @@
 {"id": "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 會攔工具的列送進內核之前就被拒收（組合模式）：對話行程印的那一段也說會擋", "state": "passed", "ms": 7081}
 {"id": "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 一般的列掛不上（no-composition）：整段訊息照舊，對話照開", "state": "passed", "ms": 7339}
 {"id": "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟動警告跟開對話不衝突（#4707） > 一般的列掛不上（single）：整段訊息照舊，對話照開", "state": "passed", "ms": 3196}
-{"id": "ts:src/per-thread.integration.test.ts > per-thread：前台併發量測 > 每輪約 2400 顆、開到指定條數：前台 CPU 與每顆經前台多出來的時間", "state": "skipped", "ms": 0, "why": ""}
+{"id": "ts:src/per-thread.integration.test.ts > per-thread：前台併發量測 > 每輪約 2400 顆、開到指定條數：前台 CPU 與每顆經前台多出來的時間", "state": "passed", "ms": 10955, "seconds": 18.7, "how": "NEXUS_MEASURE_FRONT=2"}
 {"id": "ts:src/per-thread.integration.test.ts > per-thread：監督行程、前台與對話行程 > 搜尋與 @ 會話候選只讀磁碟：照樣找得到剛講完的，落後多久印出來", "state": "passed", "ms": 13066}
 {"id": "ts:src/per-thread.integration.test.ts > per-thread：對話行程冷起動量測（#2852） > loop=default：起行程到 ready，依序 5 次", "state": "passed", "ms": 14564}
 {"id": "ts:src/per-thread.integration.test.ts > per-thread：對話行程冷起動量測（#2852） > loop=native：起行程到 ready，依序 5 次", "state": "passed", "ms": 15437}
@@ -2068,7 +2068,7 @@
 {"id": "rs:tests/supervisor.rs > measure_a_tight_loop_on_a_crashing_thread", "state": "passed"}
 {"id": "rs:tests/supervisor.rs > measure_a_web_paced_retry_loop_on_a_thread_that_dies_right_after_up", "state": "passed"}
 {"id": "rs:tests/supervisor.rs > measure_a_web_paced_retry_loop_with_the_shipped_restart_interval", "state": "passed"}
-{"id": "rs:tests/supervisor.rs > model_request_round_trip_and_supervisor_cpu", "state": "skipped", "why": ""}
+{"id": "rs:tests/supervisor.rs > model_request_round_trip_and_supervisor_cpu", "state": "passed", "output": "gate=false roundtrip 20000 32 69 ；牆鐘 790.370585ms；監督行程 CPU 730 ms（每千次 36.50 ms）\ngate=true roundtrip 20000 33 72 ；牆鐘 809.799189ms；監督行程 CPU 760 ms（每千次 38.00 ms）\n\n\nsuccesses:\n    model_request_round_trip_and_supervisor_cpu\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 228 filtered out; finished in 1.68s", "seconds": 1.7, "how": "--ignored"}
 {"id": "rs:tests/supervisor.rs > model_requests_count_across_conversations_and_a_killed_holder_hands_its_slots_on", "state": "passed"}
 {"id": "rs:tests/supervisor.rs > nonzero_exit_is_crash_and_audited_with_turns", "state": "passed"}
 {"id": "rs:tests/supervisor.rs > nothing_is_left_after_a_killed_composition", "state": "passed"}
@@ -3228,3 +3228,5 @@
 {"id": "rs:host/tests/composition.rs > there_is_no_ready_while_the_leaf_has_not_registered", "state": "passed"}
 {"id": "rs:host/tests/composition.rs > without_a_session_root_there_are_no_log_methods", "state": "passed"}
 {"id": "rs:host/tests/composition.rs > without_the_ledger_flag_nothing_is_checked", "state": "passed"}
+{"id": "rs:host/src/lib.rs > composition::tests::other_platforms_say_there_is_no_kernel_file_confinement", "state": "not-built", "why": "只在非 Linux 才編進來，要在 macOS 跑"}
+{"id": "rs:tests/spawner.rs > the_child_panic_switch_is_inert_without_test_hooks", "state": "passed", "seconds": 0.0, "how": "不帶 test-hooks 另外編一份"}

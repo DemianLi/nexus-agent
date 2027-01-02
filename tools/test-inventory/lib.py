@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -30,7 +31,10 @@ TS_PREFIXES = ('kernel-', 'pair-leaf', 'cli-composition', 'serve-composition', '
                'supervisor-', 'conversation-process', 'conversation-control', 'host-client', 'peer-socket-auth', 'forwarded-principal',
                'per-thread', 'session-log', 'leaf-')
 UID = 1000
-CARGO = ['--locked', '--workspace', '--features', 'test-hooks']
+LOCKED = ['--locked', '--workspace']
+HOOKS = ['--features', 'test-hooks']
+# 規格裡只給人看的欄位：不影響怎麼跑、也不是跑之前的預期，補寫或更正不用重跑。
+COUNTED = ('asserts', 'rows', 'proved')
 
 
 def rows(path: Path) -> list[dict]:
@@ -78,7 +82,7 @@ def user_sh(argv: list[str], cwd: Path, timeout: float, env: dict) -> tuple[int 
 def copy_tree(source: Path, root: Path, rust: bool) -> None:
     """複製一份可以改壞的樹；Rust 的編譯產物一起帶，省掉重編相依套件。"""
     if root.exists():
-        subprocess.run(['cp', '-rT', str(HERE), str(root / HERE.relative_to(REPO))], check=True)  # 工具自己可能改過
+        shutil.copytree(HERE, root / HERE.relative_to(REPO), dirs_exist_ok=True)  # 工具自己可能改過
         return
     root.parent.mkdir(parents=True, exist_ok=True)
     if os.geteuid() == 0:
@@ -135,7 +139,7 @@ def number(items: list[dict]) -> list[dict]:
     return items
 
 
-def run_ts(root: Path, files: list[str], timeout: float, target: Path, names: tuple[str, ...] = ()) -> dict:
+def run_ts(root: Path, files: list[str], timeout: float, target: Path, names: tuple[str, ...] = (), env: dict | None = None) -> dict:
     """`{tests: {id: {state, line, ms, errors}}, files: {檔: 秒}, problems, seconds}`；errors 的 stacks 由上到下，已扣掉 node_modules。給了 names 就只跑這幾條。"""
     with tempfile.TemporaryDirectory() as tmp:
         own(Path(tmp))
@@ -144,7 +148,7 @@ def run_ts(root: Path, files: list[str], timeout: float, target: Path, names: tu
         out = Path(tmp, 'report.json')
         began = time.time()
         code, log = user_sh(['node_modules/.bin/vitest', 'run', *files, f'--reporter={root / HERE.relative_to(REPO) / "reporter.mjs"}', '--includeTaskLocation', *pick],
-                       root / APP, timeout, base_env(INVENTORY_REPORT=str(out), **ts_env(target)))
+                       root / APP, timeout, base_env(INVENTORY_REPORT=str(out), **ts_env(target), **(env or {})))
         seconds = round(time.time() - began, 1)
         if not out.exists():
             return dict(tests={}, files={}, problems=['逾時' if code is None else clean(log[-1500:], root)], seconds=seconds)
@@ -161,19 +165,20 @@ def run_ts(root: Path, files: list[str], timeout: float, target: Path, names: tu
 
 # ── Rust ──
 
-def rust_build(root: Path, targets: list[str] | None = None, timeout: float = 900) -> tuple[dict[str, tuple[str, Path]], str]:
+def rust_build(root: Path, targets: list[str] | None = None, timeout: float = 900, hooks: bool = True) -> tuple[dict[str, tuple[str, Path]], str]:
     """編測試執行檔，回 `{目標的原始檔: (執行檔, 工作目錄)}` 與錯誤訊息（空的表示編過）。targets 是 None 就全部編。
 
     整合測試會起別的 package 的執行檔與 examples，`--test` 不編它們，所以先編好。"""
     cwd, env = root / CRATE, base_env()
+    cargo = [*LOCKED, *(HOOKS if hooks else [])]
     pick: list[str] = []
     for t in targets or []:
         pick += ['--lib'] if t.endswith('src/lib.rs') else ['--test', Path(t).stem] if '/tests/' in f'/{t}' else ['--bins']
     if targets and any('/tests/' in f'/{t}' for t in targets):
-        code, log = sh(['cargo', 'build', *CARGO, '--bins', '--examples'], cwd, timeout, env)
+        code, log = sh(['cargo', 'build', *cargo, '--bins', '--examples'], cwd, timeout, env)
         if code != 0:
             return {}, errors_of(log, root)
-    code, log = sh(['cargo', 'test', '--no-run', '--message-format=json-render-diagnostics', *CARGO, *pick], cwd, timeout, env)
+    code, log = sh(['cargo', 'test', '--no-run', '--message-format=json-render-diagnostics', *cargo, *pick], cwd, timeout, env)
     if code != 0:
         return {}, errors_of(log, root)
     found = {}
@@ -260,7 +265,8 @@ def load_spec(text: str) -> dict:
 
 
 def fingerprint(proof: dict, mutation: dict | None) -> str:
-    """跑之前寫好的那一份長什麼樣：證明與改壞的每一個欄位。改了任何一個就要重跑。"""
+    """跑之前寫好的那一份長什麼樣：證明與改壞的每一個欄位，`COUNTED` 除外。改了任何一個就要重跑。"""
+    proof = {k: v for k, v in proof.items() if k not in COUNTED}
     return hashlib.sha256(json.dumps([proof, mutation], ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
 
 

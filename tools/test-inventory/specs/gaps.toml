@@ -1,0 +1,90 @@
+# 第一次基線沒跑到的 4 條。編法、參數與環境變數寫在名單的 `run`，基線由 `gaps.py` 補。格式見 ../README.md。
+
+# ── 不帶 `test-hooks` 才編進來 ──
+
+[[mutation]]
+id = "panic-switch-ships"
+how = "讓子行程 panic 的測試開關漏了 `test-hooks` 這道門，出貨的建置也讀環境變數"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = """
+#[cfg(feature = "test-hooks")]
+fn test_child_panic() -> u8 {"""
+new = """
+fn test_child_panic() -> u8 {"""
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/spawner.rs"
+old = """
+#[cfg(not(feature = "test-hooks"))]
+fn test_child_panic() -> u8 {
+    0
+}
+"""
+new = ""
+
+[[proof]]
+id = "gap-1"
+test = "rs:tests/spawner.rs > the_child_panic_switch_is_inert_without_test_hooks"
+origin = "harness/native/sandbox-spawner/README.md:327"
+behavior = "讓子行程故意 panic 的開關只在 `test-hooks` 的建置裡有，出貨的建置設了環境變數也照常跑工具"
+mutation = "panic-switch-ships"
+why = "出貨的建置讀了環境變數，子行程 panic，回的是 Failed 不是 Started"
+at = "tests/spawner.rs:1287"
+top = "tests/spawner.rs:277"
+at_note = "這一行是 `s.run`：它先斷言工具起得來（Started）才回輸出。開關生效就是起不來，紅在這裡就是它要驗的"
+asserts = 2
+proved = "s.run 裡的「起得來」；自己的兩個斷言（輸出、結束碼 0）在它後面，沒走到"
+
+# ── 量測 ──
+
+[[proof]]
+id = "gap-2"
+test = "rs:tests/supervisor.rs > model_request_round_trip_and_supervisor_cpu"
+origin = "harness/native/sandbox-spawner/tests/supervisor.rs:6117"
+origin_note = "只有測試自己的註解寫「只印量測、不斷言」"
+behavior = "量每個模型請求取名額的管線來回與監督行程多吃的 CPU"
+verdict = "uncertain"
+why = "對它量的東西沒有斷言：用 --ignored 跑過，是綠的，來回時間與 CPU 只印出來，變慢多少都不會紅。僅有的兩個斷言是 20,000 次來回跑得完、監督行程收得掉，是量測的前提。所以不確定，不是無效"
+asserts = 2
+rows = 2
+proved = "無：量到的數字沒有斷言"
+
+[[proof]]
+id = "gap-3"
+test = "ts:src/per-thread.integration.test.ts > per-thread：前台併發量測 > 每輪約 2400 顆、開到指定條數：前台 CPU 與每顆經前台多出來的時間"
+origin = "harness/apps/harness/src/per-thread.integration.test.ts:49"
+origin_note = "只有測試檔的註解寫「量完印數字，不斷言門檻」"
+behavior = "量前台同時轉送好幾條串流時的 CPU，與每顆經前台多出來的時間"
+verdict = "uncertain"
+why = "對它量的東西沒有斷言：設 NEXUS_MEASURE_FRONT=2 跑過，是綠的，CPU 與延遲只印出來；三條線收到的顆數不一樣時，等滿 120 秒也照樣過。僅有的一個斷言是找得到對話行程的 socket，是量測的前提。所以不確定，不是無效"
+asserts = 1
+proved = "無：量到的數字沒有斷言"
+
+# ── 只在非 Linux 才編進來：要在 macOS 做，由 root 處理 ──
+#
+# 在 repo 根目錄，這一份已經 commit 之後：
+#   python3 tools/test-inventory/gaps.py other_platforms          # 補基線，預期 passed
+#   python3 tools/test-inventory/prove.py tools/test-inventory/specs/gaps.toml --ids gap-4 --narrow
+#   python3 tools/test-inventory/check.py tools/test-inventory/specs/gaps.toml   # 預期 gap-4 是已證明
+# 工具在 macOS 上沒試過。跑不動就手動：把 host/src/composition/mod.rs 第 238 行的 `target_os = "linux"` 改成 `unix`，
+# 在 harness/native/sandbox-spawner 跑 `cargo test --locked -p nexus-host --features test-hooks --lib other_platforms_say`，
+# 預期這一條紅在 host/src/composition/mod.rs:867 的 assert!；還原之後再跑一次要是綠的。
+
+[[mutation]]
+id = "every-unix-counts-as-confined"
+how = "平台判斷寫成 `unix`，把 macOS 也當成有核心級檔案限制"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "if cfg!(target_os = \"linux\") {"
+new = "if cfg!(unix) {"
+
+[[proof]]
+id = "gap-4"
+test = "rs:host/src/lib.rs > composition::tests::other_platforms_say_there_is_no_kernel_file_confinement"
+origin = "harness/native/sandbox-spawner/README.md:304"
+behavior = "非 Linux 沒有核心級檔案限制，啟動時要明說，不靜默略過"
+mutation = "every-unix-counts-as-confined"
+why = "macOS 也算 unix，`confinement_notice()` 變成 None，這條要的那句話不見了"
+at = "host/src/composition/mod.rs:867"
+asserts = 1
+proved = "唯一的斷言"
