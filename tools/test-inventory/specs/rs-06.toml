@@ -567,3 +567,351 @@ why = '掃到 ClientConfig::builder()'
 at = 'host/tests/tls.rs:295'
 asserts = 2
 proved = '第 2 個：沒有命中'
+
+# ── session_log.rs（18 條）──
+
+[[mutation]]
+id = "lg-corrupt-not-reported"
+how = "壞行之後又遇到收尾時不報壞檔，照樣略過"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/verdict.rs"
+old = "            if line.is_some_and(closes_turn) {\n                return Err(ReadError::Corrupt { line: bad });\n            }\n"
+new = ""
+
+[[proof]]
+id = "lg-read-verdicts"
+test = "rs:host/tests/session_log.rs > read_verdicts_match_the_shared_vectors"
+origin = "harness/native/sandbox-spawner/README.md:311"
+behavior = "讀盤判定（含哪些算壞檔）跟共用向量一致"
+mutation = "lg-corrupt-not-reported"
+why = "中段壞掉、後面還有收尾的那筆回了 Ok"
+at = "host/tests/session_log.rs:81"
+asserts = 6
+proved = "迴圈裡的 corrupt 斷言"
+rows = 37
+
+[[mutation]]
+id = "lg-append-from-start"
+how = "追加時沒用 append 模式開檔，從檔頭蓋寫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "let mut file = OpenOptions::new().append(true).open(&self.layout.log)?;"
+new = "let mut file = OpenOptions::new().write(true).open(&self.layout.log)?;"
+
+[[proof]]
+id = "lg-write-vector"
+test = "rs:host/tests/session_log.rs > writes_the_shared_vector_byte_for_byte_and_continues_a_prefix"
+origin = "harness/native/sandbox-spawner/README.md:309"
+behavior = "續接已有的前綴後再追加，整份檔跟共用向量逐位元組相同"
+mutation = "lg-append-from-start"
+why = "第二段從檔頭蓋掉原有內容"
+at = "host/tests/session_log.rs:139"
+asserts = 6
+proved = "第 5 個：續寫後整份相同"
+
+[[mutation]]
+id = "lg-last-line-not-counted"
+how = "有效位元組數記成收下這一行之前的位置"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/verdict.rs"
+old = "        prefix.valid_bytes = prefix.total_bytes;"
+new = "        prefix.valid_bytes = prefix.total_bytes - read as u64;"
+
+[[proof]]
+id = "lg-reads-ts"
+test = "rs:host/tests/session_log.rs > reads_the_log_the_ts_writer_writes_today"
+origin = "harness/native/sandbox-spawner/README.md:311"
+behavior = "今天 TS 寫出的日誌整份都讀得進來"
+mutation = "lg-last-line-not-counted"
+why = "有效位元組少了最後一行"
+at = "host/tests/session_log.rs:179"
+asserts = 2
+proved = "第 2 個：位元組數等於檔案大小"
+
+[[mutation]]
+id = "lg-header-accepts-older"
+how = "header 版本只擋比這一版新的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/verdict.rs"
+old = "    if number(&line, \"version\") != Some(version as f64) {"
+new = "    if number(&line, \"version\").is_none_or(|found| found > version as f64) {"
+
+[[proof]]
+id = "lg-older-format"
+test = "rs:host/tests/session_log.rs > an_older_format_is_refused_at_the_header"
+origin = "harness/native/sandbox-spawner/host/src/session_log/writer.rs:276"
+behavior = "舊版格式的日誌在 header 就被拒"
+mutation = "lg-header-accepts-older"
+why = "v56 的 header 被收下，回的不是 Header 錯誤"
+at = "host/tests/session_log.rs:191"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "lg-torn-not-truncated"
+how = "開檔時截撕裂尾巴的條件寫反"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "        if prefix.valid_bytes < prefix.total_bytes {"
+new = "        if prefix.valid_bytes > prefix.total_bytes {"
+
+[[proof]]
+id = "lg-torn-tail"
+test = "rs:host/tests/session_log.rs > a_torn_tail_is_truncated_on_open_and_a_corrupt_log_is_left_alone"
+origin = "harness/native/sandbox-spawner/host/src/session_log/writer.rs:121"
+behavior = "續接時撕裂的尾巴截掉，壞檔原樣不動"
+mutation = "lg-torn-not-truncated"
+why = "尾巴還在檔裡"
+at = "host/tests/session_log.rs:210"
+asserts = 5
+proved = "第 3 個：檔案回到好的內容"
+
+[[mutation]]
+id = "lg-batch-partially-written"
+how = "一批裡某行不收時，先把它前面幾行寫進去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "        let count = self.check(lines)?;\n"
+new = "        let count = match self.check(lines) {\n            Ok(count) => count,\n            Err(WriterError::Rejected { index, reason }) => {\n                let good: usize = lines\n                    .split_inclusive(|&byte| byte == b'\\n')\n                    .take(index)\n                    .map(<[u8]>::len)\n                    .sum();\n                self.persist(&lines[..good])?;\n                return Err(WriterError::Rejected { index, reason });\n            }\n            Err(error) => return Err(error),\n        };\n"
+
+[[proof]]
+id = "lg-rejected-batch"
+test = "rs:host/tests/session_log.rs > a_rejected_batch_writes_nothing"
+origin = "harness/native/sandbox-spawner/host/src/session_log/writer.rs:153"
+behavior = "整批先驗完才寫，有一行不收就整批都沒寫"
+mutation = "lg-batch-partially-written"
+why = "拒收之前好的那一行已經寫進檔案"
+at = "host/tests/session_log.rs:248"
+asserts = 2
+proved = "迴圈裡第 2 個：檔案沒變（第 1 筆壞行）"
+rows = 7
+
+[[mutation]]
+id = "lg-limit-off-by-one"
+how = "深度上限差一：剛好到上限也拒"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/verdict.rs"
+old = "    if data_depth > spec().max_depth {"
+new = "    if data_depth >= spec().max_depth {"
+
+[[proof]]
+id = "lg-depth-at-limit"
+test = "rs:host/tests/session_log.rs > data_nested_exactly_at_the_limit_is_accepted"
+origin = "harness/native/sandbox-spawner/README.md:312"
+behavior = "data 巢狀剛好到上限照收"
+mutation = "lg-limit-off-by-one"
+why = "600 層被拒，append 的 unwrap 拋錯"
+at = "host/tests/session_log.rs:256"
+asserts = 0
+proved = "unwrap：收下了"
+at_note = "這條沒有 assert，`append(..).unwrap()` 就是它驗的「收下」"
+
+[[mutation]]
+id = "lg-write-refuses-unknown-type"
+how = "寫入時也擋認不得的事件種類"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/verdict.rs"
+old = "    let seq = number(&parsed, \"seq\").ok_or(\"seq 不是數字\")?;"
+new = "    if !string(&parsed, \"type\").is_some_and(|kind| contains(&spec().known_event_types, kind)) {\n        return Err(\"種類不認得\");\n    }\n    let seq = number(&parsed, \"seq\").ok_or(\"seq 不是數字\")?;"
+
+[[proof]]
+id = "lg-unknown-type"
+test = "rs:host/tests/session_log.rs > an_unknown_event_type_is_not_refused_on_write"
+origin = "harness/native/sandbox-spawner/README.md:312"
+behavior = "事件種類認不認得不在寫入時判"
+mutation = "lg-write-refuses-unknown-type"
+why = "認不得的種類被拒，append 的 unwrap 拋錯"
+at = "host/tests/session_log.rs:263"
+asserts = 0
+proved = "unwrap：收下了"
+at_note = "這條沒有 assert，`append(..).unwrap()` 就是它驗的「不拒收」"
+
+[[mutation]]
+id = "lg-scan-depth-limit"
+how = "掃描器加了深度上限"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/scan.rs"
+old = "                stack.push(open);\n"
+new = "                stack.push(open);\n                if stack.len() > 1000 {\n                    return None;\n                }\n"
+
+[[proof]]
+id = "lg-read-depth"
+test = "rs:host/tests/session_log.rs > reading_has_no_depth_limit"
+origin = "harness/native/sandbox-spawner/host/src/session_log/scan.rs:3"
+behavior = "讀盤不擋深巢狀（跟 JSON.parse 一樣）"
+mutation = "lg-scan-depth-limit"
+why = "深巢狀的那一行讀不懂，事件數 0"
+at = "host/tests/session_log.rs:269"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "lg-lock-error-ignored"
+how = "鎖不了（系統回錯）時當成拿到了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "            Err(TryLockError::Error(error)) => return Err(error.into()),"
+new = "            Err(TryLockError::Error(_)) => {}"
+
+[[proof]]
+id = "lg-lock-refused"
+test = "rs:host/tests/session_log.rs > a_lock_the_system_refuses_is_an_io_error"
+origin = "harness/native/sandbox-spawner/host/tests/session_log.rs:333"
+behavior = "檔案系統不給鎖時照原樣回 Io 錯，不能當成拿到"
+mutation = "lg-lock-error-ignored"
+why = "open 成功了，落進 panic 那一支"
+at = "host/tests/session_log.rs:352"
+asserts = 2
+proved = "第 2 個：回的不是 Io 錯就 panic"
+origin_note = "產品文件與程式註解沒寫這件事，只有測試上方的註解寫"
+
+[[mutation]]
+id = "lg-publish-overwrites"
+how = "發佈用 rename，同名的世代檔直接蓋掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "        if let Err(error) = fs::hard_link(&temp, &self.layout.log) {"
+new = "        if let Err(error) = fs::rename(&temp, &self.layout.log) {"
+
+[[proof]]
+id = "lg-no-overwrite"
+test = "rs:host/tests/session_log.rs > an_existing_session_is_not_overwritten"
+origin = "none"
+behavior = "同一個 id 的會話已經在時拒絕，原檔不動"
+mutation = "lg-publish-overwrites"
+why = "第二個寫入者的第一次追加成功，沒有回 AlreadyExists"
+at = "host/tests/session_log.rs:366"
+asserts = 3
+proved = "第 1 個：回 AlreadyExists"
+origin_note = "文件沒寫「不覆蓋」；程式只有 AlreadyExists 的錯誤訊息「同一個 id 的會話已經在」"
+
+[[mutation]]
+id = "lg-retry-rewrites"
+how = "重送時沒扣掉已經寫進檔案的那幾行，整批再寫一次"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/writer.rs"
+old = "        let rest = &lines[self.unacknowledged.len()..];"
+new = "        let rest = lines;"
+
+[[proof]]
+id = "lg-tombstone-retry"
+test = "rs:host/tests/session_log.rs > a_tombstone_that_cannot_be_published_is_retried_without_rewriting_events"
+origin = "harness/native/sandbox-spawner/host/src/session_log/writer.rs:154"
+behavior = "墓碑發佈失敗後重送，已經寫進檔案的行不重寫"
+mutation = "lg-retry-rewrites"
+why = "第一顆事件在檔裡出現兩次"
+at = "host/tests/session_log.rs:397"
+asserts = 7
+proved = "第 7 個：日誌內容沒有重複"
+
+[[mutation]]
+id = "lg-header-extra-keys"
+how = "header 有不認得的鍵不擋"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/verdict.rs"
+old = "        return Err(bad(\"有不認得的鍵\"));"
+new = "        let _ = bad;"
+
+[[proof]]
+id = "lg-header-checked"
+test = "rs:host/tests/session_log.rs > the_header_line_is_checked_before_anything_is_written"
+origin = "harness/native/sandbox-spawner/host/src/session_log/writer.rs:98"
+behavior = "不合的 header 行在建寫入器時就拒絕，磁碟上什麼都沒有"
+mutation = "lg-header-extra-keys"
+why = "帶多餘鍵的 header 被收下"
+at = "host/tests/session_log.rs:414"
+asserts = 2
+proved = "迴圈裡的斷言：第 3 筆，多了一個鍵"
+rows = 5
+
+[[mutation]]
+id = "lg-closer-results-swapped"
+how = "已開始與未開始的呼叫拿錯對方的補結句子"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/closers.rs"
+old = "        let result = if call.started {"
+new = "        let result = if !call.started {"
+
+[[proof]]
+id = "lg-closers-vectors"
+test = "rs:host/tests/session_log.rs > closers_match_the_shared_vectors_byte_for_byte"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:1"
+behavior = "補結跟 TS 算出的位元組相同（共用向量）"
+mutation = "lg-closer-results-swapped"
+why = "有待結呼叫的案例拿到另一句，位元組不同"
+at = "host/tests/session_log.rs:437"
+asserts = 1
+proved = "迴圈裡唯一的斷言"
+rows = 102
+
+[[proof]]
+id = "lg-closers-table"
+test = "rs:host/tests/session_log.rs > closers_match_the_generated_table"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:1"
+behavior = "補結跟 TS 生成的大表一致"
+mutation = "lg-closer-results-swapped"
+why = "表裡帶 @U／@N 的案例全部對不上"
+at = "host/tests/session_log.rs:472"
+asserts = 1
+proved = "唯一的斷言：沒有對不上的"
+rows = 839
+
+[[mutation]]
+id = "lg-closers-negative-zero-name"
+how = "工具名是 -0 時不拒，照 0 寫出去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/closers.rs"
+old = "        return Err(\"-0 寫不出\");\n    }\n    let mut out"
+new = "    }\n    let mut out"
+
+[[proof]]
+id = "lg-closers-refuse"
+test = "rs:host/tests/session_log.rs > closers_refuse_what_they_cannot_reproduce"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:10"
+behavior = "算不出和 TS 相同結果的資料一律回 Unrepairable"
+mutation = "lg-closers-negative-zero-name"
+why = "工具名是 -0 的那筆算出了補結，unwrap_err 拿到 Ok"
+at = "host/tests/session_log.rs:509"
+asserts = 1
+proved = "迴圈裡 unwrap_err：名字是 -0 那一筆"
+rows = 17
+at_note = "`unwrap_err()` 就是驗「拒絕」"
+
+[[mutation]]
+id = "lg-closers-read-closed-turn"
+how = "輪收掉之後的 model/end 照樣讀它的 data"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/closers.rs"
+old = "            b\"model/end\" if self.open => {"
+new = "            b\"model/end\" => {"
+
+[[proof]]
+id = "lg-closers-closed-turn"
+test = "rs:host/tests/session_log.rs > closers_do_not_read_what_a_closed_turn_left_behind"
+origin = "harness/native/sandbox-spawner/host/src/session_log/closers.rs:517"
+behavior = "最後一輪沒開著時不讀它後面留下的東西，補結是空的"
+mutation = "lg-closers-read-closed-turn"
+why = "讀了收尾之後壞的 data，回 Unrepairable"
+at = "host/tests/session_log.rs:523"
+asserts = 1
+proved = "唯一的斷言（unwrap 在同一行）"
+
+[[mutation]]
+id = "lg-any-line-is-tool-event"
+how = "別種事件帶 callId 也當成呼叫開頭"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/session_log/verdict.rs"
+old = "        b\"tool/result\" => ToolEvent::Result,\n        _ => return None,"
+new = "        b\"tool/result\" => ToolEvent::Result,\n        _ => ToolEvent::Call,"
+
+[[proof]]
+id = "lg-tool-event"
+test = "rs:host/tests/session_log.rs > only_a_tool_call_or_result_with_a_string_call_id_is_a_tool_event"
+origin = "harness/native/sandbox-spawner/host/src/session_log/verdict.rs:141"
+behavior = "只有 callId 是字串的 tool/call 或 tool/result 才是工具事件"
+mutation = "lg-any-line-is-tool-event"
+why = "turn/start 帶 callId 的那行被當成呼叫"
+at = "host/tests/session_log.rs:542"
+asserts = 3
+proved = "第 3 個（迴圈）：別種事件不算"
+rows = 8
