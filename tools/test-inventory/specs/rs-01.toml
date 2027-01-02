@@ -1668,40 +1668,48 @@ proved = "迴圈第 1 筆：問候中暫停不影響讀端"
 rows = 2
 
 [[mutation]]
-id = "hl-12-m"
-how = "被隔離之後當成一般拒絕，照樣重連"
+id = "hl-12-m2"
+how = "被隔離時漏了交 `Down`"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
-old = "            RejectCode::Quarantined => {\n                if self.is_up() {"
-new = "            RejectCode::Quarantined => {\n                self.drop_link(reason.to_string(), now);\n                return;\n                #[allow(unreachable_code)]\n                if self.is_up() {"
+old = "                if self.is_up() {\n                    self.in_flight.clear();\n                    self.events.push(HostEvent::Down);\n                }\n                say!"
+new = "                if self.is_up() {\n                    self.in_flight.clear();\n                }\n                say!"
 
 [[proof]]
 id = "hl-12"
 test = "rs:host/src/lib.rs > composition::host_link::tests::a_quarantine_before_or_after_the_hello_stops_the_link_for_good"
 origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:7"
-behavior = "被隔離之後不再連"
-mutation = "hl-12-m"
-why = "隔離後照樣排下一次重連"
+behavior = "連上之後被隔離要交一次 Down"
+mutation = "hl-12-m2"
+why = "連上之後收到 quarantined 沒有 Down"
 at = "host/src/composition/host_link.rs:822"
 asserts = 0
 proved = "無：斷言全在 `quarantine_stops` 裡"
 at_note = "這條自己沒有斷言"
 
 [[mutation]]
-id = "hl-14-m"
-how = "`retry_later` 被當成隔離，不再重連"
+id = "hl-14-m2"
+how = "第一次被拒之後把 token 丟了，之後不再連"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/composition/host_link.rs"
 old = "RejectCode::RetryLater => self.drop_link(format!(\"宿主拒絕這條連線：{reason}\"), now),"
-new = "RejectCode::RetryLater => { say!(\"{reason}\"); self.state = State::Quarantined; }"
+new = "RejectCode::RetryLater => { self.drop_link(format!(\"宿主拒絕這條連線：{reason}\"), now); self.token = None; }"
 
 [[proof]]
 id = "hl-14"
 test = "rs:host/src/lib.rs > composition::host_link::tests::a_retry_later_keeps_reconnecting_until_the_identity_arrives"
 origin = "harness/native/sandbox-spawner/host/src/composition/host_link.rs:5"
 behavior = "一般拒絕只退避重連"
-mutation = "hl-14-m"
-why = "拒絕後不再連，等不到下一次問候"
+mutation = "hl-14-m2"
+why = "拒絕後沒有下一次連線"
 at = "host/src/composition/host_link.rs:882"
 asserts = 1
 proved = "唯一的斷言"
+
+[[note]]
+run = "rs-01-0080"
+why = "紅在輔助函式 `quarantine_stops`（:799）。這條自己的行只有 `thread::scope`／`spawn`，沒有斷言，執行緒裡的回溯走不到測試的行；試第二種"
+
+[[note]]
+run = "rs-01-0083"
+why = "紅在輔助函式 `pump` 的 `assert!`（:434，「等不到」）。重連停了一定先卡在 `pump`；試第二種"
