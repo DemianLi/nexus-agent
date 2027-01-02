@@ -1109,48 +1109,32 @@ at = "tests/supervisor.rs:5045"
 asserts = 6
 proved = "第 4 個：停機時沒有多的 down"
 
-[[mutation]]
-id = "leaf-death-kills-all-leaves"
-how = "一個成對的葉子結束時把其他對的葉子也殺掉"
-[[mutation.edits]]
-path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
-old = "        let mut conversation = self.conversations.remove(index);\n"
-new = "        let mut conversation = self.conversations.remove(index);\n        if conversation.pair.is_some() {\n            for other in &mut self.conversations {\n                other.proc.kill_now();\n            }\n        }\n"
-
 [[proof]]
 id = "rs11-057"
 test = "rs:tests/supervisor.rs > killing_the_leaf_of_one_pair_leaves_the_other_pair_alone"
 origin = "harness/native/sandbox-spawner/README.md:124"
 origin_note = "README 沒有一句直接寫「只動出事的那一對」；引的是同一原則的各看各的沉默"
 behavior = "殺一對的葉子，另一對的 socket、葉子、組合行程都不換、沒有它的 down"
-mutation = "leaf-death-kills-all-leaves"
-why = "另一對的葉子也被殺"
+mutation = "leaf-death-sends-down-to-other-pairs"
+why = "被殺的那一對以外，前台也收到另一對的 down：再要被殺的那一條時，前面先來的是別人的 down"
 at = "tests/supervisor.rs:5117"
-at_note = "紅在經「沒出事那一對」的 socket 讀葉子回話的 unwrap（same_pair 裡的 leaf_behind）：連線被重置就是那一對的葉子不見了；at 是測試走進輔助函式的唯一一行"
-top = "tests/supervisor.rs:4166"
+at_note = "斷言在輔助函式 up_of 裡，這一行是測試走進去的唯一一行；紅在「沒出事那一對沒有 down」"
+top = "tests/supervisor.rs:443"
 asserts = 0
-proved = "輔助函式：另一對沒被動到"
-
-[[mutation]]
-id = "composition-death-kills-other-leaves"
-how = "一個組合行程結束時把別對的葉子也殺掉"
-[[mutation.edits]]
-path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
-old = "        // 葉子那一側算過的（`told`）不再算。"
-new = "        for other in self\n            .conversations\n            .iter_mut()\n            .filter(|c| c.pair != Some(composition.serial))\n        {\n            other.proc.kill_now();\n        }\n        // 葉子那一側算過的（`told`）不再算。"
+proved = "輔助函式：前台沒收到另一對的 down"
 
 [[proof]]
 id = "rs11-058"
 test = "rs:tests/supervisor.rs > killing_the_composition_of_one_pair_leaves_the_other_pair_alone"
 origin = "harness/native/sandbox-spawner/README.md:116"
 behavior = "殺一對的組合行程只收那一對"
-mutation = "composition-death-kills-other-leaves"
-why = "另一對的葉子也被殺"
+mutation = "composition-death-sends-down-to-other-pairs"
+why = "被殺的那一對以外，前台也收到另一對的 down：再要被殺的那一條時，前面先來的是別人的 down"
 at = "tests/supervisor.rs:5122"
-at_note = "紅在經「沒出事那一對」的 socket 讀葉子回話的 unwrap（same_pair 裡的 leaf_behind）：連線被重置就是那一對的葉子不見了；at 是測試走進輔助函式的唯一一行"
-top = "tests/supervisor.rs:4167"
+at_note = "斷言在輔助函式 up_of 裡，這一行是測試走進去的唯一一行；紅在「沒出事那一對沒有 down」"
+top = "tests/supervisor.rs:443"
 asserts = 0
-proved = "輔助函式：另一對沒被動到"
+proved = "輔助函式：前台沒收到另一對的 down"
 
 [[mutation]]
 id = "leaf-revoke-also-composition"
@@ -1437,3 +1421,23 @@ why = "紅在 leaf_behind 裡的 assert（連線先關了），上一次紅在�
 [[note]]
 run = "rs-11-0084"
 why = "預期紅在 !gone(composition)，實際紅在停機後的稽核那一行：組合行程是多執行緒的，SIGKILL 之後主執行緒先結束、其他還沒收完時 gone() 仍回 false，那一行靠時序。測試自己的註解寫「留著的見證：停機時它那一行的死因是 shutdown」，那一行驗的就是名稱的 stays，改 at"
+
+[[mutation]]
+id = "leaf-death-sends-down-to-other-pairs"
+how = "一個成對的葉子結束時，也對前台送其他對的 `down`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "        self.count_death(cause);\n        match conversation.thread {"
+new = "        if conversation.pair.is_some() {\n            let others: Vec<Vec<u8>> = self\n                .compositions\n                .iter()\n                .filter(|p| Some(p.serial) != conversation.pair)\n                .filter_map(|p| p.thread.clone())\n                .collect();\n            for thread_id in others {\n                self.tell_front(&FrontEvent::Down { thread_id, cause });\n            }\n        }\n        self.count_death(cause);\n        match conversation.thread {"
+
+[[mutation]]
+id = "composition-death-sends-down-to-other-pairs"
+how = "一個組合行程結束時，也對前台送其他對的 `down`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "        self.serve_pending();\n    }\n}\n"
+new = "        let others: Vec<Vec<u8>> = self\n            .compositions\n            .iter()\n            .filter_map(|p| p.thread.clone())\n            .collect();\n        for thread_id in others {\n            self.tell_front(&FrontEvent::Down { thread_id, cause });\n        }\n        self.serve_pending();\n    }\n}\n"
+
+[[note]]
+run = "rs-11-0088"
+why = "殺掉另一對葉子的改壞，紅在讀它連線的 unwrap 還是 assert 看時序（上次 4167、這次 4166），不穩。換成多送另一對的 down：前台訊息照順序，一定紅在同一處。rs11-057 同一類，一併換"
