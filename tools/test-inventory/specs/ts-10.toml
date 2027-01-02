@@ -1461,7 +1461,7 @@ at_note = "等搜得到的那一步（until）等不到就拋；名稱裡的「�
 behavior = "搜尋讀磁碟，剛講完的回覆找得到"
 mutation = "search-never-rereads"
 why = "第一次索引時回覆還沒落盤，之後不重讀，replymarker 永遠搜不到而拋"
-at = "src/per-thread.integration.test.ts:320"
+at = "src/per-thread.integration.test.ts:270"
 asserts = 2
 proved = "回覆搜得到（等它出現那一步）"
 
@@ -1548,7 +1548,7 @@ id = "t-down-false-clientOf"
 test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 false、'clientOf'）：先收到 process/down 才結束，不寫進會話日誌"
 origin = "docs/reference/process-model.md:162"
 feature = "組合模式 false、clientOf"
-also_red = ["per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 false、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"]
+also_red = ["ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 false、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"]
 also_red_why = "mux 那一案同一個死因來源，一起紅；這一條自己的特徵是非成對模式的死因，紅的正是它"
 behavior = "行程被殺時下行先收到帶死因的 process/down 才結束"
 mutation = "single-death-reported-as-memory"
@@ -1562,7 +1562,7 @@ id = "t-down-true-clientOf"
 test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 true、'clientOf'）：先收到 process/down 才結束，不寫進會話日誌"
 origin = "docs/reference/process-model.md:162"
 feature = "組合模式 true、clientOf"
-also_red = ["per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 true、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"]
+also_red = ["ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 true、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"]
 also_red_why = "mux 那一案同一個死因來源，一起紅；這一條自己的特徵是成對模式的死因"
 behavior = "行程被殺時下行先收到帶死因的 process/down 才結束"
 mutation = "pair-death-reported-as-memory"
@@ -1576,7 +1576,7 @@ id = "t-down-false-muxClientOf"
 test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 false、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"
 origin = "docs/reference/process-model.md:162"
 feature = "組合模式 false、muxClientOf"
-also_red = ["per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 true、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"]
+also_red = ["ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 true、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"]
 also_red_why = "另一個組合模式的 mux 案走同一段轉送，一起紅；這一條自己的特徵是 mux 這條下行收得到 process/down"
 behavior = "行程被殺時下行先收到帶死因的 process/down 才結束"
 mutation = "mux-drops-process-down"
@@ -1590,7 +1590,7 @@ id = "t-down-true-muxClientOf"
 test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 true、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"
 origin = "docs/reference/process-model.md:162"
 feature = "組合模式 true、muxClientOf"
-also_red = ["per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 false、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"]
+also_red = ["ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 false、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"]
 also_red_why = "另一個組合模式的 mux 案走同一段轉送，一起紅；這一條自己的特徵是 mux 這條下行收得到 process/down"
 behavior = "行程被殺時下行先收到帶死因的 process/down 才結束"
 mutation = "mux-drops-process-down"
@@ -1622,3 +1622,31 @@ why = "回的死因是 memory 不是 crash"
 at = "src/per-thread.integration.test.ts:548"
 asserts = 6
 proved = "第 3 個：code 與 deathCause"
+
+[[note]]
+run = "ts-10-0093"
+why = "紅在 coldStartMs 裡子行程結束事件拋的錯（109 行），堆疊裡沒有這條測試自己的行，對不上 at。這條唯一的斷言只數筆數，起不到 ready 一律從輔助函式拋，堆疊都是這樣；留著未證明"
+
+[[note]]
+run = "ts-10-0094"
+why = "native 不排除存檔點檢查，行程照樣到 ready（這條路沒走到那個檢查）。就算改紅，紅的位置也會跟 ts-10-0093 一樣在輔助函式裡，留著未證明"
+
+[[note]]
+run = "ts-10-0095"
+why = "also_red 的 id 漏了 ts: 前綴，改壞與預期不變，補上重跑"
+
+[[note]]
+run = "ts-10-0096"
+why = "同 ts-10-0095"
+
+[[note]]
+run = "ts-10-0097"
+why = "同 ts-10-0095"
+
+[[note]]
+run = "ts-10-0098"
+why = "同 ts-10-0095"
+
+[[note]]
+run = "ts-10-0101"
+why = "預期寫成呼叫 until 的那一行，實際紅在 until 裡 270 行的 throw：它在這條測試自己的範圍內，就是「15 秒內沒搜到」那個判斷。改 at 重跑"
