@@ -77,11 +77,10 @@ test = "ts:src/plugin-tree-removed-rows.test.ts > 清單少一列（#1636） > �
 origin = "harness/apps/harness/src/plugin-tree.ts:460"
 behavior = "被刪的列是起不來（FAILED）的那種時，讀清單照常回傳"
 mutation = "removed-rows-wait-for-disposed"
-why = "起不來的 fiber 永遠到不了要等的狀態，刪掉它的那次讀清單不回來"
-at = "src/plugin-tree-removed-rows.test.ts:143"
-at_note = "這一條驗的就是讀清單照常回傳，紅在 `await load(false)` 拋錯就是它要擋的"
+why = "這條對『照常回傳、不卡住』沒有斷言，靠的是 await 不拋、不逾時。跑過三版：Promise.all 讓讀清單拋出「起不來」，紅了但錯在插件檔裡、堆疊沒有測試那一行（ts-11-0003）；等舊 fiber 變 ACTIVE，整條 60 秒逾時（ts-11-0007）；寫錯層的那一版沒生效（ts-11-0005、0006）。兩版真的弄壞「照常回傳」的都紅，但都不是紅在斷言"
+verdict = "uncertain"
 asserts = 3
-proved = "沒有拋（第二次 load 回得來）"
+proved = "無：沒有斷言是對著這個行為的"
 
 [[note]]
 run = "ts-11-0003"
@@ -90,3 +89,11 @@ why = "Promise.all 那一版：刪列的讀清單真的拋出「起不來」，�
 [[note]]
 run = "ts-11-0005"
 why = "寫錯層：`entry.fiber` 上沒有 state，要讀 `fiber.ctx.fiber.state`，條件恆假，改壞沒生效"
+
+[[note]]
+run = "ts-11-0006"
+why = "同 ts-11-0005：條件讀的時候列已經收掉，改壞沒生效（讀狀態要在推清單之前）"
+
+[[note]]
+run = "ts-11-0007"
+why = "整條逾時，紅在 it 那一行，不是斷言；rm-4 因此標不確定"
