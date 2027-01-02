@@ -652,11 +652,11 @@ new = ": declared.disabled === true"
 
 [[mutation]]
 id = "self-disable-memory-forgotten"
-how = "自我停用的記憶比對永遠不成立：每次重疊清單都把那一列放回去"
+how = "自我停用的記憶只看有沒有記過，忘了比宣告有沒有改"
 [[mutation.edits]]
 path = "harness/apps/harness/src/plugin-tree.ts"
 old = "    const remembered = this.#selfDisabled.get(id);\n    return (\n      remembered !== undefined &&"
-new = "    const remembered = this.#selfDisabled.get(id);\n    return (\n      remembered === '' &&"
+new = "    const remembered = this.#selfDisabled.get(id);\n    return (\n      remembered !== undefined) || (\n      remembered !== undefined &&"
 
 [[mutation]]
 id = "fold-applies-self-disabled"
@@ -665,14 +665,6 @@ how = "折紀錄時把 self-disabled 當成停用那一列的改動"
 path = "harness/apps/harness/src/plugin-journal.ts"
 old = "      case 'self-disabled':\n        // 同上：樹上只在行程裡停著，清單不變。\n"
 new = "      case 'self-disabled':\n        patches.push({ id: record.id, disabled: true });\n"
-
-[[mutation]]
-id = "dispose-reports-held-rows"
-how = "樹收掉時把還停著的列又回報一次"
-[[mutation.edits]]
-path = "harness/apps/harness/src/plugin-tree.ts"
-old = "    if (this.#disposed) return;\n    this.#disposed = true;\n"
-new = "    if (this.#disposed) return;\n    this.#disposed = true;\n    for (const key of this.#selfDisabled.keys()) {\n      this.onSelfDisable?.({ id: key.replace('include:', ''), module: this.#modules.get(key) ?? key });\n    }\n"
 
 [[mutation]]
 id = "list-disable-reported-as-self"
@@ -698,12 +690,14 @@ rows = 3
 id = "sd-c"
 test = "ts:src/per-thread.integration.self-disable-journal.test.ts > 宣告改了才重試（驗收 C） > 改它自己的設定：下一條 thread 重掛、又停用，再記一筆；改別的列不會讓它重試"
 origin = "docs/internals/plugin-contract.md:778"
-behavior = "宣告沒變就不重掛，改別的列不讓它重試"
+behavior = "它自己的宣告改了才重試一次"
 mutation = "self-disable-memory-forgotten"
-why = "改 echo 之後重疊清單時記憶對不上，quitter 重掛，apply 多跑一次"
-at = "src/per-thread.integration.self-disable-journal.test.ts:163"
+why = "改了 quitter 的設定仍被當成宣告沒變，一直停著，不重掛，紀錄等不到第 2 筆"
+at = "src/per-thread.integration.self-disable-journal.test.ts:169"
+top = "src/per-thread.integration.self-disable-journal.test.ts:112"
+at_note = "169 行呼叫 untilSelfDisabled（斷言在 112 行的輔助函式裡），驗的就是改了設定會再記一筆"
 asserts = 11
-proved = "改別的列之後 apply 仍只跑過 1 次"
+proved = "改自己的設定後記到第 2 筆"
 
 [[proof]]
 id = "sd-d"
@@ -721,8 +715,8 @@ id = "sd-e"
 test = "ts:src/per-thread.integration.self-disable-journal.test.ts > 關機不誤寫（驗收 E） > serve 正常關機：紀錄逐位元組不變"
 origin = "docs/internals/plugin-contract.md:778"
 behavior = "正常關機不在紀錄裡多寫東西"
-mutation = "dispose-reports-held-rows"
-why = "收樹時 quitter 又回報一次自我停用，紀錄多一筆"
+mutation = "close-rewrites-self-disabled"
+why = "關機時 quitter 再寫一筆 self-disabled，紀錄的位元組變了"
 at = "src/per-thread.integration.self-disable-journal.test.ts:211"
 asserts = 3
 proved = "最後一個：紀錄逐位元組不變"
@@ -737,3 +731,23 @@ why = "寫入口停用 echo 後重疊清單，echo 被當成自我停用記一�
 at = "src/per-thread.integration.self-disable-journal.test.ts:233"
 asserts = 7
 proved = "最後一個：沒有 self-disabled"
+
+[[mutation]]
+id = "close-rewrites-self-disabled"
+how = "關機時把這個行程回報過的自我停用再補寫一次"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "  root.tree.onSelfDisable = (event) => failureRecorder.noteSelfDisabled(event);"
+new = "  const heldSelfDisables: Parameters<typeof failureRecorder.noteSelfDisabled>[0][] = [];\n  root.tree.onSelfDisable = (event) => {\n    heldSelfDisables.push(event);\n    failureRecorder.noteSelfDisabled(event);\n  };"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "      await attempt(() => failureRecorder.flush());"
+new = "      for (const held of heldSelfDisables) failureRecorder.noteSelfDisabled(held);\n      await attempt(() => failureRecorder.flush());"
+
+[[note]]
+run = "ts-10-0041"
+why = "記憶永遠對不上時，第一條對話之後 apply 就是 3 次，紅在 153（改任何東西之前的那個斷言），不是要證明的那一步。換成只看有沒有記過、不比宣告，抓「改自己的設定要重試」"
+
+[[note]]
+run = "ts-10-0044"
+why = "在 PluginTree.dispose 裡回報，serve 正常關機時這條路沒有寫到紀錄（收樹在紀錄器收尾之後，或根本沒走到），紀錄沒變所以綠。換成在 serve 的 close 裡、紀錄器 flush 之前補寫"
