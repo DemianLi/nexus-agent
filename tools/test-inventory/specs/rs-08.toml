@@ -1650,7 +1650,7 @@ origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:651"
 behavior = "run-dir 要是目錄本身，不能是符號連結"
 mutation = "run-dir-follows-link"
 why = "連結指到合格目錄就放行，unwrap_err panic"
-at = "src/supervisor/mod.rs:5448"
+at = "src/supervisor/mod.rs:5449"
 at_note = "紅在同一個 assert! 敘述第二行的 .unwrap_err()：回 Ok 就在這裡 panic，它就是「連結要被拒絕」的斷言"
 asserts = 3
 proved = "符號連結被拒"
@@ -1740,3 +1740,7 @@ why = "紅在 5449 不是 5448：這個敘述分兩行，5448 是 assert!(，544
 [[note]]
 run = "rs-08-0090"
 why = "紅在預期的行，但 why 寫 failures 5 不對：實得 3。門檻是超過 2 次才擋，窗內第一次 ensure 去起之後 failures 是 3，後兩次就被擋了。改 why 重跑"
+
+[[note]]
+run = "rs-08-0092"
+why = "要改的 at 沒改到：產生規格的小程式把行號往上推回 assert! 開頭（5448），這一次實跑紅在 5449，跟 0082 一樣。把 at 寫成 5449 重跑"
