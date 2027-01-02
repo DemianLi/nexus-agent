@@ -27,6 +27,9 @@ python3 tools/test-inventory/prove.py tools/test-inventory/specs/$B.toml --narro
 
 # 3. 沒成功的寫 [[note]]，改規格、commit、再跑；最後檢查要以 0 結束。改過規格的，舊的那次也算沒成功，一樣要 note
 python3 tools/test-inventory/check.py tools/test-inventory/specs/$B.toml
+
+# 4. 交件前逐條看出處那一行有沒有真的寫了這個行為；標 `!!` 的那一行沒有文字，一定要改
+python3 tools/test-inventory/origins.py tools/test-inventory/specs/$B.toml
 ```
 
 `--narrow` 只跑目標測試，加上同一個宣告展開的其他案例。不加就跑整個測試檔；有的整合測試檔一次要 5 分鐘（`seconds.json`），預設的 `--timeout 300` 也會不夠。
@@ -113,7 +116,7 @@ why = "為什麼綠，或為什麼紅在別的地方"
 
 ## 執行程式替你做的
 
-- 只改 `/var/tmp/nexus-inventory` 底下的副本，跑完逐位元組還原。用一般使用者跑測試，跟 CI 一樣：用 root 跑有幾條會紅或跳過。
+- 只改 `/var/tmp/nexus-inventory` 底下的副本，跑完逐位元組還原。上一次跑到一半被殺掉的，下一次開跑前先把進版控的檔換回來。用一般使用者跑測試，跟 CI 一樣：用 root 跑有幾條會紅或跳過。
 - 先跑一次沒改壞的，再改壞；只跑目標測試所在的檔，`src/` 的單元測試只跑那個模組。
 - TypeScript 的測試配 Rust 的改壞時，在副本裡重編執行檔。每份副本第一次約 2 分鐘。
 - 每次都接在 `proofs/<批>.jsonl` 後面，綠的也留；同一個宣告裡紅的是哪幾條記在 `family.cases`。檢查會比對 git 歷史，改過、刪過或編號斷掉都不過。
