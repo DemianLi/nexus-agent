@@ -1,0 +1,61 @@
+# rs-01：harness/native/sandbox-spawner/host 的 11 個檔，107 條（#4846）。格式見 ../README.md。
+
+# ── credentials/scalar.rs ──
+
+[[mutation]]
+id = "sc-exp-threshold-off-by-one"
+how = "`Number::toString` 改用指數寫法的下界差一格：n = -6（值在 1e-7 那一級）也照小數寫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/scalar.rs"
+old = "} else if -6 < n_exp && n_exp <= 0 {"
+new = "} else if -7 < n_exp && n_exp <= 0 {"
+
+[[proof]]
+id = "sc-1"
+test = "rs:host/src/lib.rs > credentials::scalar::tests::數字照_js_的_to_string"
+origin = "docs/internals/credentials-file.md:105"
+behavior = "數字轉成字串照 JS 的 `String()`：很大與很小的值用指數寫法"
+mutation = "sc-exp-threshold-off-by-one"
+why = "1e-7 的 n 是 -6，照 JS 要寫成 1e-7；下界放寬後寫成 0.0000001"
+at = "host/src/credentials/scalar.rs:202"
+asserts = 1
+rows = 14
+proved = "迴圈裡 (1e-7, \"1e-7\") 這一筆"
+
+[[mutation]]
+id = "sc-bool-any-case"
+how = "布林不分大小寫地認（core schema 只認 true／True／TRUE 三種寫法）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/scalar.rs"
+old = "        match text {\n            \"true\" | \"True\" | \"TRUE\" => return Scalar::Bool(true),\n            \"false\" | \"False\" | \"FALSE\" => return Scalar::Bool(false),"
+new = "        match text.to_ascii_lowercase().as_str() {\n            \"true\" => return Scalar::Bool(true),\n            \"false\" => return Scalar::Bool(false),"
+
+[[proof]]
+id = "sc-2"
+test = "rs:host/src/lib.rs > credentials::scalar::tests::core_schema_的判斷順序"
+origin = "harness/native/sandbox-spawner/host/src/credentials/scalar.rs:2"
+behavior = "plain 純量照 YAML 1.2 core schema 的表判，表裡沒有的寫法是字串"
+mutation = "sc-bool-any-case"
+why = "`tRUE` 不在 core schema 的布林寫法裡，應該是字串；改壞後變成布林"
+at = "host/src/credentials/scalar.rs:220"
+asserts = 20
+proved = "`tRUE` 是字串那一個"
+
+[[mutation]]
+id = "sc-ties-round-down"
+how = "2 的次方基數超過 53 位元時，平手不取偶、直接捨掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/scalar.rs"
+old = "if half && (sticky || mantissa & 1 == 1) {"
+new = "if half && sticky {"
+
+[[proof]]
+id = "sc-3"
+test = "rs:host/src/lib.rs > credentials::scalar::tests::二的次方基數照位元捨入"
+origin = "harness/native/sandbox-spawner/host/src/credentials/scalar.rs:109"
+behavior = "基數是 2 的次方時照位元正確捨入：就近、平手取偶"
+mutation = "sc-ties-round-down"
+why = "0x20000000000003 是平手且尾數是奇數，要進位到 …996；捨掉就是 …994"
+at = "host/src/credentials/scalar.rs:236"
+asserts = 3
+proved = "第 2 個：平手進到偶數"
