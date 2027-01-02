@@ -863,3 +863,64 @@ why = "解出 workspace-write"
 at = "src/sandbox-policy.test.ts:222"
 asserts = 1
 proved = "唯一的斷言"
+
+# ── sandbox-mode-access.test.ts ──
+
+[[mutation]]
+id = "uncontained-asks-service-first"
+how = "來源先問服務，給定的那一格排在後面"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-mode-access.ts"
+old = "source: () => uncontained ?? require().current,"
+new = "source: () => require().current ?? uncontained,"
+
+[[mutation]]
+id = "access-caches-handle"
+how = "第一次取到的把手快取起來重用"
+[[mutation.edits]]
+path = "harness/apps/harness/src/sandbox-mode-access.ts"
+old = "  const find = (): SandboxModeHandle | undefined =>\n    lookup?.get(SANDBOX_MODE_SERVICE)?.forThread(thread);"
+new = "  let cached: SandboxModeHandle | undefined;\n  const find = (): SandboxModeHandle | undefined =>\n    (cached ??= lookup?.get(SANDBOX_MODE_SERVICE)?.forThread(thread));"
+
+[[mutation]]
+id = "missing-mode-rows-tolerated"
+how = "缺服務時不分試組與正式組裝，一律跳過不報"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "if (workspaceRoot !== undefined && !(rowsMissing && kernelRowsPending)) {"
+new = "if (workspaceRoot !== undefined && !rowsMissing) {"
+
+[[proof]]
+id = "ma-1"
+test = "ts:src/sandbox-mode-access.test.ts > 沒有圍堵：來源回給定的那一格，不需要服務"
+origin = "harness/apps/harness/src/sandbox-mode-access.ts:37"
+behavior = "沒有圍堵時 source 回給定的那一格"
+mutation = "uncontained-asks-service-first"
+why = "沒綁服務時 require 直接拋"
+at = "src/sandbox-mode-access.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+at_note = "紅在呼叫 source() 的那行斷言"
+
+[[proof]]
+id = "ma-2"
+test = "ts:src/sandbox-mode-access.test.ts > 每次都重新取：服務換了一份，下一次呼叫讀到新的"
+origin = "none"
+behavior = "服務換一份後下一次呼叫讀到新的"
+mutation = "access-caches-handle"
+why = "換服務後仍回第一份的 read-only"
+at = "src/sandbox-mode-access.test.ts:47"
+asserts = 3
+proved = "第 2 個：讀到 workspace-write"
+origin_note = "文件與程式註解都沒寫每次重新向服務取"
+
+[[proof]]
+id = "ma-3"
+test = "ts:src/sandbox-mode-access.test.ts > 有 --workspace 而 sandbox-policy 那一列沒提供服務：組裝拒絕，啟動試組放行"
+origin = "docs/reference/plugins.md:77"
+behavior = "有 --workspace 而 sandbox-policy 沒掛上，組裝開不起來"
+mutation = "missing-mode-rows-tolerated"
+why = "缺服務的組裝照樣成功"
+at = "src/sandbox-mode-access.test.ts:59"
+asserts = 1
+proved = "唯一的斷言：正式組裝拒絕"
