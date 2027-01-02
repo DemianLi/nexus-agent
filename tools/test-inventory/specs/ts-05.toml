@@ -1631,6 +1631,7 @@ new = "      : undefined;"
 
 [[proof]]
 id = "ap-4"
+top = "src/kernel-composition-testkit.ts:30"
 test = "ts:src/kernel-leaf.integration.approval.test.ts > 核准的判斷經橋交給組合行程（#2572 Q2a） > 'native' 一輪停下來問人、核准後跑完；閘門鏈送到組合行程＝true"
 origin = "none"
 origin_note = "核准判斷只有 native 迴圈接組合行程這件事沒有文件寫，只有測試名稱與 serve-run.ts 的條件式"
@@ -1687,25 +1688,6 @@ proved = "第 3 個：換掉工具的被拒"
 # ── kernel-leaf.integration.model-rows.test.ts ──
 
 [[mutation]]
-id = "script-provider-drops-content"
-how = "腳本供應端建模型時漏帶每一輪的文字"
-[[mutation.edits]]
-path = "harness/packages/nexus-plugin-model-script/src/index.ts"
-old = "return { create: (options) => options.build(turns) };"
-new = "return { create: (options) => options.build(turns.map((turn) => ({ ...turn, content: '' }))) };"
-
-[[proof]]
-id = "mr-1"
-test = "ts:src/kernel-leaf.integration.model-rows.test.ts > 組合模式的模型供應端 > 腳本：覆寫 cli-script 的 config.turns，跑完一輪，回的是覆寫的腳本"
-origin = "harness/apps/harness/src/model-provider.ts:69"
-behavior = "覆寫 cli-script 的 config.turns 就回覆寫的腳本"
-mutation = "script-provider-drops-content"
-why = "回覆沒有覆寫的那段文字"
-at = "src/kernel-leaf.integration.model-rows.test.ts:112"
-asserts = 2
-proved = "第 2 個：回覆是覆寫的腳本"
-
-[[mutation]]
 id = "live-request-sent-twice"
 how = "live 模型的請求成功了還多送一次"
 [[mutation.edits]]
@@ -1744,41 +1726,78 @@ at = "src/kernel-leaf.integration.model-rows.test.ts:136"
 asserts = 1
 proved = "唯一的斷言"
 
+
+# ── model-rows（換改壞的三條） ──
+
 [[mutation]]
-id = "user-stop-recorded-as-timeout"
-how = "人按停記成一輪逾時"
+id = "script-provider-truncates-content"
+how = "腳本供應端建模型時每一輪的文字切掉最後一個字"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-model-script/src/index.ts"
+old = "return { create: (options) => options.build(turns) };"
+new = "return { create: (options) => options.build(turns.map((turn) => ({ ...turn, content: turn.content.slice(0, -1) }))) };"
+
+[[proof]]
+id = "mr-1"
+test = "ts:src/kernel-leaf.integration.model-rows.test.ts > 組合模式的模型供應端 > 腳本：覆寫 cli-script 的 config.turns，跑完一輪，回的是覆寫的腳本"
+origin = "harness/apps/harness/src/model-provider.ts:69"
+behavior = "覆寫 cli-script 的 config.turns 就回覆寫的腳本"
+mutation = "script-provider-truncates-content"
+why = "回覆少了最後一個字，不是覆寫的那段"
+at = "src/kernel-leaf.integration.model-rows.test.ts:112"
+asserts = 2
+proved = "第 2 個：回覆是覆寫的腳本"
+
+[[mutation]]
+id = "stopped-frame-not-marked-aborted"
+how = "人按停那顆收尾 frame 沒標 aborted"
 [[mutation.edits]]
 path = "harness/apps/harness/src/thread-pump.ts"
-old = "return { kind: 'aborted', cause: current.cause ?? USER_CAUSE };"
-new = "return { kind: 'aborted', cause: current.cause ?? TURN_TIMEOUT_CAUSE };"
+old = "            aborted: true,\n            cause: current.cause ?? USER_CAUSE,"
+new = "            cause: current.cause ?? USER_CAUSE,"
 
 [[proof]]
 id = "mr-4"
 test = "ts:src/kernel-leaf.integration.model-rows.test.ts > 組合模式的模型供應端 > 取消：模型請求進行中按停，single 與組合模式都是已停止、不帶碼"
-origin = "harness/apps/harness/src/thread-pump.ts:884"
-behavior = "人按停的那一輪是已停止、不帶錯誤碼"
-mutation = "user-stop-recorded-as-timeout"
-why = "被記成逾時，狀態或錯誤碼不同"
+origin = "harness/apps/harness/src/thread-pump.ts:3718"
+behavior = "人按停的那一輪畫面上是已停止、不帶錯誤碼"
+mutation = "stopped-frame-not-marked-aborted"
+why = "沒有 aborted，狀態不是 stopped"
 at = "src/kernel-leaf.integration.model-rows.test.ts:153"
 asserts = 2
 proved = "第 1 個：已停止、不帶碼"
 
 [[mutation]]
-id = "upstream-failure-recorded-as-stop"
-how = "上游出錯的那一輪記成人按停"
+id = "failed-frame-sent-as-completed"
+how = "失敗的收尾 frame 轉成完成"
 [[mutation.edits]]
-path = "harness/apps/harness/src/thread-pump.ts"
-old = "this.#reportTurnFailed(log.append('turn/failed', this.#turnFailureNoted(error)));"
-new = "log.append('turn/end', { reason: { kind: 'aborted', cause: USER_CAUSE } });"
+path = "harness/apps/harness/src/wire-frame-data.ts"
+old = "        event: 'failed',\n        graph_name: graphName,"
+new = "        event: 'completed',\n        graph_name: graphName,"
 
 [[proof]]
 id = "mr-5"
 test = "ts:src/kernel-leaf.integration.model-rows.test.ts > 組合模式的模型供應端 > 斷線：模型請求進行中端點斷開，single 與組合模式同一個結果"
-origin = "none"
-origin_note = "沒有文件寫端點斷線時的狀態，只有測試自己寫"
-behavior = "模型請求進行中端點斷開，那一輪是失敗"
-mutation = "upstream-failure-recorded-as-stop"
-why = "狀態不是 failed"
+origin = "harness/apps/harness/src/wire-frame-data.ts:163"
+behavior = "模型請求進行中端點斷開，畫面上那一輪是失敗"
+mutation = "failed-frame-sent-as-completed"
+why = "斷線的那一輪看起來跑完了，狀態不是 failed"
 at = "src/kernel-leaf.integration.model-rows.test.ts:169"
 asserts = 2
 proved = "第 1 個：狀態是 failed"
+
+[[note]]
+run = "ts-05-0091"
+why = "紅在預期的行；until 在輔助函式裡拋，規格少寫 top，補上後重跑"
+
+[[note]]
+run = "ts-05-0096"
+why = "「人按停記成逾時」只改到寫進日誌的原因，畫面狀態來自收尾 frame，仍綠。改成弄壞那顆 frame"
+
+[[note]]
+run = "ts-05-0097"
+why = "「失敗記成中止」只改日誌，畫面狀態來自收尾 frame，仍綠。改成弄壞 frame 的轉換"
+
+[[note]]
+run = "ts-05-0099"
+why = "整段文字清空會讓那一輪直接出錯（紅在 errorCode），不是名稱講的「回的是覆寫的腳本」。改成只切掉最後一個字"
