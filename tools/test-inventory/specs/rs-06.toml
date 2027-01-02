@@ -197,3 +197,83 @@ why = "掃到組合行程那一行 eprintln!"
 at = "host/tests/stderr_lines.rs:125"
 asserts = 1
 proved = "唯一的斷言"
+
+# ── stderr_closed.rs（5 條）──
+
+[[mutation]]
+id = "sc-stderr-write-must-succeed"
+how = "寫 stderr 失敗時當場 panic，不丟掉錯誤"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/stderr.rs"
+old = "    let _ = std::io::stderr().write_all(format!(\"{line}\\n\").as_bytes());"
+new = "    std::io::stderr().write_all(format!(\"{line}\\n\").as_bytes()).unwrap();"
+
+[[proof]]
+id = "sc-bad-args"
+test = "rs:host/tests/stderr_closed.rs > a_host_with_bad_arguments_exits_2"
+origin = "harness/native/sandbox-spawner/host/tests/stderr_closed.rs:1"
+origin_note = "產品文件與程式註解沒寫「讀端關了結束碼不變」，只有這個測試檔的模組註解寫"
+behavior = "參數不對的宿主，stderr 讀端已關時照樣以 2 結束"
+mutation = "sc-stderr-write-must-succeed"
+why = "印用法那一行寫失敗就 panic，結束碼變 101 而不是 2"
+at = "host/tests/stderr_closed.rs:58"
+top = "host/tests/stderr_closed.rs:43"
+at_note = "斷言寫在共用的輔助函式 exits_the_same 裡，這一行是本條走進它的呼叫"
+asserts = 0
+proved = "輔助函式的「讀端已關」那個斷言"
+
+[[proof]]
+id = "sc-wrong-hello"
+test = "rs:host/tests/stderr_closed.rs > a_host_with_a_wrong_supervisor_hello_exits_3"
+origin = "harness/native/sandbox-spawner/host/tests/stderr_closed.rs:1"
+origin_note = "產品文件與程式註解沒寫「讀端關了結束碼不變」，只有這個測試檔的模組註解寫"
+behavior = "監督行程 hello 版本不對的宿主，stderr 讀端已關時照樣以 3 結束"
+mutation = "sc-stderr-write-must-succeed"
+why = "記版本不對那一行寫失敗就 panic，結束碼 101 而不是 3"
+at = "host/tests/stderr_closed.rs:67"
+top = "host/tests/stderr_closed.rs:43"
+at_note = "斷言寫在共用的輔助函式 exits_the_same 裡，這一行是本條走進它的呼叫"
+asserts = 1
+proved = "輔助函式的「讀端已關」那個斷言"
+
+[[proof]]
+id = "sc-broken-list"
+test = "rs:host/tests/stderr_closed.rs > a_host_with_a_broken_plugin_list_reports_it_and_exits_4"
+origin = "harness/native/sandbox-spawner/host/tests/stderr_closed.rs:1"
+origin_note = "產品文件與程式註解沒寫「讀端關了結束碼不變」，只有這個測試檔的模組註解寫"
+behavior = "插件清單壞掉的宿主，stderr 讀端已關時照樣回報並以 4 結束"
+mutation = "sc-stderr-write-must-succeed"
+why = "記清單壞掉那一行寫失敗就 panic，走不到以 4 結束"
+at = "host/tests/stderr_closed.rs:80"
+top = "host/tests/stderr_closed.rs:43"
+at_note = "斷言寫在共用的輔助函式 exits_the_same 裡，這一行是本條走進它的呼叫"
+asserts = 1
+proved = "輔助函式的「讀端已關」那個斷言"
+
+[[proof]]
+id = "sc-mcp-eof"
+test = "rs:host/tests/stderr_closed.rs > a_host_with_the_mcp_plugin_gets_ready_and_exits_0_at_eof"
+origin = "harness/native/sandbox-spawner/host/tests/stderr_closed.rs:1"
+origin_note = "產品文件與程式註解沒寫「讀端關了結束碼不變」，只有這個測試檔的模組註解寫"
+behavior = "掛 mcp 插件的宿主，stderr 讀端已關時照樣起得來、stdin EOF 後以 0 結束"
+mutation = "sc-stderr-write-must-succeed"
+why = "宿主第一次寫 stderr 就 panic，以 0 結束做不到"
+at = "host/tests/stderr_closed.rs:96"
+top = "host/tests/stderr_closed.rs:43"
+at_note = "斷言寫在共用的輔助函式 exits_the_same 裡，這一行是本條走進它的呼叫"
+asserts = 0
+proved = "輔助函式的「讀端已關」那個斷言"
+
+[[proof]]
+id = "sc-composition"
+test = "rs:host/tests/stderr_closed.rs > a_composition_with_bad_arguments_exits_2"
+origin = "harness/native/sandbox-spawner/host/tests/stderr_closed.rs:1"
+origin_note = "產品文件與程式註解沒寫「讀端關了結束碼不變」，只有這個測試檔的模組註解寫"
+behavior = "參數不對的組合行程，stderr 讀端已關時照樣以 2 結束"
+mutation = "sc-stderr-write-must-succeed"
+why = "組合行程印用法寫失敗就 panic，結束碼 101 而不是 2"
+at = "host/tests/stderr_closed.rs:106"
+top = "host/tests/stderr_closed.rs:43"
+at_note = "斷言寫在共用的輔助函式 exits_the_same 裡，這一行是本條走進它的呼叫"
+asserts = 0
+proved = "輔助函式的「讀端已關」那個斷言"
