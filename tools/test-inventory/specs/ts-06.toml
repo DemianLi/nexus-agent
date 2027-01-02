@@ -1,0 +1,88 @@
+# ts-06（#4836）
+
+# ── kernel-memory-source.test.ts ──
+
+[[mutation]]
+id = "ms-release-no-guard"
+how = "收回時漏了「找不到就不動」的檢查，第二次收回拿 -1 去 splice，刪掉最後一筆"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "      if (index >= 0) this.#kernelMemorySources.splice(index, 1);"
+new = "      this.#kernelMemorySources.splice(index, 1);"
+
+[[proof]]
+id = "ms-1"
+test = "ts:src/kernel-memory-source.test.ts > 組合模式的 memory 來源（#3622） > 照列記帳、撤自己那一筆；撤兩次不動別人的"
+origin = "harness/apps/harness/src/leaf-tree.ts:342"
+behavior = "memory 來源照列記帳，收回函式只收自己那一筆，收兩次不動別人的"
+mutation = "ms-release-no-guard"
+why = "第二次收回找不到自己，splice(-1, 1) 把 b 那一筆刪掉，之後讀 b 是空的"
+at = "src/kernel-memory-source.test.ts:29"
+asserts = 4
+proved = "第 4 個：收兩次之後 b 還在"
+
+[[mutation]]
+id = "ms-push-before-assert"
+how = "路徑檢查排在記帳之後：先 push 再驗，驗不過時那一筆已經留下"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = """    assertLoadableMemoryPath(path, { id: entry.source, name: rowId });
+    this.onKernelMemorySource?.(path);
+    this.#kernelMemorySources.push(entry);
+"""
+new = """    this.#kernelMemorySources.push(entry);
+    assertLoadableMemoryPath(path, { id: entry.source, name: rowId });
+    this.onKernelMemorySource?.(path);
+"""
+
+[[proof]]
+id = "ms-2"
+test = "ts:src/kernel-memory-source.test.ts > 組合模式的 memory 來源（#3622） > 路徑格式在登記時就驗，訊息帶列 id，什麼都不留下"
+origin = "harness/apps/harness/src/leaf-tree.ts:342"
+behavior = "memory 路徑格式在登記時就驗，驗不過什麼都不留下"
+mutation = "ms-push-before-assert"
+why = "照樣拋帶列 id 的錯，但那一筆先記了帳，讀 a 拿到 ['AGENTS.md']"
+at = "src/kernel-memory-source.test.ts:37"
+asserts = 2
+proved = "第 2 個：什麼都不留下"
+
+[[mutation]]
+id = "ms-dedupe"
+how = "登記時把同一列同一路徑當重複而略過"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "    this.#kernelMemorySources.push(entry);"
+new = """    if (!this.#memorySourcesOf(entry.source).includes(path))
+      this.#kernelMemorySources.push(entry);"""
+
+[[proof]]
+id = "ms-3"
+test = "ts:src/kernel-memory-source.test.ts > 組合模式的 memory 來源（#3622） > 同一列登記同一路徑兩次，兩筆都在"
+origin = "harness/apps/harness/src/kernel-memory-source.test.ts:40"
+origin_note = "文件與 adoptKernelMemorySource 的註解都沒寫重複登記怎麼算，只有測試名稱這一行寫了"
+behavior = "同一列登記同一路徑兩次，兩筆都記著"
+mutation = "ms-dedupe"
+why = "第二次被略過，讀 a 只有一個 '/a.md'"
+at = "src/kernel-memory-source.test.ts:44"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "ms-compat-shell-in-composition"
+how = "「用舊外殼」的條件漏了「不是組合模式」：帶 default 外殼的 v2 模組在組合模式也走外殼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "const compatShell = !composition && isV2Module(module) && isPluginShaped(module['default']);"
+new = "const compatShell = isV2Module(module) && isPluginShaped(module['default']);"
+
+[[proof]]
+id = "ms-4"
+test = "ts:src/kernel-memory-source.test.ts > 組合模式的 memory 來源（#3622） > 帶 default 外殼的 v2 模組：組合模式走 v2 列，單進程走外殼"
+origin = "harness/packages/nexus-plugin-memory/src/index.ts:32"
+origin_note = "這一行只寫了單進程（single）走外殼；組合模式走 v2 列只寫在測試名稱"
+behavior = "帶 default 外殼的 v2 模組：組合模式走 v2 列，單進程走外殼"
+mutation = "ms-compat-shell-in-composition"
+why = "組合模式也拿到外殼，isBridgeEntry 是 false，第一個斷言紅"
+at = "src/kernel-memory-source.test.ts:49"
+asserts = 3
+proved = "第 1 個：組合模式走 v2 列"
