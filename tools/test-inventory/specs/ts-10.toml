@@ -1365,3 +1365,260 @@ proved = "第 3 個：有一筆 failed"
 [[note]]
 run = "ts-10-0090"
 why = "system-prompt 的壞設定在啟動讀清單時就被必掛稽核接住（StartupError），走不到啟動試組那一條記錄的路，拿掉試組那一行沒有效果。換成拿掉讀清單那一條的記錄"
+
+# ── per-thread.integration.test.ts（13 條）──
+
+[[mutation]]
+id = "search-never-rereads"
+how = "索引過的 thread 之後不再重讀：只有新出現的才讀"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-search.ts"
+old = "if (this.#stamps.get(threadId) === revision) continue;"
+new = "if (this.#stamps.has(threadId)) continue;"
+
+[[mutation]]
+id = "saver-only-when-langgraph-named"
+how = "只有明寫 langgraph 才建存檔點，沒帶旗標的預設不建"
+[[mutation.edits]]
+path = "harness/apps/harness/src/assembly-root.ts"
+old = "const checkpointer = invocation.agentLoop === 'native' ? undefined : new PrunedMemorySaver();"
+new = "const checkpointer =\n    invocation.agentLoop === 'langgraph' ? new PrunedMemorySaver() : undefined;"
+
+[[mutation]]
+id = "native-also-needs-saver"
+how = "背景子代理要存檔點的檢查忘了排除 native"
+[[mutation.edits]]
+path = "harness/apps/harness/src/agent-factory.ts"
+old = "    options.agentLoop !== 'native' &&\n    options.checkpointer == null"
+new = "    options.checkpointer == null"
+
+[[mutation]]
+id = "composition-front-skips-reread"
+how = "組合模式的前台重寫快照時不重讀清單，只用手上那一份"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "    const saved = await savedOnDisk();\n"
+new = "    const saved = options.composition === true ? latestRead : await savedOnDisk();\n"
+
+[[mutation]]
+id = "direct-front-skips-reread"
+how = "非組合模式的前台重寫快照時不重讀清單，只用手上那一份"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "    const saved = await savedOnDisk();\n"
+new = "    const saved = options.composition === true ? await savedOnDisk() : latestRead;\n"
+
+[[mutation]]
+id = "pair-mode-never-evicts"
+how = "判能不能逐出時，成對模式永遠答不能"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "conversation.evictable() && !self.composition_stopping(conversation)\n"
+new = "conversation.evictable()\n            && !self.composition_stopping(conversation)\n            && self.args.composition.is_none()\n"
+
+[[mutation]]
+id = "single-mode-never-evicts"
+how = "判能不能逐出時，非成對模式永遠答不能"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/composition.rs"
+old = "conversation.evictable() && !self.composition_stopping(conversation)\n"
+new = "conversation.evictable()\n            && !self.composition_stopping(conversation)\n            && self.args.composition.is_some()\n"
+
+[[mutation]]
+id = "single-death-reported-as-memory"
+how = "非成對模式的對話行程死掉，回前台的死因寫成 memory"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            Some(thread) => self.thread_down(thread, cause),\n            None if !matches!(cause, DeathCause::Shutdown | DeathCause::Evicted) => {"
+new = "            Some(thread) => self.thread_down(\n                thread,\n                if conversation.pair.is_none() {\n                    DeathCause::Memory\n                } else {\n                    cause\n                },\n            ),\n            None if !matches!(cause, DeathCause::Shutdown | DeathCause::Evicted) => {"
+
+[[mutation]]
+id = "pair-death-reported-as-memory"
+how = "成對模式的葉子死掉，回前台的死因寫成 memory"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "            Some(thread) => self.thread_down(thread, cause),\n            None if !matches!(cause, DeathCause::Shutdown | DeathCause::Evicted) => {"
+new = "            Some(thread) => self.thread_down(\n                thread,\n                if conversation.pair.is_some() {\n                    DeathCause::Memory\n                } else {\n                    cause\n                },\n            ),\n            None if !matches!(cause, DeathCause::Shutdown | DeathCause::Evicted) => {"
+
+[[mutation]]
+id = "mux-drops-process-down"
+how = "mux 轉送下行時把行程層的 process/down 框丟掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-mux.ts"
+old = "        if (text === '') continue;\n"
+new = "        if (text === '' || text.includes(PROCESS_DOWN_METHOD)) continue;\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/wire-mux.ts"
+old = "import { EMBED_PATH_PREFIX, WIRE_MUX_PATH, isMuxRoute, parseMuxClientMessage } from '@nexus/wire';"
+new = "import {\n  EMBED_PATH_PREFIX,\n  PROCESS_DOWN_METHOD,\n  WIRE_MUX_PATH,\n  isMuxRoute,\n  parseMuxClientMessage,\n} from '@nexus/wire';"
+
+[[proof]]
+id = "t-search"
+test = "ts:src/per-thread.integration.test.ts > per-thread：監督行程、前台與對話行程 > 搜尋與 @ 會話候選只讀磁碟：照樣找得到剛講完的，落後多久印出來"
+origin = "harness/apps/harness/src/thread-search.ts:1"
+origin_note = "文件沒寫，出處是程式的檔頭"
+at_note = "等搜得到的那一步（until）等不到就拋；名稱裡的「照樣找得到剛講完的」驗的就是這裡"
+behavior = "搜尋讀磁碟，剛講完的回覆找得到"
+mutation = "search-never-rereads"
+why = "第一次索引時回覆還沒落盤，之後不重讀，replymarker 永遠搜不到而拋"
+at = "src/per-thread.integration.test.ts:320"
+asserts = 2
+proved = "回覆搜得到（等它出現那一步）"
+
+[[proof]]
+id = "t-cold-default"
+test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程冷起動量測（#2852） > loop=default：起行程到 ready，依序 5 次"
+origin = "harness/apps/harness/src/per-thread.integration.test.ts:343"
+origin_note = "文件沒寫，出處是測試檔的檔頭"
+feature = "loop=default"
+at_note = "起行程到 ready 的那一步失敗就拋；唯一的斷言只數筆數，名稱驗的是起得到 ready"
+behavior = "loop=default 的對話行程起得到 ready"
+mutation = "saver-only-when-langgraph-named"
+why = "沒帶 --agent-loop 的行程沒有存檔點，試組就失敗，等不到 ready"
+at = "src/per-thread.integration.test.ts:353"
+asserts = 1
+proved = "起到 ready 那一步"
+
+[[proof]]
+id = "t-cold-native"
+test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程冷起動量測（#2852） > loop=native：起行程到 ready，依序 5 次"
+origin = "harness/apps/harness/src/per-thread.integration.test.ts:343"
+origin_note = "文件沒寫，出處是測試檔的檔頭"
+feature = "loop=native"
+at_note = "起行程到 ready 的那一步失敗就拋；唯一的斷言只數筆數，名稱驗的是起得到 ready"
+behavior = "loop=native 的對話行程起得到 ready"
+mutation = "native-also-needs-saver"
+why = "native 沒有存檔點又被要求要有，試組就失敗，等不到 ready"
+at = "src/per-thread.integration.test.ts:353"
+asserts = 1
+proved = "起到 ready 那一步"
+
+[[proof]]
+id = "t-nolog-false"
+test = "ts:src/per-thread.integration.test.ts > per-thread：落盤關掉時起動後的提示（#2529） > 起動之後改了清單：待重啟、掉列、未稽核覆蓋層各講一次（composition: false）"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:5"
+origin_note = "文件沒寫，出處是程式的檔頭"
+feature = "composition: false"
+behavior = "落盤關掉時，改了清單之後待重啟、掉列、覆蓋層各講一次"
+mutation = "direct-front-skips-reread"
+why = "非組合模式的前台不重讀清單，三句話都沒講"
+at = "src/per-thread.integration.test.ts:396"
+asserts = 3
+proved = "第 3 個：三句各一次"
+
+[[proof]]
+id = "t-nolog-true"
+test = "ts:src/per-thread.integration.test.ts > per-thread：落盤關掉時起動後的提示（#2529） > 起動之後改了清單：待重啟、掉列、未稽核覆蓋層各講一次（composition: true）"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:5"
+origin_note = "文件沒寫，出處是程式的檔頭"
+feature = "composition: true"
+behavior = "落盤關掉時，改了清單之後待重啟、掉列、覆蓋層各講一次"
+mutation = "composition-front-skips-reread"
+why = "組合模式的前台不重讀清單，三句話都沒講"
+at = "src/per-thread.integration.test.ts:396"
+asserts = 3
+proved = "第 3 個：三句各一次"
+
+[[proof]]
+id = "t-cap-false"
+test = "ts:src/per-thread.integration.test.ts > per-thread：管理者覆寫容量（#4286） > 組合模式 false——maxProcesses: 2：第 3 條先逐出閒置的，沒有閒置的就回 thread_at_capacity"
+origin = "docs/reference/process-model.md:57"
+feature = "組合模式 false"
+behavior = "名額滿時第 3 條先逐出閒置的"
+mutation = "single-mode-never-evicts"
+why = "非成對模式判不能逐出，第 3 條一直開不了"
+at = "src/per-thread.integration.test.ts:452"
+asserts = 16
+proved = "第 3 條開得起來"
+
+[[proof]]
+id = "t-cap-true"
+test = "ts:src/per-thread.integration.test.ts > per-thread：管理者覆寫容量（#4286） > 組合模式 true——maxProcesses: 2：第 3 條先逐出閒置的，沒有閒置的就回 thread_at_capacity"
+origin = "docs/reference/process-model.md:57"
+feature = "組合模式 true"
+behavior = "名額滿時第 3 條先逐出閒置的"
+mutation = "pair-mode-never-evicts"
+why = "成對模式判不能逐出，第 3 條一直開不了"
+at = "src/per-thread.integration.test.ts:452"
+asserts = 16
+proved = "第 3 條開得起來"
+
+[[proof]]
+id = "t-down-false-clientOf"
+test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 false、'clientOf'）：先收到 process/down 才結束，不寫進會話日誌"
+origin = "docs/reference/process-model.md:162"
+feature = "組合模式 false、clientOf"
+also_red = ["per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 false、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"]
+also_red_why = "mux 那一案同一個死因來源，一起紅；這一條自己的特徵是非成對模式的死因，紅的正是它"
+behavior = "行程被殺時下行先收到帶死因的 process/down 才結束"
+mutation = "single-death-reported-as-memory"
+why = "死因寫成 memory，process/down 帶的不是 crash"
+at = "src/per-thread.integration.test.ts:510"
+asserts = 5
+proved = "第 2 個：最後一個事件是 process/down（crash）"
+
+[[proof]]
+id = "t-down-true-clientOf"
+test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 true、'clientOf'）：先收到 process/down 才結束，不寫進會話日誌"
+origin = "docs/reference/process-model.md:162"
+feature = "組合模式 true、clientOf"
+also_red = ["per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 true、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"]
+also_red_why = "mux 那一案同一個死因來源，一起紅；這一條自己的特徵是成對模式的死因"
+behavior = "行程被殺時下行先收到帶死因的 process/down 才結束"
+mutation = "pair-death-reported-as-memory"
+why = "死因寫成 memory，process/down 帶的不是 crash"
+at = "src/per-thread.integration.test.ts:510"
+asserts = 5
+proved = "第 2 個：最後一個事件是 process/down（crash）"
+
+[[proof]]
+id = "t-down-false-muxClientOf"
+test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 false、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"
+origin = "docs/reference/process-model.md:162"
+feature = "組合模式 false、muxClientOf"
+also_red = ["per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 true、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"]
+also_red_why = "另一個組合模式的 mux 案走同一段轉送，一起紅；這一條自己的特徵是 mux 這條下行收得到 process/down"
+behavior = "行程被殺時下行先收到帶死因的 process/down 才結束"
+mutation = "mux-drops-process-down"
+why = "mux 丟掉 process/down，最後一個事件不是它"
+at = "src/per-thread.integration.test.ts:510"
+asserts = 5
+proved = "第 2 個：最後一個事件是 process/down（crash）"
+
+[[proof]]
+id = "t-down-true-muxClientOf"
+test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 true、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"
+origin = "docs/reference/process-model.md:162"
+feature = "組合模式 true、muxClientOf"
+also_red = ["per-thread：對話行程死掉時客戶端收到什麼（#4278） > 下行開著時行程被殺（組合模式 false、'muxClientOf'）：先收到 process/down 才結束，不寫進會話日誌"]
+also_red_why = "另一個組合模式的 mux 案走同一段轉送，一起紅；這一條自己的特徵是 mux 這條下行收得到 process/down"
+behavior = "行程被殺時下行先收到帶死因的 process/down 才結束"
+mutation = "mux-drops-process-down"
+why = "mux 丟掉 process/down，最後一個事件不是它"
+at = "src/per-thread.integration.test.ts:510"
+asserts = 5
+proved = "第 2 個：最後一個事件是 process/down（crash）"
+
+[[proof]]
+id = "t-broken-false"
+test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 清單在 serve 起好之後才寫壞（組合模式 false）：開線回 thread_process_down 帶 cause，訊息指到的 serve 日誌查得到原因"
+origin = "docs/reference/process-model.md:163"
+feature = "組合模式 false"
+behavior = "起不來時開線回 thread_process_down 帶實際死因"
+mutation = "single-death-reported-as-memory"
+why = "回的死因是 memory 不是 crash"
+at = "src/per-thread.integration.test.ts:548"
+asserts = 6
+proved = "第 3 個：code 與 deathCause"
+
+[[proof]]
+id = "t-broken-true"
+test = "ts:src/per-thread.integration.test.ts > per-thread：對話行程死掉時客戶端收到什麼（#4278） > 清單在 serve 起好之後才寫壞（組合模式 true）：開線回 thread_process_down 帶 cause，訊息指到的 serve 日誌查得到原因"
+origin = "docs/reference/process-model.md:163"
+feature = "組合模式 true"
+behavior = "起不來時開線回 thread_process_down 帶實際死因"
+mutation = "pair-death-reported-as-memory"
+why = "回的死因是 memory 不是 crash"
+at = "src/per-thread.integration.test.ts:548"
+asserts = 6
+proved = "第 3 個：code 與 deathCause"
