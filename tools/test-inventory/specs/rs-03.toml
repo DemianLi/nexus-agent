@@ -1155,10 +1155,10 @@ id = "kt-14"
 test = "rs:host/tests/composition_kernel.rs > a_leaf_consumer_is_not_applied_until_the_replacement_reports"
 origin = "harness/native/sandbox-spawner/host/src/composition/leaf_exec.rs:12"
 behavior = "`apply` 的 `null` 只代表收到，掛好與否由 `report` 說"
-why = "提供者一發 apply 服務就算有了，消費者沒等回報就跟著掛"
+why = "apply 一發出去這一列就算掛好，消費者沒等回報就跟著掛"
 asserts = 3
 proved = "只掛了 top"
-mutation = "provides-published-before-report"
+mutation = "applying-counts-as-applied"
 at = "host/tests/composition_kernel.rs:1379"
 
 [[mutation]]
@@ -1450,3 +1450,15 @@ why = "紅在 expect「沒回那一則 tree 就斷了」，也是要驗的行為
 [[note]]
 run = "rs-03-0073"
 why = "第二版改壞是斷線不卸列：仍綠。第三版改成新葉子不再 begin"
+
+[[mutation]]
+id = "applying-counts-as-applied"
+how = "葉子列在等 apply 回報的時候就當成掛好了"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "            Slot::Active { .. } => {\n                if let Some(provide) = self.provide.as_mut() {"
+new = "            Slot::Active { .. } | Slot::Applying(_) => {\n                if let Some(provide) = self.provide.as_mut() {"
+
+[[note]]
+run = "rs-03-0074"
+why = "第二版改壞（發 apply 時就登記提供的服務）仍綠：提交中的服務是暫存的，消費者照樣等提供者那一列 Active。換成把 Applying 當掛好"
