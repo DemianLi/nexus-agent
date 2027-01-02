@@ -674,7 +674,7 @@ why = "常數 79、向量 78"
 at = "src/supervisor_protocol.rs:1368"
 asserts = 1
 proved = "唯一的斷言"
-origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:28"
+origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:29"
 
 [[proof]]
 id = "pr-shared"
@@ -708,10 +708,18 @@ test = "rs:src/lib.rs > supervisor_protocol::tests::every_truncation_and_bit_fli
 behavior = "任意截斷或翻一個位元的輸入只回 Ok 或 Err，不 panic"
 mutation = "bytes-without-length-check"
 why = "長度欄位比剩下的內容大時 split_at 直接 panic"
-at = "src/supervisor_protocol.rs:1700"
+at = "src/supervisor_protocol.rs:1671"
 asserts = 2
 proved = "截斷那一輪的解碼不 panic"
 rows = 6
-at_note = "測試的斷言就是「不 panic」：panic 從產品的 split_at 拋出（top），走進去的是跑截斷輸入的這一行"
-top = "src/protocol.rs:139"
+at_note = "測試的斷言就是「不 panic」：panic 從產品的 split_at 拋出（top）；at 是測試內層函式 roundtrip 呼叫解碼器的那一行，回溯裡它的上一層是跑截斷輸入的 1700 行"
+top = "src/protocol.rs:142"
 origin = "harness/native/sandbox-spawner/src/supervisor_protocol.rs:16"
+
+[[note]]
+run = "rs-09-0031"
+why = "紅了，但預期寫錯：at 寫成外層迴圈的 1700 行，實際最內層的測試行是內層函式 roundtrip 呼叫解碼的 1671 行（回溯：protocol.rs:142 → … → 1671 → 1678 → 1700），top 也寫成 if 那行 139、實際是 split_at 那行 142。回溯確認走的是截斷那一輪，就是要驗的不 panic"
+
+[[note]]
+run = "rs-09-0034"
+why = "紅在預期那一行，但出處寫到空行（28），改成常數的檔案註解 29 行後重跑"
