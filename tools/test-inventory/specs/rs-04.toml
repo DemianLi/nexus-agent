@@ -437,8 +437,8 @@ id = "kb-20"
 test = "rs:host/tests/kernel_binding.rs > a_fiber_that_provides_a_name_does_not_count_itself_among_the_providers_it_could_bind"
 origin = "harness/native/sandbox-spawner/host/src/kernel/binding.rs:7"
 behavior = "自己提供的不算自動解析的候選"
-mutation = "self-counted-after-rebinding"
-why = "自己提供之前候選裡本來就沒有自己，排除自己只有在重新解析時看得到；沿用綁定擋在前面（所以單只拿掉排除是綠的，見 note）。重新解析時自己與共享的成歧義，both 不是 Active"
+mutation = "self-and-unready-counted"
+why = "試了三種都沒紅在斷言（見 note）：只拿掉排除自己是綠的；連沿用一起拿掉會變成「載入、歧義、卸掉、再載入」的迴圈，紅在 settle 不是斷言；這一種也是綠的。留給覆核的人，不算已證明"
 at = "host/tests/kernel_binding.rs:752"
 asserts = 4
 proved = "第 1 個：both 是 Active"
@@ -500,3 +500,19 @@ why = "沿用綁定不看提供者狀態時，提供者等消費者離開、消�
 [[note]]
 run = "rs-04-0021"
 why = "紅在下一行 129 不是 128：alice 的消費者在 bob 的提供者起來前就綁了自己的（沿用），讀到 1；壞的是 bob 的消費者看到兩個、歧義。同一個行為，改 at 到 129"
+
+[[mutation]]
+id = "self-and-unready-counted"
+how = "自動解析的候選不排除自己、也不要求提供者 ACTIVE，事後的自我檢查一併拿掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "                            i.owner != id\n                                && self.serving(i.owner)\n                                && "
+new = "                            "
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "        if imp.owner == id || !self.serving(imp.owner) {"
+new = "        if !self.serving(imp.owner) {"
+
+[[note]]
+run = "rs-04-0026"
+why = "連沿用一起拿掉：自己算進候選就歧義、卸掉自己、候選只剩一個又載入、再歧義，樹一直不穩定，紅在 settle 的 panic（330 秒），不是這條自己的斷言。這是同一個迴圈，任何讓自己被算進去的改法都會走到"
