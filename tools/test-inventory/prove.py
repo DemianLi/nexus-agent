@@ -107,7 +107,7 @@ def main() -> None:
     ap.add_argument('--target', default=str(lib.REPO / lib.CRATE / 'target'), help='TypeScript 的測試用的 Rust 執行檔在哪')
     ap.add_argument('--jobs', type=int, default=2, help='TypeScript 同時幾份；Rust 一律一份（編譯自己會用滿核心）')
     ap.add_argument('--timeout', type=int, default=300)
-    ap.add_argument('--ids', help='只跑這幾條證明（逗號分隔）')
+    ap.add_argument('--ids', help='只跑這幾條證明（逗號分隔）；點名的就算跑過也再跑一次')
     ap.add_argument('--narrow', action='store_true', help='只跑目標測試與同一個宣告展開的案例，不跑整檔；給很慢的檔用')
     ap.add_argument('--recheck', metavar='測試檔', help='移除測試之前、之後用：重跑這份規格裡所有對到這個測試檔的改壞，只印結果不寫紀錄')
     args = ap.parse_args()
@@ -131,7 +131,7 @@ def main() -> None:
         if args.recheck:
             if item['file'] != args.recheck:
                 continue
-        elif lib.fingerprint(p, mutation) in done:
+        elif not args.ids and lib.fingerprint(p, mutation) in done:
             continue
         names = tuple(sorted({re.sub(r' #\d+$', '', i.split(' > ', 1)[1]) for i in family(item, items)})) if args.narrow else ()
         jobs.setdefault((item['lang'], p['mutation'], group_of(item, names)), []).append((p, item, mutation))
