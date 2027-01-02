@@ -680,3 +680,23 @@ describe('「上一次的結果不明」的面板', () => {
     ]);
   });
 });
+
+describe('「上一次的結果不明」的面板：邊界', () => {
+  it('兩筆、別人先答：逐筆寫出第 N 筆', async () => {
+    const { panel } = await open([unknownFrame([OLD, { ...OLD, seq: 5 }])], (call) =>
+      call === 0 ? elsewhere(['done', 'redo']) : new Promise<Reply>(() => {}),
+    );
+    await act(async () => {
+      fireEvent.click(button(panel, '停在這裡（第 1 筆：mcp__mail__send）'));
+    });
+    expect(panel.textContent).toContain('第 1 筆「已經完成，繼續」、第 2 筆「再做一次」');
+  });
+
+  it('`argumentsTruncated: false`：兩筆都不寫截短', async () => {
+    const event = unknownFrame([{ ...OLD, argumentsTruncated: false }]);
+    const data = (event.params as unknown as { data: { payload: { current: object } } }).data;
+    data.payload.current = { ...data.payload.current, argumentsTruncated: false };
+    const { panel } = await open([event]);
+    expect(panel.textContent).not.toContain('參數太長');
+  });
+});
