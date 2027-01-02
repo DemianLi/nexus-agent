@@ -3000,6 +3000,7 @@ why = "新列主體算錯，沒被當成頂替，依賴者停著、提交成功"
 at = "host/tests/kernel_commit_replacement.rs:2408"
 asserts = 2
 proved = "第 1 個：提交要失敗"
+at_note = "expect_err 就是驗有擁有者的 group 裡新列算頂替：沒算到提交照切"
 
 [[proof]]
 id = "r-65"
@@ -3374,3 +3375,11 @@ why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上
 [[note]]
 run = "rs-04-0152"
 why = "規格少了 at_note（紅在 expect 或 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0115"
+why = "規格少了 at_note（紅在 expect_err 那一行），補上後重跑"
+
+[[note]]
+run = "rs-04-0202"
+why = "綠：改了 at_note 後重跑同一個改壞，理由同 rs-04-0192"
