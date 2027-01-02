@@ -2718,6 +2718,7 @@ new = "reject('提交被拒');"
 
 [[proof]]
 id = "p-kc-refuse"
+literal_note = "改壞的字串是把原因換成籠統句子，斷言比的是另一段字（照設定拒絕掛上），不是認這個案例；「提交被拒」只是剛好跟測試名稱同字"
 test = "ts:src/kernel-tree-commit.integration.test.ts > 組合模式：清單上 v2 的列經內核 commit 組裝，不經 Cordis（#3027） > 葉子拒掛：提交被拒，原因進 dropped，舊的那一列沒動"
 origin = "docs/internals/process-model.md:151"
 behavior = "葉子拒掛時整份提交被拒，原因進 dropped"
@@ -2769,3 +2770,7 @@ proved = "第 4 個：停用是 disabled"
 [[note]]
 run = "ts-07-0166"
 why = "多行的 expect(…).toMatchObject，at 該寫 toMatchObject 那一行（207），第一版寫敘述開頭的 205；紅的是同一個斷言（停用是 disabled），改 at 後重跑"
+
+[[note]]
+run = "ts-07-0169"
+why = "check.py 要 literal_note 說明多出的字面值；補上後改壞與預期不變，重跑"
