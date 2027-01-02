@@ -1860,7 +1860,7 @@ how = "重試指紋沒算提供者那一列的設定"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
 old = "            config: f.config.clone(),\n            providers,\n"
-new = "            config: f.config.clone(),\n            providers: providers.into_iter().take(0).collect::<Vec<_>>(),\n"
+new = "            config: f.config.clone(),\n            providers: {\n                let all: Vec<(String, RowIdentity, Value)> = providers;\n                all.into_iter().take(0).collect()\n            },\n"
 
 [[mutation]]
 id = "retry-never-charged"
@@ -1884,7 +1884,7 @@ how = "重試指紋只算第一個提供者"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
 old = "            config: f.config.clone(),\n            providers,\n"
-new = "            config: f.config.clone(),\n            providers: providers.into_iter().take(1).collect::<Vec<_>>(),\n"
+new = "            config: f.config.clone(),\n            providers: {\n                let all: Vec<(String, RowIdentity, Value)> = providers;\n                all.into_iter().take(1).collect()\n            },\n"
 
 [[mutation]]
 id = "waiting-not-exempt"
@@ -2072,7 +2072,7 @@ how = "只拿掉、沒有列頂替的提供者也當成換掉"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
 old = "                    if offered || (has_successor && undeclared) {"
-new = "                    if offered || (has_successor && undeclared) || self.next_commit > 0 {"
+new = "                    if offered || (has_successor && undeclared) || plan.adds.len() < usize::MAX {"
 
 [[mutation]]
 id = "group-rows-not-incoming"
@@ -2265,7 +2265,7 @@ origin = "docs/internals/kernel-semantics.md:106"
 behavior = "候選等替代起來才解析，改回好設定時不會綁上舊的壞提供者"
 mutation = "candidate-binds-old"
 why = "c 綁舊的壞值掛失敗，改回的提交被退回"
-at = "host/tests/kernel_commit_replacement.rs:289"
+at = "host/tests/kernel_commit_replacement.rs:287"
 asserts = 7
 proved = "第 2 個：改回好設定的提交成功"
 
@@ -2481,7 +2481,7 @@ origin = "docs/internals/kernel-semantics.md:108"
 behavior = "提供者拿掉後消費者停在等待，提交照切"
 mutation = "waiting-not-exempt"
 why = "缺服務的候選擋了切換"
-at = "host/tests/kernel_commit_replacement.rs:773"
+at = "host/tests/kernel_commit_replacement.rs:767"
 asserts = 10
 proved = "第 1 個：拿掉的提交成功"
 
@@ -2613,9 +2613,9 @@ proved = "第 2 個：拿掉的提交成功"
 id = "r-32"
 test = "rs:host/tests/kernel_commit_replacement.rs > what_a_removed_row_really_provides_counts_even_undeclared"
 origin = "docs/internals/kernel-semantics.md:108"
-behavior = "拿掉的列實際提供、沒宣告的服務也算拿掉"
-mutation = "removed-registrations-still-count"
-why = "拿掉的列登記著的仍算提供者，消費者不是只缺服務"
+behavior = "拿掉的列實際提供、沒宣告的服務也算拿掉，候選不綁"
+mutation = "only-declared-removed-unbindable"
+why = "沒宣告的那一列要收掉了，候選仍綁上它的壞值而掛失敗"
 at = "host/tests/kernel_commit_replacement.rs:1292"
 asserts = 2
 proved = "第 1 個：提交成功"
@@ -2822,11 +2822,11 @@ id = "r-50"
 test = "rs:host/tests/kernel_commit_replacement.rs > explicit_wiring_survives_a_rebuild"
 origin = "docs/internals/kernel-semantics.md:103"
 behavior = "重建的列接線照舊"
-mutation = "wires-not-carried"
-why = "重建的候選分不出綁哪一個，提交失敗"
-at = "host/tests/kernel_commit_replacement.rs:1946"
+mutation = "wires-not-moved-at-switch"
+why = "沒重建、在等的 w 指向換掉列的接線沒移過去，舊列收掉時跟著清掉"
+at = "host/tests/kernel_commit_replacement.rs:1953"
 asserts = 7
-proved = "第 3 個：有 Committed"
+proved = "第 7 個（迴圈第 2 筆）：兩條接線都指到新的 q"
 rows = 3
 
 [[proof]]
@@ -2892,10 +2892,10 @@ test = "rs:host/tests/kernel_commit_replacement.rs > a_row_that_will_wait_is_not
 origin = "docs/internals/kernel-semantics.md:104"
 behavior = "切換後會停在等待的列不試掛"
 mutation = "waiting-rows-still-tried"
-why = "要停的列照樣建候選"
-at = "host/tests/kernel_commit_replacement.rs:2247"
+why = "要停下的列照樣建候選去試壞的提供者，整份退回"
+at = "host/tests/kernel_commit_replacement.rs:2242"
 asserts = 6
-proved = "第 3 個（迴圈第 1 筆）：c 編號不變"
+proved = "第 2 個（迴圈第 1 筆）：提交成功"
 rows = 5
 
 [[proof]]
@@ -2959,8 +2959,8 @@ id = "r-62"
 test = "rs:host/tests/kernel_commit_replacement.rs > a_service_a_child_provides_counts_as_declared_when_its_row_declares_it"
 origin = "harness/native/sandbox-spawner/host/src/kernel/commit.rs:30"
 behavior = "列宣告、子插件提供的，算那一列宣告的"
-mutation = "declared-row-treated-undeclared"
-why = "子插件提供的被當成沒宣告、有替代，依賴者重建"
+mutation = "child-provisions-count-undeclared"
+why = "子插件提供的被當成沒宣告、有替代，依賴者重建，編號變了"
 at = "host/tests/kernel_commit_replacement.rs:2385"
 asserts = 3
 proved = "第 2 個：c 編號不變"
@@ -3112,3 +3112,95 @@ why = "編不過：collect 缺型別標註，補上後重跑"
 [[note]]
 run = "rs-04-0118"
 why = "編不過：collect 缺型別標註，補上後重跑"
+
+[[note]]
+run = "rs-04-0146"
+why = "編不過：collect 缺型別標註，改寫法後重跑"
+
+[[note]]
+run = "rs-04-0145"
+why = "編不過：collect 缺型別標註，改寫法後重跑"
+
+[[note]]
+run = "rs-04-0162"
+why = "編不過：collect 缺型別標註，改寫法後重跑"
+
+[[note]]
+run = "rs-04-0147"
+why = "編不過：collect 缺型別標註，改寫法後重跑"
+
+[[note]]
+run = "rs-04-0106"
+why = "紅在 287 不是 289：行號寫錯，287 才是「改回好設定」那個 expect，就是要驗的那一行"
+
+[[note]]
+run = "rs-04-0165"
+why = "紅在 767 不是 773：行號寫錯，767 才是「拿掉提供者的提交成功」那一行"
+
+[[note]]
+run = "rs-04-0139"
+why = "紅在 2242 不是 2247：試掛壞提供者先讓提交失敗，沒走到比編號那一行；「不試掛」壞掉的第一個外顯就是提交失敗"
+
+[[note]]
+run = "rs-04-0166"
+why = "綠：改壞寫錯，forecast 在 next_commit 加一之前跑，條件恆假，沒改到行為"
+
+[[mutation]]
+id = "child-provisions-count-undeclared"
+how = "子插件提供的服務一律當成沒宣告"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "                    let undeclared = !row\\n"
+new = "                    let undeclared = f.key.is_none() || !row\\n"
+
+[[note]]
+run = "rs-04-0143"
+why = "綠：子插件自己的 spec 也宣告了 counter，看子插件或看那一列結果一樣"
+
+[[mutation]]
+id = "only-declared-removed-unbindable"
+how = "要收掉的提供者只有宣告過服務的才不給候選綁"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        if candidate && self.under_doomed(provider) {"
+new = "        if candidate\\n            && self.under_doomed(provider)\\n            && self\\n                .fiber(provider)\\n                .is_some_and(|f| f.spec.as_ref().is_some_and(|s| !s.provides.is_empty()))\\n        {"
+
+[[note]]
+run = "rs-04-0175"
+why = "綠：拿掉的列登記著的服務被算成有提供時，缺的清單本來就是空的，照樣放行"
+
+[[mutation]]
+id = "wires-not-moved-at-switch"
+how = "切換時沒把指向被換掉列的接線移到替代"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = "        for (consumer, service, provider) in self.wires() {\\n            if let Some(&successor) = commit.successors.get(&provider) {\\n                let _ = self.wire(consumer, &service, successor);\\n            }\\n        }\\n"
+new = ""
+
+[[note]]
+run = "rs-04-0163"
+why = "紅在 value_seen 的 expect（輔助函式裡），工具對不回行號；換一個紅在測試自己斷言的改壞"
+
+[[note]]
+run = "rs-04-0133"
+why = "紅在 value_seen 的 expect（o 重載時綁不到舊的、沒讀值），在輔助函式裡，工具對不回行號。這條唯一的斷言就是 value_seen，改壞要讓它讀到別的值：舊提供者在、新的永不提供，沒有別的值可讀"
+
+[[note]]
+run = "rs-04-0126"
+why = "綠：候選多等一個綁不到的也沒事，缺的清單是空的照「只缺服務」放行，切換後照樣綁到 q"
+
+[[note]]
+run = "rs-04-0127"
+why = "綠：候選多等一個綁不到的也沒事，缺的清單是空的照「只缺服務」放行，切換後照樣綁到 q"
+
+[[note]]
+run = "rs-04-0167"
+why = "綠：切換時拿掉的 p 收掉，c 重載改綁 q，SEEN 記的是最後一次讀到的 9"
+
+[[note]]
+run = "rs-04-0116"
+why = "綠：掛失敗的 p 候選本來就讓提交失敗，宣告算不算看不出來"
+
+[[note]]
+run = "rs-04-0172"
+why = "綠：切掉一條之後沒有候選停在 Pending，這個改壞走不到"
