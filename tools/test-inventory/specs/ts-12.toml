@@ -1101,3 +1101,138 @@ why = "紅在預期行，但改壞讓任何沒有 workspace 的組裝都起不�
 [[note]]
 run = "ts-12-0060"
 why = "紅在預期行；補 literal_note 後重跑"
+
+# ── sandbox-escalation-migration.test.ts ──
+
+[[mutation]]
+id = "reject-message-dropped"
+how = "人拒絕時附的理由沒交給模型，一律用固定句"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts"
+old = "          verdict.message ?? rejectedRefusal(target, requested),\n"
+new = "          rejectedRefusal(target, requested),\n"
+
+[[proof]]
+id = "em-1"
+test = "ts:src/sandbox-escalation-migration.test.ts > request_sandbox_escalation 的定義、結果、中斷與日誌，與對照組逐字相同"
+origin = "harness/packages/nexus-plugin-sandbox-policy/src/sandbox-escalation.ts:51"
+behavior = "被拒時給模型的是人給的理由"
+mutation = "reject-message-dropped"
+why = "「拒絕帶理由」那一案的工具結果不再是「不行」"
+at = "src/sandbox-escalation-migration.test.ts:145"
+asserts = 2
+proved = "第 2 個（迴圈）：「拒絕帶理由」那一筆與對照組比"
+rows = 11
+
+# ── sandbox-policy-on-tree.test.ts ──
+
+[[mutation]]
+id = "policy-section-separator"
+how = "政策段的分隔寫成空一行"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts"
+old = "    separator: '\\n',\n    text: () => sandboxPolicySentence"
+new = "    separator: '\\n\\n',\n    text: () => sandboxPolicySentence"
+
+[[mutation]]
+id = "delegation-listener-missing"
+how = "沒掛委派用的 tools/execute 監聽者"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-sandbox-policy/src/index.ts"
+old = "  on('tools/execute', (exec, next) =>\n    exec.name === DELEGATION_TOOL_NAME ? controller.delegate(() => next()) : next(),\n  );\n"
+new = ""
+
+[[mutation]]
+id = "native-drops-tool-middleware"
+how = "native 迴圈組裝時把有 wrapToolCall 的那幾格漏掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/agent-assembly.ts"
+old = "    tools: tools ?? [],\n    middleware,\n"
+new = "    tools: tools ?? [],\n    middleware: middleware.filter((m) => m.wrapToolCall === undefined),\n"
+
+[[mutation]]
+id = "langgraph-drops-tool-middleware"
+how = "langgraph 迴圈組裝時把有 wrapToolCall 的那幾格漏掉"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/agent-assembly.ts"
+old = "    tools: tools as never,\n    middleware,\n"
+new = "    tools: tools as never,\n    middleware: middleware.filter((m) => (m as { wrapToolCall?: unknown }).wrapToolCall === undefined),\n"
+
+[[proof]]
+id = "pt-1"
+test = "ts:src/sandbox-policy-on-tree.test.ts > sandbox-policy 那一列的四樣順序與三個情境的日誌位元組，與對照組逐字相同"
+origin = "harness/apps/harness/src/sandbox-policy-on-tree.test.ts:2"
+behavior = "政策那一列登記的提示詞段（name、order、separator）與對照組相同"
+mutation = "policy-section-separator"
+why = "第一個順序案例的 sections 裡 separator 不同"
+at = "src/sandbox-policy-on-tree.test.ts:556"
+asserts = 7
+proved = "第 4 個：順序案例逐格比"
+rows = 24
+origin_note = "「與對照組逐字相同」是遷移的要求，只寫在測試檔的檔頭"
+
+[[proof]]
+id = "pt-langgraph-a"
+test = "ts:src/sandbox-policy-on-tree.test.ts > serve 有圍堵（langgraph）：tools/execute 上 sandbox-policy 排在 workspace-changes 之前，兩位都不 prepend"
+origin = "harness/apps/harness/src/sandbox-policy-on-tree.test.ts:2"
+behavior = "langgraph 迴圈下 serve 的 tools/execute 登記順序"
+mutation = "langgraph-drops-tool-middleware"
+why = "只有 langgraph 迴圈執行工具時不走 middleware，listener 的登記沒變所以仍綠；probe 跑 langgraph 的升級情境，日誌跟對照組不同"
+at = "src/sandbox-policy-on-tree.test.ts:575"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+feature = "langgraph"
+features = ["langgraph", "native"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && SANDBOX_POLICY_ON_TREE_ONLY='情境｜升級｜shipped｜langgraph' node_modules/.bin/vitest run src/sandbox-policy-on-tree.test.ts -t 逐字相同 2>&1 | grep -E '^ +Tests '"
+origin_note = "順序要求只寫在測試檔"
+
+[[proof]]
+id = "pt-langgraph-c"
+test = "ts:src/sandbox-policy-on-tree.test.ts > serve 有圍堵（langgraph）：tools/execute 上 sandbox-policy 排在 workspace-changes 之前，兩位都不 prepend"
+origin = "harness/apps/harness/src/sandbox-policy-on-tree.test.ts:2"
+behavior = "有圍堵的 serve 上 tools/execute 依序是 sandbox-policy 與 workspace-changes"
+mutation = "delegation-listener-missing"
+why = "兩個迴圈的 listener 清單都少了 sandbox-policy，兩條一起紅"
+at = "src/sandbox-policy-on-tree.test.ts:575"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+verdict = "common-only"
+scope = "common"
+features = ["langgraph", "native"]
+origin_note = "順序要求只寫在測試檔"
+also_red = ["ts:src/sandbox-policy-on-tree.test.ts > serve 有圍堵（native）：tools/execute 上 sandbox-policy 排在 workspace-changes 之前，兩位都不 prepend"]
+also_red_why = "這一份本來就是證明共同行為"
+
+[[proof]]
+id = "pt-native-a"
+test = "ts:src/sandbox-policy-on-tree.test.ts > serve 有圍堵（native）：tools/execute 上 sandbox-policy 排在 workspace-changes 之前，兩位都不 prepend"
+origin = "harness/apps/harness/src/sandbox-policy-on-tree.test.ts:2"
+behavior = "native 迴圈下 serve 的 tools/execute 登記順序"
+mutation = "native-drops-tool-middleware"
+why = "只有 native 迴圈執行工具時不走 middleware，listener 的登記沒變所以仍綠；probe 跑 native 的升級情境，日誌跟對照組不同"
+at = "src/sandbox-policy-on-tree.test.ts:575"
+asserts = 1
+proved = "無：這個特徵改壞後仍綠"
+feature = "native"
+features = ["langgraph", "native"]
+verdict = "common-only"
+probe = "cd harness/apps/harness && SANDBOX_POLICY_ON_TREE_ONLY='情境｜升級｜shipped｜native' node_modules/.bin/vitest run src/sandbox-policy-on-tree.test.ts -t 逐字相同 2>&1 | grep -E '^ +Tests '"
+origin_note = "順序要求只寫在測試檔"
+
+[[proof]]
+id = "pt-native-c"
+test = "ts:src/sandbox-policy-on-tree.test.ts > serve 有圍堵（native）：tools/execute 上 sandbox-policy 排在 workspace-changes 之前，兩位都不 prepend"
+origin = "harness/apps/harness/src/sandbox-policy-on-tree.test.ts:2"
+behavior = "有圍堵的 serve 上 tools/execute 依序是 sandbox-policy 與 workspace-changes"
+mutation = "delegation-listener-missing"
+why = "兩個迴圈的 listener 清單都少了 sandbox-policy，兩條一起紅"
+at = "src/sandbox-policy-on-tree.test.ts:575"
+asserts = 1
+proved = "唯一的斷言，只證明共同行為"
+verdict = "common-only"
+scope = "common"
+features = ["langgraph", "native"]
+origin_note = "順序要求只寫在測試檔"
+also_red = ["ts:src/sandbox-policy-on-tree.test.ts > serve 有圍堵（langgraph）：tools/execute 上 sandbox-policy 排在 workspace-changes 之前，兩位都不 prepend"]
+also_red_why = "這一份本來就是證明共同行為"
