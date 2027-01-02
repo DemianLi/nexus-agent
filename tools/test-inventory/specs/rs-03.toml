@@ -113,3 +113,230 @@ why = "紅在 accept_hello（composition_host.rs:59），回溯走進測試第 1
 [[note]]
 run = "rs-03-0004"
 why = "紅在 stops_once 的「停下之後又連了」（composition_host.rs:241），回溯走進測試第 260 行。工具認不出（同 rs-03-0001 的原因）；這條測試自己沒有任何斷言，換什麼改壞都只會紅在輔助函式，維持未證明"
+
+# ── credentials.rs（權限位元在示範做過）──
+
+[[mutation]]
+id = "cred-version-bumped"
+how = "讀得懂的文件版本常數改成 2，樣本檔沒跟著改"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/mod.rs"
+old = '''
+pub const DOCUMENT_VERSION: f64 = 1.0;'''
+new = '''
+pub const DOCUMENT_VERSION: f64 = 2.0;'''
+
+[[proof]]
+id = "cr-1"
+test = "rs:host/tests/credentials.rs > 文件版本跟樣本檔一致"
+origin = "docs/internals/credentials-file.md:19"
+behavior = "Rust 認得的文件版本與共用樣本檔的 `documentVersion` 相同（1）"
+mutation = "cred-version-bumped"
+why = "常數變 2，樣本檔仍是 1"
+at = "host/tests/credentials.rs:58"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cred-value-trimmed"
+how = "收下值時順手修掉前後空白"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/mod.rs"
+old = '''
+        out.push((name, value.clone()));'''
+new = '''
+        out.push((name, value.trim().to_string()));'''
+
+[[proof]]
+id = "cr-2"
+test = "rs:host/tests/credentials.rs > 合法樣本"
+origin = "docs/internals/credentials-file.md:73"
+behavior = "值是非空字串，原樣收下，不修剪"
+mutation = "cred-value-trimmed"
+why = "帶尾端換行或只有空白的值被修掉，跟樣本的 refs 不相等"
+at = "host/tests/credentials.rs:82"
+asserts = 4
+proved = "refs 相等那一個；值帶前後空白的第一筆"
+rows = 48
+
+[[mutation]]
+id = "cred-records-ignored"
+how = "漏了拒絕 `records` 的那一段，當成外來鍵放過"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/mod.rs"
+old = '''
+    if field("records").is_some() {
+        return fail('''
+new = '''
+    if field("records").is_some() && false {
+        return fail('''
+
+[[proof]]
+id = "cr-3"
+test = "rs:host/tests/credentials.rs > 不合法樣本"
+origin = "docs/internals/credentials-file.md:140"
+behavior = "`records` 頂層鍵要整份拒絕，不當外來鍵放過"
+mutation = "cred-records-ignored"
+why = "有 records 的樣本變成收下，列進 mismatches"
+at = "host/tests/credentials.rs:122"
+asserts = 2
+proved = "mismatches 為空；records 那幾筆"
+rows = 135
+
+[[mutation]]
+id = "cred-missing-is-error"
+how = "檔案不存在也當成讀不了，回錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/mod.rs"
+old = '''
+                self.good = None;
+                return Ok(&[]);'''
+new = '''
+                self.good = None;
+                return Err(format!("讀不了受管憑證檔 {}：{err}", self.path.display()));'''
+
+[[proof]]
+id = "cr-5"
+test = "rs:host/tests/credentials.rs > 檔案不存在是沒有憑證"
+origin = "docs/internals/credentials-file.md:257"
+behavior = "受管檔不存在是沒有憑證，不是錯誤"
+mutation = "cred-missing-is-error"
+why = "refs() 回 Err，不是長度 0"
+at = "host/tests/credentials.rs:160"
+asserts = 2
+proved = "第一個：Ok(0)"
+
+[[mutation]]
+id = "cred-error-quotes-content"
+how = "拒絕訊息為了好除錯把整份檔的內容附在後面"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/mod.rs"
+old = '''
+.map_err(|err| format!("受管憑證檔 {} 認不得：{err}", self.path.display()))'''
+new = '''
+.map_err(|err| format!("受管憑證檔 {} 認不得：{err}\n{}", self.path.display(), String::from_utf8_lossy(&bytes)))'''
+
+[[proof]]
+id = "cr-6"
+test = "rs:host/tests/credentials.rs > 第一次就壞是錯誤且不含值"
+origin = "docs/internals/credentials-file.md:166"
+behavior = "第一次讀就壞回錯，訊息不引值"
+mutation = "cred-error-quotes-content"
+why = "訊息照樣有 TAG_NOT_ALLOWED，但帶出了值"
+at = "host/tests/credentials.rs:177"
+asserts = 3
+proved = "第三個：訊息不含值"
+
+[[mutation]]
+id = "cred-warning-names-keys"
+how = "不認得的頂層鍵的警告把鍵名也印出來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/mod.rs"
+old = '''
+                lines.join("、")
+            ));'''
+new = '''
+                lines.join("、")
+            ) + &format!("：{}", parsed.ignored_keys.join("、")));'''
+
+[[proof]]
+id = "cr-7"
+test = "rs:host/tests/credentials.rs > 不認得的頂層鍵只講個數與行號"
+origin = "docs/internals/credentials-file.md:147"
+behavior = "不認得的頂層鍵只講個數與行號，不印鍵名"
+mutation = "cred-warning-names-keys"
+why = "個數與行號照舊，警告裡多了鍵名"
+at = "host/tests/credentials.rs:238"
+asserts = 4
+proved = "第四個：警告不含鍵名"
+
+[[mutation]]
+id = "cred-no-empty-key-for-bare-colon"
+how = "判空鍵時只看引號鍵，漏了沒寫鍵的 `:`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/mod.rs"
+old = '''
+                let bare = *style == ScalarStyle::Plain && slice(first, first + 1) == ":";'''
+new = '''
+                let bare = false;
+                let _ = style;'''
+
+[[proof]]
+id = "cr-8"
+test = "rs:host/tests/credentials.rs > 沒寫鍵的冒號後面接區塊集合_錯誤碼跟_ts_不同"
+origin = "docs/internals/credentials-file.md:135"
+behavior = "沒寫鍵的 `:` 後面同一行接區塊集合，Rust 回 `EMPTY_KEY_NOT_ALLOWED`（帶 `?` 的回 `EXPLICIT_KEY_NOT_ALLOWED`）"
+mutation = "cred-no-empty-key-for-bare-colon"
+why = "沒寫鍵的 `:` 不再算空鍵，第一筆不是回這個錯誤碼"
+at = "host/tests/credentials.rs:373"
+asserts = 3
+proved = "錯誤碼與位置那一個；第一筆"
+rows = 7
+
+[[mutation]]
+id = "cred-bom-column-lost"
+how = "檔頭 BOM 沒算進第 1 行的欄"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/mod.rs"
+old = '''
+            if at.line == 1 {
+                at.col += 1;
+            }'''
+new = '''
+            if at.line == 0 {
+                at.col += 1;
+            }'''
+
+[[proof]]
+id = "cr-9"
+test = "rs:host/tests/credentials.rs > 位置跟_ts_一字不差"
+origin = "docs/internals/credentials-file.md:172"
+behavior = "錯誤位置的欄跟 TS 一樣：檔頭的 BOM 算在第 1 行的欄裡"
+mutation = "cred-bom-column-lost"
+why = "帶 BOM 的樣本欄少 1"
+at = "host/tests/credentials.rs:333"
+asserts = 2
+proved = "位置字串相等那一個；第一個帶 BOM 的樣本"
+rows = 17
+
+[[mutation]]
+id = "cred-deep-tree-kept"
+how = "超過深度上限的層照樣留著子節點，整條樹的 drop 一路遞迴"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/mod.rs"
+old = '''
+                    Some(Frame::Map { entries, .. }) if stack.len() < MAX_DEPTH => {'''
+new = '''
+                    Some(Frame::Map { entries, .. }) => {'''
+
+[[proof]]
+id = "cr-10"
+test = "rs:host/tests/credentials.rs > 極深的顯式鍵回錯而不是爆堆疊"
+origin = "harness/native/sandbox-spawner/host/src/credentials/mod.rs:418"
+behavior = "極深的顯式鍵回 `NESTING_TOO_DEEP`，不把堆疊用光"
+mutation = "cred-deep-tree-kept"
+why = "20 萬層的節點在 2 MiB 的堆疊上 drop 會爆掉"
+at = "host/tests/credentials.rs:253"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "cred-warn-every-time"
+how = "續用上一份時忘了記住講過的原因，每次都再警告"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/credentials/mod.rs"
+old = '''
+            self.warned = Some(key);'''
+new = '''
+            let _ = key;'''
+
+[[proof]]
+id = "cr-11"
+test = "rs:host/tests/credentials.rs > 變了才重讀_壞了續用上一份且同一個原因只講一次"
+origin = "docs/internals/credentials-file.md:259"
+behavior = "壞了續用上一份，同一個簽章的原因只警告一次"
+mutation = "cred-warn-every-time"
+why = "同一份壞檔讀兩次就警告兩次"
+at = "host/tests/credentials.rs:204"
+asserts = 12
+proved = "警告恰好一則那一個"
