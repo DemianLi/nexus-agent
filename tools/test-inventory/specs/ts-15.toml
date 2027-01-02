@@ -1,0 +1,98 @@
+# ts-15（#4845）。格式見 ../README.md。
+
+[[mutation]]
+id = "gate-zero-still-sends"
+how = "上限 0 時照樣當場給，但先送了一框 acquire 通知監督行程（不限的判斷沒擋住送框）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-request-gate.ts"
+old = "if (send === undefined || this.#limit === 0) return Promise.resolve(noop);"
+new = "if (send === undefined || this.#limit === 0) {\n      send?.({ type: 'acquire', request: 0 });\n      return Promise.resolve(noop);\n    }"
+
+[[mutation]]
+id = "gate-reject-before-hello"
+how = "把「還沒收到 hello」跟「控制通道斷了」一起處理：沒有 send 時直接拒絕"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-request-gate.ts"
+old = "if (send === undefined || this.#limit === 0) return Promise.resolve(noop);"
+new = "if (send === undefined) return Promise.reject(new LocalCapacityError(CLOSED_MESSAGE));\n    if (this.#limit === 0) return Promise.resolve(noop);"
+
+[[mutation]]
+id = "gate-preaborted-sends-cancel"
+how = "訊號早就中止時比照「等待中被中止」的收尾，照樣送一框 cancel"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-request-gate.ts"
+old = "if (signal?.aborted === true) return Promise.reject(abortReason(signal));"
+new = "if (signal?.aborted === true) {\n      this.#send?.({ type: 'cancel', request: this.#next });\n      return Promise.reject(abortReason(signal));\n    }"
+
+[[mutation]]
+id = "gate-timeout-no-log"
+how = "排隊逾時只丟錯，漏了寫那一行日誌"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-request-gate.ts"
+old = "          this.#warn?.(`[模型請求] ${message}`);\n"
+new = ""
+
+[[mutation]]
+id = "gate-closed-grants"
+how = "控制通道斷了之後新來的請求在本地放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-request-gate.ts"
+old = "if (this.#closed) return Promise.reject(new LocalCapacityError(CLOSED_MESSAGE));"
+new = "if (this.#closed) return Promise.resolve(noop);"
+
+[[proof]]
+id = "g0"
+test = "ts:src/supervisor-request-gate.test.ts > SupervisorRequestGate > 上限 0（出廠）當場給、不送任何框"
+origin = "harness/apps/harness/src/supervisor-request-gate.ts:5"
+behavior = "監督行程給的上限是 0 時，`acquire` 當場給、不送任何框"
+mutation = "gate-zero-still-sends"
+why = "名額照樣當場給、limit 照樣是 0，只有送出的框多了一筆 acquire，所以紅在 sent 是空陣列那一行"
+at = "src/supervisor-request-gate.test.ts:31"
+asserts = 2
+proved = "sent 是空陣列"
+
+[[proof]]
+id = "g1"
+test = "ts:src/supervisor-request-gate.test.ts > SupervisorRequestGate > 還沒收到 hello 前當場給、不送框"
+origin = "harness/apps/harness/src/supervisor-request-gate.ts:6"
+behavior = "還沒收到 `hello` 時 `acquire` 當場給、不送任何框"
+mutation = "gate-reject-before-hello"
+why = "沒 attach 的閘拿到的是拒絕的 promise，測試的 await 那一行拋 LocalCapacityError，拿不到還名額的函式"
+at = "src/supervisor-request-gate.test.ts:37"
+at_note = "這一行是 await acquire()；它拋錯就是沒有「當場給」，正是名稱要驗的"
+asserts = 1
+proved = "當場給（await acquire 拿得到）"
+
+[[proof]]
+id = "g2"
+test = "ts:src/supervisor-request-gate.test.ts > SupervisorRequestGate > 已經中止的訊號當場拒絕、不送框"
+origin = "harness/apps/harness/src/supervisor-request-gate.ts:9"
+origin_note = "檔頭那一行寫的是「立刻以訊號的原因拒絕」與中止訊號；「已經中止的不送框」這半句檔頭沒寫，只有程式第一行的判斷與測試名稱"
+behavior = "中止訊號的請求立刻以訊號的原因拒絕，已經中止的不送框"
+mutation = "gate-preaborted-sends-cancel"
+why = "拒絕的原因照舊是 gone，只有 sent 多了一筆 cancel，紅在 sent 是空陣列那一行"
+at = "src/supervisor-request-gate.test.ts:81"
+asserts = 2
+proved = "sent 是空陣列"
+
+[[proof]]
+id = "g3"
+test = "ts:src/supervisor-request-gate.test.ts > SupervisorRequestGate > timed-out：拋 LocalCapacityError（訊息同 single）並寫一行日誌，請求沒有送出"
+origin = "harness/apps/harness/src/supervisor-request-gate.ts:8"
+behavior = "排隊逾時的同一句寫一行 serve 日誌（`warn`）"
+mutation = "gate-timeout-no-log"
+why = "錯誤的型別、碼與訊息照舊，warnings 是空陣列"
+at = "src/supervisor-request-gate.test.ts:98"
+asserts = 3
+proved = "warnings 恰好一行"
+
+[[proof]]
+id = "g4"
+test = "ts:src/supervisor-request-gate.test.ts > SupervisorRequestGate > 控制通道斷了：排著的（有沒有訊號都一樣）與之後新來的當場以 LOCAL_CAPACITY 拒絕；不再送框、不在本地放行"
+origin = "harness/apps/harness/src/supervisor-request-gate.ts:12"
+behavior = "控制通道斷了之後，請求不在本地放行"
+mutation = "gate-closed-grants"
+why = "排著的兩筆照舊被 close 拒絕，斷了之後新來的那一筆變成拿到名額，紅在第三個 rejects"
+at = "src/supervisor-request-gate.test.ts:109"
+asserts = 5
+proved = "斷了之後新來的（不帶訊號）被拒絕"
