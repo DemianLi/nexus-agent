@@ -317,6 +317,26 @@ old = "meta.uid() != me || meta.mode() & 0o777 != 0o600 {"
 new = "meta.uid() != me {"
 
 [[mutation]]
+id = "stderr-pump-no-budget-until-eof"
+how = "轉送 stderr 沒有上限、EAGAIN 也不回去"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/mod.rs"
+old = "tap.pump(process::READ_BUDGET);\n                        }"
+new = "tap.pump(usize::MAX);\n                        }"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "            if n < 0 && errno() == libc::EAGAIN {\n                return;\n            }\n            self.read = None;"
+new = "            if n < 0 && errno() == libc::EAGAIN {\n                continue;\n            }\n            self.read = None;"
+
+[[mutation]]
+id = "no-pdeathsig"
+how = "子行程沒設 PDEATHSIG"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/process.rs"
+old = "libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0"
+new = "libc::prctl(libc::PR_SET_PDEATHSIG, 0) != 0"
+
+[[mutation]]
 id = "stderr-pump-until-eof"
 how = "轉送 stderr 讀到 EAGAIN 不回去，一直讀到 EOF"
 [[mutation.edits]]
@@ -978,7 +998,7 @@ id = "rs10-040"
 test = "rs:tests/supervisor.rs > flooding_stderr_does_not_starve_the_others"
 origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:13"
 behavior = "stderr 一次最多讀 READ_BUDGET，狂寫的不讓別的餓死"
-mutation = "stderr-pump-until-eof"
+mutation = "stderr-pump-no-budget-until-eof"
 why = "狂寫的那條讀不完，下一條的 up 出不來。只能由期限內收不收得到看出來；"
 at = "tests/supervisor.rs:1382"
 asserts = 4
@@ -1059,11 +1079,11 @@ id = "rs10-047"
 test = "rs:tests/supervisor.rs > sigkilled_supervisor_while_holding_leaves_nothing_stopped"
 origin = "harness/native/sandbox-spawner/README.md:73"
 behavior = "壓制訊號只送 leader，群組裡的子行程不會被停住"
-mutation = "group-signal-no-pdeathsig"
-why = "子行程也被停住，監督行程死後沒人叫醒它"
-at = "tests/supervisor.rs:1563"
+mutation = "no-pdeathsig"
+why = "停住的 leader 沒有跟著監督行程死，一直停在那裡"
+at = "tests/supervisor.rs:1559"
 asserts = 3
-proved = "子行程不是 T"
+proved = "leader 不在了"
 
 [[proof]]
 id = "rs10-048"
@@ -1221,3 +1241,11 @@ why = "壓制訊號送整個群組仍綠：監督行程死後那個群組變成�
 [[note]]
 run = "rs-10-0059"
 why = "紅在 1409（起監督行程、等前台連進來），不是要驗的那一行：broken_stderr 下起動的第一行訊息就 panic。改成只有綁錯 thread 那一行用 eprintln!"
+
+[[note]]
+run = "rs-10-0064"
+why = "EAGAIN 不回去仍綠：讀取上限 64 KiB 還在，讀滿就交回迴圈。第三種改成兩樣一起拿掉"
+
+[[note]]
+run = "rs-10-0065"
+why = "群組訊號加上沒有 PDEATHSIG 仍綠：leader 也停住時，孤兒群組照樣收到 SIGHUP。第三種改成只拿掉 PDEATHSIG，看停住的 leader"
