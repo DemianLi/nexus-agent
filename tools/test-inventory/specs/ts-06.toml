@@ -566,3 +566,511 @@ proved = "第 2 個：訊息指名第 9 列"
 [[note]]
 run = "ts-06-0021"
 why = "紅的位置對；出處原本指到 RowScope.defer，那一行沒寫服務方法回的函式，改指 v2-module.ts:20 後重跑，改壞不變"
+
+# ── kernel-leaf.integration.session-log.test.ts ──
+
+[[mutation]]
+id = "sl-writes-beside-root"
+how = "組合行程開檔時基底目錄取錯一層：寫到會話日誌根的上一層"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = "            let store_dir = root.join(name(\"project\")?);"
+new = "            let store_dir = root.parent().unwrap_or(root).join(name(\"project\")?);"
+
+[[proof]]
+id = "sl-1"
+test = "ts:src/kernel-leaf.integration.session-log.test.ts > 組合行程寫會話日誌的接線（#2571） > 根相同：一輪跑完，事件落在葉子解出的根底下"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:14"
+behavior = "兩邊根相同時，一輪的事件寫在葉子解出的會話根底下"
+mutation = "sl-writes-beside-root"
+why = "根的檢查照過，檔寫到根外面，測試讀 logs/ 底下什麼都沒有"
+at = "src/kernel-leaf.integration.session-log.test.ts:39"
+asserts = 1
+proved = "唯一的斷言"
+origin_note = "這一行寫會話根由 argv 給、葉子送的要相同；落檔在它底下是這句的推論"
+
+[[mutation]]
+id = "sl-root-unchecked"
+how = "組合行程不核對葉子送來的根，直接用自己的根收下"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = "            if Path::new(text(\"root\")?) != root {"
+new = "            if text(\"root\")?.is_empty() {"
+
+[[proof]]
+id = "sl-2"
+test = "ts:src/kernel-leaf.integration.session-log.test.ts > 組合行程寫會話日誌的接線（#2571） > 組合行程的根是別處：它拒收，葉子也不自己寫"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:14"
+behavior = "葉子解出的根和組合行程的不同時組合行程拒收，葉子也不自己寫"
+mutation = "sl-root-unchecked"
+why = "log_open 照收，葉子的 log 裡不會出現寫入被拒"
+at = "src/kernel-leaf.integration.session-log.test.ts:44"
+asserts = 2
+proved = "第 1 個：拒收"
+
+# ── kernel-leaf.integration.system-prompt-row.test.ts ──
+
+[[mutation]]
+id = "spr-service-never-withdrawn"
+how = "列收掉時交進樹的服務沒拿掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = """
+      const index = this.#kernelServices.indexOf(entry);
+      if (index >= 0) this.#kernelServices.splice(index, 1);
+"""
+new = """
+      void entry;
+"""
+
+[[proof]]
+id = "spr-1"
+test = "ts:src/kernel-leaf.integration.system-prompt-row.test.ts > system-prompt 那一列在內核上（真的內核、真的葉子薄層，#3801） > 列在就有快照；換設定之後是新的那一份；停用是 off；拿掉就沒有"
+origin = "docs/internals/kernel-semantics.md:213"
+behavior = "systemPrompt 只交快照、列卸載就撤掉：換設定後讀到新的那一份"
+mutation = "spr-service-never-withdrawn"
+why = "舊那一筆沒撤，同名取先交進來的，換設定後仍讀到「你是甲」"
+at = "src/kernel-leaf.integration.system-prompt-row.test.ts:93"
+asserts = 5
+proved = "第 2 個：換設定之後是新的"
+
+[[mutation]]
+id = "spr-no-template-check"
+how = "掛載時漏了驗模板"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-system-prompt/src/index.ts"
+old = """
+    assertTemplatesValid(config, SYSTEM_PROMPT_VARIABLE_NAMES);
+    const registrations"""
+new = "    const registrations"
+
+[[proof]]
+id = "spr-2"
+test = "ts:src/kernel-leaf.integration.system-prompt-row.test.ts > system-prompt 那一列在內核上（真的內核、真的葉子薄層，#3801） > 模板指到不存在的變數：那一列掉在 apply，訊息指名那個變數"
+origin = "harness/packages/nexus-plugin-system-prompt/src/index.ts:23"
+behavior = "模板指到不存在的變數，那一列掉在 apply 並指名變數"
+mutation = "spr-no-template-check"
+why = "那一列照樣掛上，結果是 active"
+at = "src/kernel-leaf.integration.system-prompt-row.test.ts:105"
+asserts = 2
+proved = "第 1 個：掉在 apply"
+
+[[mutation]]
+id = "spr-duplicate-provider-unchecked"
+how = "送內核前漏了同名提供者的檢查，整份提交被內核退回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-host.ts"
+old = "      .find(({ owner }) => owner?.plugin === checked.manifest.id);"
+new = "      .find(({ owner }) => owner?.plugin === undefined && owner !== undefined);"
+
+[[proof]]
+id = "spr-3"
+test = "ts:src/kernel-leaf.integration.system-prompt-row.test.ts > system-prompt 那一列在內核上（真的內核、真的葉子薄層，#3801） > 第二列 system-prompt：同一個服務的第二個提供者，掉在 apply；第一列照常"
+origin = "docs/internals/kernel-semantics.md:211"
+behavior = "同一服務的第二個提供者掉在 apply，第一列照常"
+mutation = "spr-duplicate-provider-unchecked"
+why = "第二列照送進內核，內核拒收整份提交，第一列跟著掉，personaOf 拋「不是 active」"
+at = "src/kernel-leaf.integration.system-prompt-row.test.ts:112"
+asserts = 3
+proved = "第 1 個：第一列照常"
+at_note = "這一行是 expect，personaOf 在那一行裡拋出：第一列不是 active"
+
+# ── kernel-leaf.integration.system-prompt.test.ts ──
+
+[[mutation]]
+id = "sp-shipped-core-off"
+how = "出貨清單把核心提示詞關掉"
+[[mutation.edits]]
+path = "harness/apps/harness/cordis.yml"
+old = """
+    includeHarnessIdentity: false
+    core: true
+"""
+new = """
+    includeHarnessIdentity: false
+    core: false
+"""
+
+[[proof]]
+id = "sp-1"
+test = "ts:src/kernel-leaf.integration.system-prompt.test.ts > 送給模型的系統提示詞跟基準逐位元組相同：組合模式（真的內核、真的對話行程） > shipped"
+origin = "none"
+behavior = "沒有部署設定時送的是出貨清單那份（核心提示詞開著、身分句關著）"
+mutation = "sp-shipped-core-off"
+why = "只有 shipped 用出貨清單的設定，其他案例用 patch 蓋掉整個 config"
+at = "src/kernel-leaf.integration.system-prompt.test.ts:62"
+asserts = 2
+proved = "第 2 個：跟基準相同"
+feature = "shipped：用出貨清單的設定"
+origin_note = "出貨值只寫在 cordis.yml 的 system-prompt 列，沒有註解講為什麼或是什麼"
+
+[[mutation]]
+id = "sp-identity-default-off"
+how = "身分句開關的預設寫反"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-system-prompt/src/index.ts"
+old = """
+  includeHarnessIdentity: z
+    .boolean()
+    .default(true)"""
+new = """
+  includeHarnessIdentity: z
+    .boolean()
+    .default(false)"""
+
+[[proof]]
+id = "sp-2"
+test = "ts:src/kernel-leaf.integration.system-prompt.test.ts > 送給模型的系統提示詞跟基準逐位元組相同：組合模式（真的內核、真的對話行程） > identity"
+origin = "harness/packages/nexus-plugin-system-prompt/src/index.ts:146"
+behavior = "空設定時最前面放身分句"
+mutation = "sp-identity-default-off"
+why = "空設定不再有身分句"
+at = "src/kernel-leaf.integration.system-prompt.test.ts:62"
+asserts = 2
+proved = "第 2 個：跟基準相同"
+feature = "identity：設定是空的，身分句照預設放上"
+also_red = ["ts:src/kernel-leaf.integration.system-prompt.test.ts > 送給模型的系統提示詞跟基準逐位元組相同：組合模式（真的內核、真的對話行程） > persona"]
+also_red_why = "persona 也沒寫這個開關、走同一個預設；identity 的設定是空物件，唯一講得出的特徵就是預設值，改預設必然連 persona 一起"
+
+[[mutation]]
+id = "sp-identity-flag-ignored"
+how = "沒開 core 時一律放身分句，沒看開關"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-system-prompt/src/index.ts"
+old = """
+    ...(config.includeHarnessIdentity && !config.core
+"""
+new = """
+    ...(!config.core
+"""
+
+[[proof]]
+id = "sp-3"
+test = "ts:src/kernel-leaf.integration.system-prompt.test.ts > 送給模型的系統提示詞跟基準逐位元組相同：組合模式（真的內核、真的對話行程） > no-identity"
+origin = "harness/packages/nexus-plugin-system-prompt/src/index.ts:85"
+behavior = "includeHarnessIdentity 關掉就沒有身分句"
+mutation = "sp-identity-flag-ignored"
+why = "只有 no-identity 是沒開 core 又明著關掉的，其他關掉的案例開著 core"
+at = "src/kernel-leaf.integration.system-prompt.test.ts:62"
+asserts = 2
+proved = "第 2 個：跟基準相同"
+feature = "no-identity：身分句明著關掉"
+
+[[mutation]]
+id = "sp-core-names-ignored"
+how = "核心提示詞的名稱用固定預設值，沒用設定"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-system-prompt/src/index.ts"
+old = "            text: renderCorePrompt(config.agentName, config.organizationName),"
+new = "            text: renderCorePrompt('the internal chatbot assistant', 'an enterprise'),"
+
+[[proof]]
+id = "sp-4"
+test = "ts:src/kernel-leaf.integration.system-prompt.test.ts > 送給模型的系統提示詞跟基準逐位元組相同：組合模式（真的內核、真的對話行程） > core-named"
+origin = "harness/packages/nexus-plugin-system-prompt/src/index.ts:109"
+behavior = "核心提示詞裡用設定的助理名稱與組織名稱"
+mutation = "sp-core-names-ignored"
+why = "只有 core-named 改了名字，其他開 core 的本來就是預設值"
+at = "src/kernel-leaf.integration.system-prompt.test.ts:62"
+asserts = 2
+proved = "第 2 個：跟基準相同"
+feature = "core-named：設定了助理名稱與組織名稱"
+literal_note = "兩個字串是 schema 的預設值原文，不是照測試寫的"
+
+[[mutation]]
+id = "sp-prefix-dropped"
+how = "前綴段放成空字串"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-system-prompt/src/index.ts"
+old = "      text: config.personaPrefix,"
+new = "      text: '',"
+
+[[proof]]
+id = "sp-5"
+test = "ts:src/kernel-leaf.integration.system-prompt.test.ts > 送給模型的系統提示詞跟基準逐位元組相同：組合模式（真的內核、真的對話行程） > persona"
+origin = "harness/packages/nexus-plugin-system-prompt/src/index.ts:97"
+behavior = "personaPrefix 放在身分句之後、其餘之前並代入變數"
+mutation = "sp-prefix-dropped"
+why = "只有 persona 設了前綴"
+at = "src/kernel-leaf.integration.system-prompt.test.ts:62"
+asserts = 2
+proved = "第 2 個：跟基準相同"
+feature = "persona：前後綴與變數代入"
+
+[[mutation]]
+id = "sp-blocks-order-swapped"
+how = "領域包與組織設定的順序值寫反"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-system-prompt/src/index.ts"
+old = """
+  domainPack: { name: 'deployment:domain-pack', order: -400, tag: 'domain_pack' },
+  tenantConfig: { name: 'deployment:tenant-config', order: -300, tag: 'tenant_config' },"""
+new = """
+  domainPack: { name: 'deployment:domain-pack', order: -300, tag: 'domain_pack' },
+  tenantConfig: { name: 'deployment:tenant-config', order: -400, tag: 'tenant_config' },"""
+
+[[proof]]
+id = "sp-6"
+test = "ts:src/kernel-leaf.integration.system-prompt.test.ts > 送給模型的系統提示詞跟基準逐位元組相同：組合模式（真的內核、真的對話行程） > blocks"
+origin = "harness/packages/nexus-plugin-system-prompt/src/index.ts:146"
+behavior = "核心、領域包、組織設定、前後綴依序排列"
+mutation = "sp-blocks-order-swapped"
+why = "只有 blocks 同時有領域包與組織設定"
+at = "src/kernel-leaf.integration.system-prompt.test.ts:62"
+asserts = 2
+proved = "第 2 個：跟基準相同"
+feature = "blocks：領域包與組織設定兩塊"
+
+[[proof]]
+id = "sp-7"
+test = "ts:src/kernel-leaf.integration.system-prompt.test.ts > 送給模型的系統提示詞跟基準逐位元組相同：組合模式（真的內核、真的對話行程） > 模板寫壞：serve 起得來，thread 建不起來，不會組出一條沒有 persona 的 thread"
+origin = "harness/packages/nexus-plugin-system-prompt/src/index.ts:23"
+behavior = "模板寫壞時 serve 起得來，但 thread 建不起來"
+mutation = "spr-no-template-check"
+why = "那一列掛上，thread 建得起來，開事件與送話都不回拒絕"
+at = "src/kernel-leaf.integration.system-prompt.test.ts:76"
+asserts = 2
+proved = "第 1 個：被拒"
+
+# ── kernel-leaf.integration.test.ts ──
+
+[[mutation]]
+id = "it-registration-dropped"
+how = "葉子暫存登記的條件寫反，只在已經掛好的列才收"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf-host.ts"
+old = "    if (!row.applied) row.registrations.push(registration);"
+new = "    if (row.applied) row.registrations.push(registration);"
+
+[[proof]]
+id = "it-1"
+test = "ts:src/kernel-leaf.integration.test.ts > 核心掛列：真的組合行程加真的葉子薄層（#3444） > echo 經新路掛上：內核發 begin、apply，薄層把 echo 的工具登進樹，報 applied"
+origin = "harness/apps/harness/src/kernel-leaf.ts:2"
+behavior = "內核發 apply，薄層跑 echo 的 apply 並把工具登進樹"
+mutation = "it-registration-dropped"
+why = "apply 時的登記沒暫存，接上樹之後工具是空的"
+at = "src/kernel-leaf.integration.test.ts:147"
+asserts = 4
+proved = "第 2 個：接上後有 echo"
+origin_note = "檔頭寫照內核指令掛上；登記接上樹只寫在測試名稱與 takeOver 的註解"
+
+[[mutation]]
+id = "it-no-abort"
+how = "收掉一列時漏了 abort signal"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-leaf.ts"
+old = """
+    scope.controller.abort();
+"""
+new = ""
+
+[[proof]]
+id = "it-2"
+test = "ts:src/kernel-leaf.integration.test.ts > 核心掛列：真的組合行程加真的葉子薄層（#3444） > unload：監督行程關 stdin，內核對葉子發 dispose，薄層 abort signal、撤回工具、報 disposed，組合行程結束"
+origin = "docs/internals/kernel-semantics.md:144"
+behavior = "收掉那一列時先 abort signal 再跑收尾"
+mutation = "it-no-abort"
+why = "插件聽不到 abort，events 只有 apply"
+at = "src/kernel-leaf.integration.test.ts:181"
+asserts = 3
+proved = "第 2 個：abort 過"
+
+[[mutation]]
+id = "it-manifest-drops-consumes"
+how = "轉成內核 manifest 時漏了 consumes"
+[[mutation.edits]]
+path = "harness/apps/harness/src/kernel-tree.ts"
+old = "    inject: manifest.consumes.map((consume) => ({"
+new = "    inject: manifest.consumes.slice(0, 0).map((consume) => ({"
+
+[[proof]]
+id = "it-3"
+test = "ts:src/kernel-leaf.integration.test.ts > 核心掛列：真的組合行程加真的葉子薄層（#3444） > missing：內核這一側沒有 echo 依賴的 tools，那一列停在等待，葉子收不到 apply，不拋也不卡住"
+origin = "docs/internals/kernel-semantics.md:207"
+behavior = "依賴不在時那一列停在等待，葉子收不到 apply"
+mutation = "it-manifest-drops-consumes"
+why = "內核不知道 echo 要 tools，直接發 apply"
+at = "src/kernel-leaf.integration.test.ts:201"
+asserts = 5
+proved = "第 1 個：葉子沒收到 apply"
+
+[[mutation]]
+id = "it-stale-not-dropped"
+how = "過時回報的丟棄漏做"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "        if strict && (report.era != x.era || !expected) {"
+new = "        if strict && (report.era != x.era || !expected) && matches!(report.outcome, Outcome::Disposed) {"
+
+[[proof]]
+id = "it-4"
+test = "ts:src/kernel-leaf.integration.test.ts > 核心掛列：真的組合行程加真的葉子薄層（#3444） > 過時回報：舊世代送來的 failed 被內核丟掉，新世代的那一列照樣起來"
+origin = "docs/internals/kernel-semantics.md:206"
+behavior = "舊世代送來的回報丟棄，新世代那一列照樣起來"
+mutation = "it-stale-not-dropped"
+why = "舊 failed 被收下，內核記 echo 失敗"
+at = "src/kernel-leaf.integration.test.ts:244"
+asserts = 4
+proved = "第 2 個：沒有 Failed"
+
+# ── kernel-leaf.integration.tool-call-durable.test.ts ──
+
+[[mutation]]
+id = "dur-skip-flush-in-flight"
+how = "有批次還沒回覆時以為它的回覆就會確認落盤，flush 直接回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/composition-session-store.ts"
+old = """
+  #failed = false;
+"""
+new = """
+  #failed = false;
+  #unacked = 0;
+"""
+[[mutation.edits]]
+path = "harness/apps/harness/src/composition-session-store.ts"
+old = "        if (!more) this.#watch(reply);"
+new = """
+        if (!more) {
+          this.#unacked += 1;
+          const done = () => void (this.#unacked -= 1);
+          reply.then(done, done);
+          this.#watch(reply);
+        }"""
+[[mutation.edits]]
+path = "harness/apps/harness/src/composition-session-store.ts"
+old = "    return this.#enqueue(async () => this.#flushRemote(await this.#open()));"
+new = """
+    return this.#enqueue(async () => {
+      if (this.#unacked > 0) return;
+      await this.#flushRemote(await this.#open());
+    });"""
+
+[[mutation]]
+id = "dur-skip-flush-when-acked"
+how = "每一批都回覆過就當已經落盤，不送 log_flush"
+[[mutation.edits]]
+path = "harness/apps/harness/src/composition-session-store.ts"
+old = """
+  #failed = false;
+"""
+new = """
+  #failed = false;
+  #unacked = 0;
+"""
+[[mutation.edits]]
+path = "harness/apps/harness/src/composition-session-store.ts"
+old = "        if (!more) this.#watch(reply);"
+new = """
+        if (!more) {
+          this.#unacked += 1;
+          const done = () => void (this.#unacked -= 1);
+          reply.then(done, done);
+          this.#watch(reply);
+        }"""
+[[mutation.edits]]
+path = "harness/apps/harness/src/composition-session-store.ts"
+old = "    return this.#enqueue(async () => this.#flushRemote(await this.#open()));"
+new = """
+    return this.#enqueue(async () => {
+      if (this.#unacked === 0) return;
+      await this.#flushRemote(await this.#open());
+    });"""
+
+[[proof]]
+id = "dur-1"
+test = "ts:src/kernel-leaf.integration.tool-call-durable.test.ts > tool/call 落盤之前工具不動手（#4314） > 'langgraph'，那一行'還沒送到'就殺掉組合行程：檔案沒寫，續接後也沒寫"
+origin = "harness/apps/harness/src/composition-session-store.ts:7"
+behavior = "tool/call 落盤確認之前工具本體不動手"
+mutation = "dur-skip-flush-in-flight"
+why = "那一批沒有回覆，flush 直接回，工具本體在組合行程凍住時就寫了檔"
+at = "src/kernel-leaf.integration.tool-call-durable.test.ts:251"
+asserts = 10
+proved = "第 1 個：凍住時沒寫"
+feature = "langgraph 迴圈、那一行還沒送到"
+also_red = ["ts:src/kernel-leaf.integration.tool-call-durable.test.ts > tool/call 落盤之前工具不動手（#4314） > 'native'，那一行'還沒送到'就殺掉組合行程：檔案沒寫，續接後也沒寫"]
+also_red_why = "兩種迴圈共用同一顆耐久檢查點與同一個 flush，迴圈的差別只在誰叫它；壞掉的是切點那一種情形，兩個迴圈一起紅，另一個切點照綠，證明到的是切點；迴圈那一半由各自的對照測試證明"
+
+[[proof]]
+id = "dur-2"
+test = "ts:src/kernel-leaf.integration.tool-call-durable.test.ts > tool/call 落盤之前工具不動手（#4314） > 'langgraph'，那一行'已經落盤'就殺掉組合行程：檔案沒寫，續接後也沒寫"
+origin = "harness/apps/harness/src/composition-session-store.ts:7"
+behavior = "tool/call 落盤確認之前工具本體不動手"
+mutation = "dur-skip-flush-when-acked"
+why = "那一批已回覆，flush 不送 log_flush 就回，工具本體寫了檔"
+at = "src/kernel-leaf.integration.tool-call-durable.test.ts:251"
+asserts = 10
+proved = "第 1 個：凍住時沒寫"
+feature = "langgraph 迴圈、那一行已經落盤"
+also_red = ["ts:src/kernel-leaf.integration.tool-call-durable.test.ts > tool/call 落盤之前工具不動手（#4314） > 'native'，那一行'已經落盤'就殺掉組合行程：檔案沒寫，續接後也沒寫"]
+also_red_why = "兩種迴圈共用同一顆耐久檢查點與同一個 flush，迴圈的差別只在誰叫它；壞掉的是切點那一種情形，兩個迴圈一起紅，另一個切點照綠，證明到的是切點；迴圈那一半由各自的對照測試證明"
+
+[[proof]]
+id = "dur-3"
+test = "ts:src/kernel-leaf.integration.tool-call-durable.test.ts > tool/call 落盤之前工具不動手（#4314） > 'native'，那一行'還沒送到'就殺掉組合行程：檔案沒寫，續接後也沒寫"
+origin = "harness/apps/harness/src/composition-session-store.ts:7"
+behavior = "tool/call 落盤確認之前工具本體不動手"
+mutation = "dur-skip-flush-in-flight"
+why = "那一批沒有回覆，flush 直接回，工具本體在組合行程凍住時就寫了檔"
+at = "src/kernel-leaf.integration.tool-call-durable.test.ts:251"
+asserts = 10
+proved = "第 1 個：凍住時沒寫"
+feature = "native 迴圈、那一行還沒送到"
+also_red = ["ts:src/kernel-leaf.integration.tool-call-durable.test.ts > tool/call 落盤之前工具不動手（#4314） > 'langgraph'，那一行'還沒送到'就殺掉組合行程：檔案沒寫，續接後也沒寫"]
+also_red_why = "兩種迴圈共用同一顆耐久檢查點與同一個 flush，迴圈的差別只在誰叫它；壞掉的是切點那一種情形，兩個迴圈一起紅，另一個切點照綠，證明到的是切點；迴圈那一半由各自的對照測試證明"
+
+[[proof]]
+id = "dur-4"
+test = "ts:src/kernel-leaf.integration.tool-call-durable.test.ts > tool/call 落盤之前工具不動手（#4314） > 'native'，那一行'已經落盤'就殺掉組合行程：檔案沒寫，續接後也沒寫"
+origin = "harness/apps/harness/src/composition-session-store.ts:7"
+behavior = "tool/call 落盤確認之前工具本體不動手"
+mutation = "dur-skip-flush-when-acked"
+why = "那一批已回覆，flush 不送 log_flush 就回，工具本體寫了檔"
+at = "src/kernel-leaf.integration.tool-call-durable.test.ts:251"
+asserts = 10
+proved = "第 1 個：凍住時沒寫"
+feature = "native 迴圈、那一行已經落盤"
+also_red = ["ts:src/kernel-leaf.integration.tool-call-durable.test.ts > tool/call 落盤之前工具不動手（#4314） > 'langgraph'，那一行'已經落盤'就殺掉組合行程：檔案沒寫，續接後也沒寫"]
+also_red_why = "兩種迴圈共用同一顆耐久檢查點與同一個 flush，迴圈的差別只在誰叫它；壞掉的是切點那一種情形，兩個迴圈一起紅，另一個切點照綠，證明到的是切點；迴圈那一半由各自的對照測試證明"
+
+[[mutation]]
+id = "dur-native-abort-check"
+how = "native 的中止檢查寫成有 signal 就當已中止"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/native-loop/tool-node.ts"
+old = "    if (task.callerSignal?.aborted !== true) task.stepSignal?.throwIfAborted();"
+new = "    if (task.callerSignal?.aborted !== true && task.stepSignal !== undefined) throw new Error('中止');"
+
+[[mutation]]
+id = "dur-langgraph-wrap-drops-request"
+how = "langgraph 的工具包裝把替換內容當整個 request 交下去"
+[[mutation.edits]]
+path = "harness/packages/nexus-core/src/tool-call-step.ts"
+old = "        Promise.resolve(handler(substituted(request, substitute))),"
+new = "        Promise.resolve(handler(substitute as unknown as Request)),"
+
+[[proof]]
+id = "dur-5"
+test = "ts:src/kernel-leaf.integration.tool-call-durable.test.ts > tool/call 落盤之前工具不動手（#4314） > 對照：langgraph 沒凍住時同一輪寫得出檔案"
+origin = "none"
+behavior = "沒凍住時同一輪寫得出檔案"
+mutation = "dur-langgraph-wrap-drops-request"
+why = "沒有替換時 substitute 是 undefined，工具呼叫失敗，檔案沒寫出來"
+at = "src/kernel-leaf.integration.tool-call-durable.test.ts:285"
+asserts = 2
+proved = "第 1 個：寫得出檔案"
+feature = "langgraph 迴圈"
+origin_note = "這是對照組，守的是前四條的情境本身寫得出檔，只寫在測試名稱"
+
+[[proof]]
+id = "dur-6"
+test = "ts:src/kernel-leaf.integration.tool-call-durable.test.ts > tool/call 落盤之前工具不動手（#4314） > 對照：native 沒凍住時同一輪寫得出檔案"
+origin = "none"
+behavior = "沒凍住時同一輪寫得出檔案"
+mutation = "dur-native-abort-check"
+why = "native 每個工具都當成已中止，檔案沒寫出來"
+at = "src/kernel-leaf.integration.tool-call-durable.test.ts:285"
+asserts = 2
+proved = "第 1 個：寫得出檔案"
+feature = "native 迴圈"
+origin_note = "這是對照組，守的是前四條的情境本身寫得出檔，只寫在測試名稱"
