@@ -1,0 +1,170 @@
+# ts-02（#4832）。格式見 ../README.md。
+
+# ── front-feed.test.ts（9 條）──
+
+[[mutation]]
+id = "feed-withdraw-keeps-pending"
+how = "對方收回一題時漏了從記著的題裡拿掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-feed.ts"
+old = "      this.#pending.delete(frame.interruptId);\n"
+new = ""
+
+[[proof]]
+id = "feed-1"
+test = "ts:src/front-feed.test.ts > FrontFeed > 對話行程那條線上的每一顆照原樣轉給前台的線；還掛著的題由前台補送給後開的線"
+origin = "harness/apps/harness/src/front-feed.ts:7"
+behavior = "前台記著還掛著的題，收回的拿掉；後開的線只補送還掛著的"
+mutation = "feed-withdraw-keeps-pending"
+why = "i1 收回後還記著，後開的線收到 i1 與 i2 兩顆，等長度恰為 1 的那個斷言過不了"
+at = "src/front-feed.test.ts:124"
+asserts = 6
+proved = "第 5 個：後開的線只補送一顆"
+
+[[mutation]]
+id = "feed-no-activity-snapshot"
+how = "對話行程的線接上之後漏了問一次在跑沒"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-feed.ts"
+old = "    void this.#snapshot(() => statusSeen);\n"
+new = ""
+
+[[proof]]
+id = "feed-2"
+test = "ts:src/front-feed.test.ts > FrontFeed > 接上時問一次在跑沒：在跑就補一顆狀態框，列表也答在跑"
+origin = "harness/apps/harness/src/front-feed.ts:9"
+behavior = "接上之後問一次 activity，在跑就補狀態框、列表答在跑"
+mutation = "feed-no-activity-snapshot"
+why = "假的對話行程不送任何框，沒問就永遠不知道在跑，running 一直是 undefined"
+at = "src/front-feed.test.ts:134"
+asserts = 3
+proved = "第 2 個：running 變 true"
+
+[[mutation]]
+id = "feed-relays-every-frame"
+how = "狀態與題以外的框也照原樣轉給前台的線，漏了只收收回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-feed.ts"
+old = "      if (frame.type !== 'input-withdrawn') continue;"
+new = """      if (frame.type !== 'input-withdrawn') {
+        this.#tell(frame as never);
+        continue;
+      }"""
+
+[[proof]]
+id = "feed-3"
+test = "ts:src/front-feed.test.ts > FrontFeed > 前台接上時廣播一顆 added；對話行程那條線上的 added 不轉，也不當成撤回（#2988）"
+origin = "harness/apps/harness/src/front-feed.ts:131"
+behavior = "對話行程那條線上的 added 不轉，前台只送自己接上時那一顆"
+mutation = "feed-relays-every-frame"
+why = "對方的 added 被轉出去，前台的線多一顆 added，整串比對不符"
+at = "src/front-feed.test.ts:147"
+asserts = 3
+proved = "第 3 個：整串框"
+
+[[proof]]
+id = "feed-4"
+test = "ts:src/front-feed.test.ts > FrontFeed > 對話行程那條線上的刪除與釘選、封存集合不轉：那些由前台自己答、自己廣播（#2990）"
+origin = "harness/apps/harness/src/front-feed.ts:131"
+behavior = "對話行程那條線上的刪除不轉給前台的線"
+mutation = "feed-relays-every-frame"
+why = "removed 帶著本 thread 的 id，過得了 thread 過濾，被轉出去，整串多一顆 removed"
+at = "src/front-feed.test.ts:161"
+asserts = 3
+proved = "第 3 個：整串框（只有 removed 這一種；archived、pinned 沒有 threadId，在前面就被濾掉）"
+
+[[mutation]]
+id = "feed-same-socket-reconnects"
+how = "同一個 socket 重複 up 時漏了直接返回"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-feed.ts"
+old = "    if (current === socket) return;\n"
+new = ""
+
+[[proof]]
+id = "feed-5"
+test = "ts:src/front-feed.test.ts > FrontFeed > 同一個 socket 重複 up 不重接"
+origin = "harness/apps/harness/src/front-feed.ts:210"
+behavior = "同一個 socket 重複講 up 不重接"
+mutation = "feed-same-socket-reconnects"
+why = "每次 up 都拆掉再接，對話行程那邊被開的次數多於一次"
+at = "src/front-feed.test.ts:172"
+asserts = 2
+proved = "第 2 個：只開過一次"
+
+[[mutation]]
+id = "feed-close-keeps-running"
+how = "拆掉一條時漏了把在跑的補成閒著"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-feed.ts"
+old = "    this.#withdrawAll();\n    this.#setRunning(false);\n"
+new = "    this.#withdrawAll();\n"
+
+[[proof]]
+id = "feed-6"
+test = "ts:src/front-feed.test.ts > FrontFeed > 行程走了（down）：還掛著的題撤回，在跑的補一顆閒著，列表不再知道它"
+origin = "harness/apps/harness/src/front-feed.ts:11"
+behavior = "行程走了，在跑的補一顆閒著的狀態框"
+mutation = "feed-close-keeps-running"
+why = "只剩撤回那一顆，框數停在 4，到不了 5"
+at = "src/front-feed.test.ts:186"
+asserts = 6
+proved = "第 3 個：down 之後有 5 顆框"
+
+[[mutation]]
+id = "feed-reconnect-keeps-pending"
+how = "對話行程那條線斷了，重連前漏了先撤回記著的題"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-feed.ts"
+old = "      this.#withdrawAll();\n      await new Promise"
+new = "      await new Promise"
+
+[[proof]]
+id = "feed-7"
+test = "ts:src/front-feed.test.ts > FrontFeed > 對話行程那條線斷了：先撤回記著的題，重連後由它再補送"
+origin = "harness/apps/harness/src/front-feed.ts:98"
+behavior = "線斷了先撤回記著的題，重連後由對方再補送"
+mutation = "feed-reconnect-keeps-pending"
+why = "沒有撤回那一顆，重連補送後只有 3 顆框，到不了 4"
+at = "src/front-feed.test.ts:207"
+asserts = 6
+proved = "第 4 個：撤回加補送共 4 顆"
+
+[[mutation]]
+id = "feed-other-thread-relayed"
+how = "過濾框時只看有沒有 threadId，漏了比是不是這一條"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-feed.ts"
+old = "if (!('threadId' in frame) || frame.threadId !== this.threadId) continue;"
+new = "if (!('threadId' in frame)) continue;"
+
+[[proof]]
+id = "feed-8"
+test = "ts:src/front-feed.test.ts > FrontFeed > 別條 thread 的框不轉"
+origin = "harness/apps/harness/src/front-feed.ts:5"
+behavior = "一條對話行程的線只轉它自己那條 thread 的框"
+mutation = "feed-other-thread-relayed"
+origin_note = "模組檔頭只寫每個對話行程接一條線、收到的照原樣接進前台，沒有明寫濾掉別條 thread"
+why = "other 的題被轉出去（thread id 還被蓋成 t1），整串多一顆 input-requested"
+at = "src/front-feed.test.ts:221"
+asserts = 3
+proved = "第 3 個：整串框"
+
+[[mutation]]
+id = "feed-down-forgets-only-attached"
+how = "down 時只在已經接上那條線時才忘掉 socket（順序寫反）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-feed.ts"
+old = "    this.#sockets.delete(threadId);\n    const current = this.#threads.get(threadId);\n    if (current === undefined) return;\n"
+new = "    const current = this.#threads.get(threadId);\n    if (current === undefined) return;\n    this.#sockets.delete(threadId);\n"
+
+[[proof]]
+id = "feed-9"
+test = "ts:src/front-feed.test.ts > FrontFeed > 接上前台的線之前的 up 先記著：接上時才開對話行程那條線；之前走掉的不接"
+origin = "harness/apps/harness/src/front-feed.ts:184"
+behavior = "接上前台的線之前就走掉的行程，接上時不再去接"
+mutation = "feed-down-forgets-only-attached"
+why = "t2 在接上前 down 掉卻還留在名單上，connect 時照接，它的 opened 變 1"
+at = "src/front-feed.test.ts:241"
+asserts = 4
+proved = "第 4 個：走掉的沒被開"
