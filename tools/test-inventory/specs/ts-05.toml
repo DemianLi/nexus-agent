@@ -307,7 +307,7 @@ origin = "harness/apps/harness/src/kernel-tree.ts:63"
 behavior = "組合行程提供的服務，名字要在 Rust 的 HOST_SERVICES 表裡"
 mutation = "ts-service-renamed"
 why = "memoryStore 不在 Rust 的表裡"
-at = "src/kernel-host-services.test.ts:37"
+at = "src/kernel-host-services.test.ts:36"
 asserts = 3
 rows = 2
 proved = "第 1 個：宣告的名字在 Rust 表裡"
@@ -330,3 +330,7 @@ why = "少了 sessionDurability，兩邊不相等"
 at = "src/kernel-host-services.test.ts:45"
 asserts = 1
 proved = "唯一的斷言"
+
+[[note]]
+run = "ts-05-0015"
+why = "規格把行號抄錯一行：要驗的「第 1 個：宣告的名字在 Rust 表裡」是第 36 行的 expect(rust…)，第 37 行是葉子那一格。改壞與預期的斷言不變，只改行號"
