@@ -320,8 +320,8 @@ behavior = "最後一個換行之後的東西不算壞檔；整份沒有任何�
 feature = "空本文"
 mutation = "body-without-newline-rejected"
 why = "空本文沒有換行，被多出的檢查拋成壞檔；別的向量都至少有一個換行"
-at = "src/session-log-vectors.test.ts:56"
-at_note = "這一行是讀盤本身：向量要的是讀得起來，讀的時候拋錯就是紅在這裡"
+at = "src/session-log-vectors.test.ts:49"
+at_note = "這一行是測試呼叫讀盤的地方：向量要的是讀得起來，讀的時候拋錯就紅在這裡"
 asserts = 2
 proved = "讀盤讀得起來"
 
@@ -470,8 +470,8 @@ id = "crlf-line-rejected"
 how = "只收 LF 行尾，CR 結尾的行當壞行"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);"
-new = "      if (line.endsWith('\\r')) throw new Error('CR');\n      value = JSON.parse(line);"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
+new = "      if (line.endsWith('\\r')) throw new Error('CR');\n      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
 
 [[proof]]
 id = "ts14-022"
@@ -491,8 +491,8 @@ id = "leading-bom-stripped"
 how = "解析前先剝掉行首的 BOM"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);"
-new = "      value = JSON.parse(line.replace(/^\\uFEFF/, ''));"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
+new = "      value = JSON.parse(line.replace(/^\\uFEFF/, ''));\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
 
 [[proof]]
 id = "ts14-023"
@@ -511,8 +511,8 @@ id = "leading-unicode-space-stripped"
 how = "解析前先剝掉行首的 Unicode 空格分隔字元"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);"
-new = "      value = JSON.parse(line.replace(/^[\\p{Zs}\\t]+/u, ''));"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
+new = "      value = JSON.parse(line.replace(/^[\\p{Zs}\\t]+/u, ''));\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
 
 [[proof]]
 id = "ts14-024"
@@ -531,8 +531,8 @@ id = "integer-spelling-required"
 how = "像整數型別的反序列化一樣，seq 與 time 只收整數寫法"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);"
-new = "      if (/\"(?:seq|time)\":-?\\d+[.eE]/.test(line)) throw new Error('not integer');\n      value = JSON.parse(line);"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
+new = "      if (/\"(?:seq|time)\":-?\\d+[.eE]/.test(line)) throw new Error('not integer');\n      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
 
 [[proof]]
 id = "ts14-025"
@@ -652,8 +652,8 @@ id = "non-finite-data-rejected"
 how = "解析時把讀成 Infinity 的數字當壞行"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);"
-new = "      value = JSON.parse(line, (_key, v: unknown) => {\n        if (typeof v === 'number' && !Number.isFinite(v)) throw new Error('non-finite');\n        return v;\n      });"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
+new = "      value = JSON.parse(line, (_key, v: unknown) => {\n        if (typeof v === 'number' && !Number.isFinite(v)) throw new Error('non-finite');\n        return v;\n      });\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
 
 [[proof]]
 id = "ts14-031"
@@ -773,8 +773,8 @@ id = "duplicate-seq-key-rejected"
 how = "同一行 seq 鍵出現兩次就當壞行"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);"
-new = "      if ((line.match(/\"seq\":/g)?.length ?? 0) > 1) throw new Error('duplicate key');\n      value = JSON.parse(line);"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
+new = "      if ((line.match(/\"seq\":/g)?.length ?? 0) > 1) throw new Error('duplicate key');\n      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
 
 [[proof]]
 id = "ts14-037"
@@ -794,8 +794,8 @@ id = "literal-type-prefilter"
 how = "解析前先用字面比對擋掉沒有 type 鍵的行"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);"
-new = "      if (!line.includes('\"type\":')) throw new Error('no type');\n      value = JSON.parse(line);"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
+new = "      if (!line.includes('\"type\":')) throw new Error('no type');\n      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
 
 [[proof]]
 id = "ts14-038"
@@ -815,8 +815,8 @@ id = "lone-surrogate-rejected"
 how = "字串裡有單獨的代理對就當壞行"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);"
-new = "      value = JSON.parse(line, (_key, v: unknown) => {\n        if (typeof v === 'string' && !v.isWellFormed()) throw new Error('lone surrogate');\n        return v;\n      });"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
+new = "      value = JSON.parse(line, (_key, v: unknown) => {\n        if (typeof v === 'string' && !v.isWellFormed()) throw new Error('lone surrogate');\n        return v;\n      });\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
 
 [[proof]]
 id = "ts14-039"
@@ -836,8 +836,8 @@ id = "control-chars-replaced-before-parse"
 how = "解析前把控制字元換成空白"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);"
-new = "      value = JSON.parse(line.replace(/[\\u0000-\\u001f]/g, ' '));"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
+new = "      value = JSON.parse(line.replace(/[\\u0000-\\u001f]/g, ' '));\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
 
 [[proof]]
 id = "ts14-040"
@@ -856,8 +856,8 @@ id = "leading-zeros-normalized"
 how = "解析前把冒號後的前導零拿掉"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);"
-new = "      value = JSON.parse(line.replace(/:0+(?=\\d)/g, ':'));"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
+new = "      value = JSON.parse(line.replace(/:0+(?=\\d)/g, ':'));\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
 
 [[proof]]
 id = "ts14-041"
@@ -876,8 +876,8 @@ id = "trailing-commas-normalized"
 how = "解析前把結尾多的逗號拿掉"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);"
-new = "      value = JSON.parse(line.replace(/,(?=\\s*[\\]}])/g, ''));"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
+new = "      value = JSON.parse(line.replace(/,(?=\\s*[\\]}])/g, ''));\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
 
 [[proof]]
 id = "ts14-042"
@@ -896,8 +896,8 @@ id = "only-first-object-on-line"
 how = "一行裡黏了第二個物件時只取第一個"
 [[mutation.edits]]
 path = "harness/apps/harness/src/jsonl-session-store.ts"
-old = "      value = JSON.parse(line);"
-new = "      value = JSON.parse(line.replace(/\\}\\{.*$/, '}'));"
+old = "      value = JSON.parse(line);\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
+new = "      value = JSON.parse(line.replace(/\\}\\{.*$/, '}'));\n    } catch {\n      problem = `第 ${lineNumber} 行不是 JSON`;"
 
 [[proof]]
 id = "ts14-043"
@@ -1007,8 +1007,8 @@ behavior = "標了 ignorable 的不認得種類照收"
 feature = "認不得但可忽略"
 mutation = "ignorable-flag-not-passed"
 why = "可忽略的那一顆也被拒，拋 unsupported"
-at = "src/session-log-vectors.test.ts:56"
-at_note = "這一行是讀盤本身：向量要的是讀得起來，讀的時候拋錯就是紅在這裡"
+at = "src/session-log-vectors.test.ts:49"
+at_note = "這一行是測試呼叫讀盤的地方：向量要的是讀得起來，讀的時候拋錯就紅在這裡"
 asserts = 2
 proved = "讀盤讀得起來"
 
@@ -1048,8 +1048,8 @@ behavior = "沒有數字 seq 的行不像一筆事件，是壞行而不是更新
 feature = "認不得但沒有 seq"
 mutation = "unknown-kind-checked-without-seq"
 why = "沒有 seq 的那行被當成更新版的事件，拋 unsupported"
-at = "src/session-log-vectors.test.ts:56"
-at_note = "這一行是讀盤本身：向量要的是讀得起來，讀的時候拋錯就是紅在這裡"
+at = "src/session-log-vectors.test.ts:49"
+at_note = "這一行是測試呼叫讀盤的地方：向量要的是讀得起來，讀的時候拋錯就紅在這裡"
 asserts = 2
 proved = "讀盤讀得起來"
 
@@ -1090,3 +1090,7 @@ why = "前後兩半之間多一個空行；讀回前半照舊相同，整個檔�
 at = "src/session-log-vectors.test.ts:103"
 asserts = 2
 proved = "第 2 個：接完的整個檔"
+
+[[note]]
+run = "ts-14-0024"
+why = "紅的原因正是預期的拋錯；我把位置寫成呼叫 parse() 的 :56，但堆疊最上面落在測試裡的是 parse 箭頭函式呼叫產品那一行 :49。三條同類的一起改成 :49 並重跑"
