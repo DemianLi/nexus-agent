@@ -2210,12 +2210,12 @@ old = "options.conversation?.hostBridge ?? options.composition?.hostBridge;"
 new = "options.conversation?.hostBridge;"
 
 [[mutation]]
-id = "composition-beside-supervisor-wrong-join"
-how = "從設定列找組合行程時把監督行程的檔名當成目錄"
+id = "composition-beside-supervisor-ignored"
+how = "沒設環境變數時忽略設定列的 supervisorBinary"
 [[mutation.edits]]
 path = "harness/apps/harness/src/serve-composition.ts"
-old = ": join(dirname(launch.supervisorBinary), COMPOSITION_BINARY_NAME);"
-new = ": join(launch.supervisorBinary, COMPOSITION_BINARY_NAME);"
+old = "  return launch.supervisorBinary === undefined\n    ? undefined\n    : join(dirname(launch.supervisorBinary), COMPOSITION_BINARY_NAME);"
+new = "  return undefined;"
 
 [[mutation]]
 id = "missing-pair-no-hint"
@@ -2427,6 +2427,7 @@ at = "src/serve-composition.integration.test.ts:705"
 asserts = 4
 proved = "無：名稱講的 PATH 條件在這台分不出來"
 verdict = "uncertain"
+literal_note = "ps 是要呼叫的系統指令名，不是認這個案例"
 
 [[proof]]
 id = "sv-19"
@@ -2478,19 +2479,19 @@ id = "sv-23"
 test = "ts:src/serve-composition.integration.test.ts > macOS 原生 serve：單一組合行程加宿主（#3958） > MCP 經宿主連：server 子行程的父行程是宿主，不是 serve"
 origin = "docs/internals/process-model.md:111"
 behavior = "MCP server 由宿主起"
-mutation = "thread-mcp-not-through-host"
-why = "server 的父行程是 serve"
+mutation = "host-spawns-mcp-via-shell"
+why = "server 的父行程是中間那層 shell，不是宿主"
 at = "src/serve-composition.integration.test.ts:824"
 asserts = 6
-proved = "第 4 個：父行程是宿主"
+proved = "第 4 個：server 的父行程都是宿主"
 
 [[proof]]
 id = "sv-24"
 test = "ts:src/serve-composition.integration.test.ts > macOS 原生 serve：單一組合行程加宿主（#3958） > 沒設 NEXUS_COMPOSITION_BIN：照設定列 supervisorBinary 旁邊找組合行程，跑完一輪"
 origin = "harness/apps/harness/src/serve-composition.ts:66"
 behavior = "沒設環境變數時到 supervisorBinary 旁邊找組合行程"
-mutation = "composition-beside-supervisor-wrong-join"
-why = "找不到執行檔，serve 起動失敗"
+mutation = "composition-beside-supervisor-ignored"
+why = "退到往上找監督行程，副本裡找不到，serve 起動失敗"
 at = "src/serve-composition.integration.test.ts:843"
 asserts = 2
 proved = "第 1 個：跑完一輪"
@@ -2506,3 +2507,23 @@ at = "src/serve-composition.integration.test.ts:850"
 asserts = 3
 proved = "第 2 個：訊息含那句"
 literal_note = "改壞是拿掉那句，沒有加字面值"
+
+[[mutation]]
+id = "host-spawns-mcp-via-shell"
+how = "宿主起 stdio server 時中間多包一層沒有 exec 的 shell"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/stdio.rs"
+old = "    let mut command = Command::new(&spec.command);\n    command\n        .args(&spec.args)\n"
+new = "    let mut command = Command::new(\"/bin/sh\");\n    command\n        .args([\"-c\", \"\\\"$0\\\" \\\"$@\\\"; exit $?\"])\n        .arg(&spec.command)\n        .args(&spec.args)\n"
+
+[[note]]
+run = "ts-12-0124"
+why = "拿掉 thread 那座橋讓工具呼叫整個失敗，紅在前面的「工具回了結果」，沒走到父行程那一條；換成宿主起 server 時多包一層 shell"
+
+[[note]]
+run = "ts-12-0145"
+why = "紅在等網址 90 秒（serve 沒結束），是等待不是結果；換成忽略設定列，serve 立刻失敗"
+
+[[note]]
+run = "ts-12-0126"
+why = "預期中的綠（不確定）；補 literal_note 後重跑"
