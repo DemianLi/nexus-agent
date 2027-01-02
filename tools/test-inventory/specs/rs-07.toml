@@ -1566,3 +1566,33 @@ proved = "第 2 個：後面那條是 crash"
 [[note]]
 run = "rs-07-0082"
 why = "紅在預期的行，但改壞多了測試資料裡也有的字面值 `oom `，規格沒寫 literal_note；補上理由後重跑，改壞不變"
+
+# ── 覆核後只改出處重跑（issuecomment-8309805568） ──
+
+[[note]]
+run = "rs-07-0007"
+why = "覆核退回：origin 原本指 protocol.rs:439，是 mod tests 裡的註解又沒寫 origin_note；改指 sandbox-protocol.ts:4，改壞沒動，重跑"
+
+[[note]]
+run = "rs-07-0015"
+why = "覆核退回：origin 原本指 seccomp.rs:12，那行講的是被擋時不用 KILL；改指 sandbox.md:143（黑名單），改壞沒動，重跑"
+
+[[note]]
+run = "rs-07-0016"
+why = "覆核退回：origin 原本指 seccomp.rs:3，只有「規則：」兩字；改指 sandbox.md:143（黑名單），改壞沒動，重跑"
+
+[[note]]
+run = "rs-07-0023"
+why = "覆核退回：origin 原本指 README.md:30，沒寫給 0 會怎樣；改指 args.rs:140，改壞沒動，重跑"
+
+[[note]]
+run = "rs-07-0026"
+why = "覆核退回：origin 原本指 args.rs:96，只是欄位宣告；改指 args.rs:664 的測試註解，改壞沒動，重跑"
+
+[[note]]
+run = "rs-07-0039"
+why = "覆核退回：origin_note 說事件名文件沒寫，實際寫在 process-model.md:194；改指那行，改壞沒動，重跑"
+
+[[note]]
+run = "rs-07-0043"
+why = "覆核退回：origin 原本指 audit.rs:2，沒講違反協定與跳脫；改指 README.md:103，改壞沒動，重跑"
