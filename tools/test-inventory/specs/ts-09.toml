@@ -304,3 +304,143 @@ why = "同 ts-09-0007：行號寫錯，同一個斷言"
 [[note]]
 run = "ts-09-0018"
 why = "紅在預期的行，只是規格少了 literal_note，補上後重跑"
+
+# ── per-thread.integration.mcp-late-tools.test.ts（非參數化的一條）──
+
+[[mutation]]
+id = "lt-marker-key-renamed"
+how = "記號的鍵打錯"
+[[mutation.edits]]
+path = "harness/packages/nexus-tools/src/mcp-server-state.ts"
+old = "export const MCP_SERVER_STATE_MARKER = 'nexus_mcp_server_state';"
+new = "export const MCP_SERVER_STATE_MARKER = 'nexus_mcp_state';"
+
+[[proof]]
+id = "lt-marker"
+test = "ts:src/per-thread.integration.mcp-late-tools.test.ts > 狀態記號 > 鍵是畫面讀的那一個"
+origin = "harness/packages/nexus-tools/src/mcp-server-state.ts:6"
+behavior = "訊息上放狀態記號的鍵是 `nexus_mcp_server_state`（資料格式，畫面只讀它）"
+mutation = "lt-marker-key-renamed"
+literal_note = "改壞是換一個錯的鍵名，期望值在測試裡，改壞沒有用到它"
+why = "鍵名變了，跟期望的字串不同"
+at = "src/per-thread.integration.mcp-late-tools.test.ts:664"
+asserts = 1
+proved = "唯一的斷言"
+
+# ── per-thread.integration.mcp-host.test.ts（非參數化的幾條）──
+
+[[mutation]]
+id = "mh-report-lines-twice"
+how = "起動後的 MCP 報告每一行印了兩次"
+[[mutation.edits]]
+path = "harness/apps/harness/src/per-thread-mcp-report.ts"
+old = "      for (const line of lines) warn(line);"
+new = "      for (const line of [...lines, ...lines]) warn(line);"
+
+[[proof]]
+id = "mh-down"
+test = "ts:src/per-thread.integration.mcp-host.test.ts > per-thread：MCP 經宿主連 > 連不上的 server：前台開始聽之後經宿主報一次，名字與原因句同 single，開兩條 thread 不再報"
+origin = "docs/internals/process-model.md:313"
+behavior = "連不上的 server，一個前台只報一次"
+mutation = "mh-report-lines-twice"
+why = "同一台報了兩行，等到恰好一行的那個斷言等不到"
+at = "src/per-thread.integration.mcp-host.test.ts:207"
+asserts = 9
+proved = "啟動後恰好一行那一個（expect.poll）"
+
+[[mutation]]
+id = "mh-only-new-drops-logged"
+how = "對話組裝時只記「這一次才掉」的列，啟動時已知掉的列不記"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "      for (const drop of assemblyDropsOf(threadList.loaded, built.dropped)) {\n        warn(`[組裝]"
+new = "      for (const drop of assemblyDropsOf(threadList.loaded, built.dropped)) {\n        if (!newlyDropped.has(drop.id)) continue;\n        warn(`[組裝]"
+
+[[proof]]
+id = "mh-must"
+test = "ts:src/per-thread.integration.mcp-host.test.ts > per-thread：MCP 經宿主連 > failOnStartupError 的列連不上（宣告的偏差）：serve 照常起來，起動報一次掉列，每條 thread 組裝時各試一次、各記一行"
+origin = "docs/internals/process-model.md:318"
+behavior = "`failOnStartupError: true` 的列連不上時，每條 thread 組裝時記一行「這一條沒掛上」"
+mutation = "mh-only-new-drops-logged"
+why = "啟動時已經掉過，組裝時不算新掉，那一行不記，第一條 thread 的行數是 0"
+at = "src/per-thread.integration.mcp-host.test.ts:259"
+asserts = 8
+proved = "第一條 thread 恰好記一行"
+
+[[mutation]]
+id = "mh-stdio-kill-without-term"
+how = "收線時 stdin 關了等不到就直接 SIGKILL，漏了 SIGTERM"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/mcp/stdio.rs"
+old = "            kill_group(pid, Signal::TERM);\n            exited_within(pid, settings.term_grace).await"
+new = "            kill_group(pid, Signal::KILL);\n            exited_within(pid, settings.term_grace).await"
+
+[[proof]]
+id = "mh-shutdown"
+test = "ts:src/per-thread.integration.mcp-host.test.ts > per-thread：MCP 經宿主連 > 停機整條路：對監督行程送 SIGTERM，整台結束碼 0、宿主結束碼 0，server 收到 SIGTERM 且已不在，稽核裡沒有送過 SIGKILL 的 sweep"
+origin = "docs/internals/mcp-host.md:661"
+behavior = "停機時 stdio server 先收到 SIGTERM，不是直接被殺"
+mutation = "mh-stdio-kill-without-term"
+why = "直接 SIGKILL，server 沒機會寫下收到 SIGTERM 的那個檔，讀它的斷言拋 ENOENT"
+at = "src/per-thread.integration.mcp-host.test.ts:314"
+asserts = 6
+proved = "server 收到 SIGTERM"
+
+[[mutation]]
+id = "mh-reconnect-wait-shortened"
+how = "使用者一句話等重連的額度交給連線池時少了一個零"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-mcp/src/index.ts"
+old = "            reconnectWaitMs: config.reconnectWaitMs,"
+new = "            reconnectWaitMs: config.reconnectWaitMs / 10,"
+
+[[proof]]
+id = "mh-host-gone"
+test = "ts:src/per-thread.integration.mcp-host.test.ts > per-thread：MCP 經宿主連 > 宿主被殺、補不回來：下一次工具呼叫等滿額度就說連不上，這一輪照常講完"
+origin = "docs/reference/mcp-tools.md:104"
+behavior = "宿主回不來時，呼叫等滿 `reconnectWaitMs` 才說連不上"
+mutation = "mh-reconnect-wait-shortened"
+why = "只等了一秒左右就說連不上，其他照舊，經過時間不到額度"
+at = "src/per-thread.integration.mcp-host.test.ts:349"
+asserts = 10
+proved = "經過時間至少等滿額度"
+
+[[mutation]]
+id = "mh-approval-rule-allows"
+how = "要問的工具登記的規則寫成放行"
+[[mutation.edits]]
+path = "harness/packages/nexus-plugin-mcp/src/approval.ts"
+old = "        decision: 'ask',"
+new = "        decision: 'allow',"
+
+[[proof]]
+id = "mh-ask"
+test = "ts:src/per-thread.integration.mcp-host.test.ts > per-thread：MCP 經宿主連 > 要問的工具經宿主連照樣先問：核准前 server 沒收到呼叫，核准後才收到、結果回得來"
+origin = "docs/reference/mcp-tools.md:9"
+behavior = "要問的工具在人按允許之前不送給 server"
+mutation = "mh-approval-rule-allows"
+why = "沒有問就一路跑完，畫面上沒有待核准的那一筆，取它的那一行拋"
+at = "src/per-thread.integration.mcp-host.test.ts:428"
+at_note = "`approvalAt` 在沒有待核准時拋：測試寫明沒被問的走錯路由下面這裡指出，這就是「照樣先問」"
+asserts = 5
+proved = "有一筆待核准"
+
+[[mutation]]
+id = "mh-buyer-admin-may-manage-mcp"
+how = "MCP 連線管理的角色放寬成兩種管理員"
+[[mutation.edits]]
+path = "harness/apps/harness/src/route-roles.ts"
+old = "  'admin.mcp-servers': DEVELOPER_ADMIN,"
+new = "  'admin.mcp-servers': ADMINS,"
+
+[[proof]]
+id = "mh-admin"
+test = "ts:src/per-thread.integration.mcp-host.test.ts > per-thread：MCP 連線管理入口（組合模式） > developer-admin 停用、啟用：同一個對話行程的工具藏起、放回；user、buyer-admin 被拒；每次都記稽核"
+origin = "docs/reference/mcp-connections.md:58"
+behavior = "MCP 連線管理只給開發者管理員，買方管理員被拒"
+mutation = "mh-buyer-admin-may-manage-mcp"
+why = "買方管理員查狀態拿到 200，期望 403"
+at = "src/per-thread.integration.mcp-host.test.ts:784"
+asserts = 19
+proved = "買方管理員的查詢回 403（兩個角色的迴圈裡第二筆）"
+rows = 2
