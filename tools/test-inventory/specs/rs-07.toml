@@ -776,8 +776,8 @@ id = "audit-oom-m"
 how = "事件名寫短了一截"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
-old = "conversation-oom-score-adj"
-new = "conversation-oom-score"
+old = "conversation-oom-score-adj\\\",\\\"errno\\\":{errno}"
+new = "conversation-oom-score\\\",\\\"errno\\\":{errno}"
 
 [[proof]]
 id = "audit-oom"
@@ -806,7 +806,7 @@ origin = "harness/native/sandbox-spawner/README.md:103"
 behavior = "每行是合法 JSON，控制字元用四位十六進位跳脫"
 mutation = "audit-escape-m"
 why = "換行寫成 \\ua，不是 \\u000a"
-at = "src/supervisor/audit.rs:444"
+at = "src/supervisor/audit.rs:443"
 asserts = 1
 origin_note = "文件只講一行一筆 JSON，跳脫的寫法只在程式"
 proved = "唯一的斷言"
@@ -845,7 +845,7 @@ origin = "harness/native/sandbox-spawner/README.md:103"
 behavior = "沒起成的行程那一行帶 error"
 mutation = "audit-front-error-m"
 why = "error 欄位不見了"
-at = "src/supervisor/audit.rs:496"
+at = "src/supervisor/audit.rs:495"
 asserts = 1
 proved = "唯一的斷言"
 
@@ -864,7 +864,7 @@ origin = "harness/native/sandbox-spawner/src/supervisor/audit.rs:2"
 behavior = "違反協定寫一行 event=protocol 的 JSON，thread 要跳脫"
 mutation = "audit-protocol-thread-m"
 why = "thread 少了引號與跳脫"
-at = "src/supervisor/audit.rs:533"
+at = "src/supervisor/audit.rs:532"
 asserts = 3
 proved = "第 3 個：protocol 那一行"
 
@@ -883,7 +883,7 @@ origin = "harness/native/sandbox-spawner/src/supervisor/audit.rs:100"
 behavior = "sweep 行的 signalled 是送過 SIGKILL 的、left 是沒送到的"
 mutation = "audit-sweep-m"
 why = "兩個清單對調"
-at = "src/supervisor/audit.rs:549"
+at = "src/supervisor/audit.rs:548"
 asserts = 2
 proved = "第 1 個：送過的 pid"
 
@@ -924,3 +924,7 @@ why = "SIGKILL 讀成 0"
 at = "src/supervisor/audit.rs:584"
 asserts = 2
 proved = "第 2 個：被訊號殺掉"
+
+[[note]]
+run = "rs-07-0037"
+why = "紅的就是唯一的斷言；規格把多行 assert_eq! 寫成參數那一行，敘述開頭是 443"
