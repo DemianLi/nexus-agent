@@ -1071,6 +1071,7 @@ behavior = "死因 protocol 寫它自己的碼 8（碼從 1 起）"
 feature = "down 的死因是 protocol"
 mutation = "e-down-protocol-merged"
 why = "死因那個 byte 寫成 crash 的碼，不是 8；其他死因照舊"
+literal_note = "protocol 是產品死因表裡的一類，改壞是分類併錯，條件用的是產品自己的列舉值，不是測試資料"
 at = "src/supervisor-protocol.test.ts:145"
 asserts = 1
 proved = "唯一的斷言"
@@ -2179,6 +2180,7 @@ behavior = "死因碼 8（碼從 1 起）解成 protocol"
 feature = "down 的死因是 protocol"
 mutation = "d-down-protocol-merged"
 why = "解出來是 crash；其他死因照舊"
+literal_note = "protocol 是產品死因表裡的一類，改壞是分類併錯，條件用的是產品自己的列舉值，不是測試資料"
 at = "src/supervisor-protocol.test.ts:149"
 asserts = 1
 proved = "唯一的斷言"
@@ -2755,3 +2757,11 @@ at = "src/supervisor-protocol.test.ts:304"
 asserts = 4
 rows = 6
 proved = "框尾多一個 byte"
+
+[[note]]
+run = "ts-15-0020"
+why = "紅在預期的那一行，但 check.py 指出改壞裡多了測試裡也有的字面值 protocol，第一版規格沒寫 literal_note；補上理由重跑，改壞與 at 沒改"
+
+[[note]]
+run = "ts-15-0077"
+why = "紅在預期的那一行，但 check.py 指出改壞裡多了測試裡也有的字面值 protocol，第一版規格沒寫 literal_note；補上理由重跑，改壞與 at 沒改"
