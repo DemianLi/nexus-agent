@@ -241,3 +241,63 @@ why = "寫完之前到的那一批拿到 10 毫秒的等待"
 at = "host/src/composition/log_port.rs:759"
 asserts = 3
 proved = "第 1 個：寫的期間到的等 0"
+
+# ── composition/mod.rs ──
+
+[[mutation]]
+id = "md-bad-approval-file-becomes-empty"
+how = "核准設定檔讀不進來時當成沒有設定照樣起動，沒有回錯"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "approvals = mcp_approval::load(&path)?;"
+new = "approvals = mcp_approval::load(&path).unwrap_or_default();"
+
+[[proof]]
+id = "md-1"
+test = "rs:host/src/lib.rs > composition::tests::the_mcp_approval_file_is_read_whole_into_the_mcp_port_or_the_process_does_not_start"
+origin = "harness/native/sandbox-spawner/host/src/composition/mcp_approval.rs:18"
+behavior = "`--mcp-approval` 指的檔整份讀進 MCP 埠；讀不進來（含內容跟檔名雜湊對不上）行程起不來"
+mutation = "md-bad-approval-file-becomes-empty"
+why = "內容改過的檔被當成空設定收下，parse 回 Ok"
+at = "host/src/composition/mod.rs:722"
+asserts = 8
+proved = "第 3 個：內容改過、檔名沒變就起不來"
+
+[[mutation]]
+id = "md-lost-leaf-keeps-questions"
+how = "葉子斷線時漏了清問題簿"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "                    self.questions.clear();\n"
+new = ""
+
+[[proof]]
+id = "md-2"
+test = "rs:host/src/lib.rs > composition::tests::an_answer_settles_the_open_question_and_a_lost_leaf_forgets_it"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:34"
+behavior = "葉子斷線時問題簿清空，舊問題的回答算過期"
+mutation = "md-lost-leaf-keeps-questions"
+why = "問題還在簿子裡，回答第一題回 Repeated 而不是 Stale"
+at = "host/src/composition/mod.rs:853"
+asserts = 6
+rows = 2
+proved = "迴圈第 1 筆：斷線後舊問題的回答是 Stale"
+
+[[mutation]]
+id = "md-notice-on-linux"
+how = "平台的判斷寫反，在 Linux 上也說沒有核心級檔案限制"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "    if cfg!(target_os = \"linux\") {\n        None"
+new = "    if !cfg!(target_os = \"linux\") {\n        None"
+
+[[proof]]
+id = "md-3"
+test = "rs:host/src/lib.rs > composition::tests::linux_has_no_unconfined_notice"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:236"
+behavior = "Linux 上沒有「沒有核心級檔案限制」這一則"
+mutation = "md-notice-on-linux"
+why = "Linux 上回了那一段文字"
+at = "host/src/composition/mod.rs:861"
+asserts = 1
+proved = "唯一的斷言"
