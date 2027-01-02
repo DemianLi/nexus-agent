@@ -60,20 +60,20 @@ asserts = 5
 proved = "第 2 個：required 照 manifest"
 
 [[mutation]]
-id = "sk-commit-not-published"
-how = "提交收尾時漏了把暫存的服務公開到服務表"
+id = "sk-commit-health-inverted"
+how = "提交收尾時挑不健康成員的條件寫反：起得來的被當成沒穩定，整次提交判失敗"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
-old = "            self.store.publish(*uid);"
-new = "            let _ = uid;"
+old = "            .filter(|m| down.contains_key(m))"
+new = "            .filter(|m| !down.contains_key(m))"
 
 [[proof]]
 id = "sk-manifest-closure-commit"
 test = "rs:host/tests/kernel_service_key.rs > a_manifest_spec_can_carry_a_closure_and_go_through_commit"
 origin = "docs/internals/kernel-semantics.md:41"
 behavior = "用閉包建插件的 manifest Spec 可以走 commit，提交完它依賴同一次提交的服務、停在 Active"
-mutation = "sk-commit-not-published"
-why = "提交完提供者的服務沒公開，依賴它的 dyn 那一列不是 Active"
+mutation = "sk-commit-health-inverted"
+why = "兩列都起得來卻整次提交失敗、候選收掉，報告裡沒有 Active 的 dyn"
 at = "host/tests/kernel_service_key.rs:230"
 asserts = 2
 proved = "第 2 個：dyn 那一列是 Active"
@@ -117,3 +117,7 @@ at = "host/tests/kernel_service_key.rs:296"
 asserts = 5
 rows = 17
 proved = "迴圈裡那個斷言：第一筆元素解不開的清單"
+
+[[note]]
+run = "rs-06-0002"
+why = "原本的改壞是提交收尾漏了公開暫存服務，仍綠：同一次提交裡的候選直接綁暫存實體的 uid，沒公開也是 Active，這條只看 dyn 那一列的狀態。改成把健康條件寫反"
