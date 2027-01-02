@@ -711,3 +711,216 @@ why = "--nope 被忽略，解析成功，unwrap_err 就 panic"
 at = "src/supervisor/args.rs:801"
 asserts = 5
 proved = "第 3 個：錯誤訊息含 --nope"
+
+# ── src/supervisor/audit.rs ──
+
+[[mutation]]
+id = "audit-torn-m"
+how = "記得殘行卻漏了補換行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
+old = "        if self.torn {\n            line.insert(0, '\\n');\n        }\n"
+new = ""
+
+[[proof]]
+id = "audit-torn"
+test = "rs:src/lib.rs > supervisor::audit::tests::line_after_a_failed_write_starts_on_its_own_line"
+origin = "harness/native/sandbox-spawner/src/supervisor/audit.rs:3"
+behavior = "寫一半的殘行後面，下一筆先補換行，不黏上去"
+mutation = "audit-torn-m"
+why = "第一筆黏在殘行後面，檔裡只有 2 行"
+at = "src/supervisor/audit.rs:383"
+asserts = 5
+proved = "第 2 個：三行"
+
+[[mutation]]
+id = "audit-backoff-m"
+how = "格式字串裡 failures 與 wait_ms 的值接反"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
+old = "\\\"failures\\\":{failures},\\\"wait_ms\\\":{wait_ms}}}\\n\","
+new = "\\\"failures\\\":{wait_ms},\\\"wait_ms\\\":{failures}}}\\n\","
+
+[[proof]]
+id = "audit-backoff"
+test = "rs:src/lib.rs > supervisor::audit::tests::backoff_line"
+origin = "harness/native/sandbox-spawner/src/supervisor/audit.rs:111"
+behavior = "backoff 行的 failures 是連續第幾次、wait_ms 是窗長"
+mutation = "audit-backoff-m"
+why = "兩個數字對調"
+at = "src/supervisor/audit.rs:400"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "audit-landlock-m"
+how = "status 直接塞進去，沒有經過 json_string"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
+old = "            json_string(&mut out, status);\n"
+new = "            out.push_str(status);\n"
+
+[[proof]]
+id = "audit-landlock"
+test = "rs:src/lib.rs > supervisor::audit::tests::conversation_landlock_line"
+origin = "harness/native/sandbox-spawner/src/supervisor/audit.rs:119"
+behavior = "Landlock 上不了或部分時寫一行 JSON，status 是字串"
+mutation = "audit-landlock-m"
+why = "status 少了引號"
+at = "src/supervisor/audit.rs:412"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "audit-oom-m"
+how = "事件名寫短了一截"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
+old = "conversation-oom-score-adj"
+new = "conversation-oom-score"
+
+[[proof]]
+id = "audit-oom"
+test = "rs:src/lib.rs > supervisor::audit::tests::conversation_oom_score_adj_line"
+origin = "harness/native/sandbox-spawner/src/supervisor/audit.rs:2"
+behavior = "讀稽核的人照 event 分辨行，事件名是固定的值"
+mutation = "audit-oom-m"
+why = "event 值不同"
+at = "src/supervisor/audit.rs:421"
+asserts = 1
+origin_note = "這一行的事件名沒有另外寫在文件，檔頭只講「照 event 分辨、值只加不改」"
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "audit-escape-m"
+how = "控制字元的 \\u 跳脫漏了補零"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
+old = "out.push_str(&format!(\"\\\\u{:04x}\", c as u32))"
+new = "out.push_str(&format!(\"\\\\u{:x}\", c as u32))"
+
+[[proof]]
+id = "audit-escape"
+test = "rs:src/lib.rs > supervisor::audit::tests::conversation_line"
+origin = "harness/native/sandbox-spawner/README.md:103"
+behavior = "每行是合法 JSON，控制字元用四位十六進位跳脫"
+mutation = "audit-escape-m"
+why = "換行寫成 \\ua，不是 \\u000a"
+at = "src/supervisor/audit.rs:444"
+asserts = 1
+origin_note = "文件只講一行一筆 JSON，跳脫的寫法只在程式"
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "audit-peer-m"
+how = "peer 只套到葉子，組合行程照記自己的死因"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
+old = "Some(Pair { peer: true, .. }) => \"peer\","
+new = "Some(Pair {\n                    peer: true,\n                    composition: false,\n                    ..\n                }) => \"peer\","
+
+[[proof]]
+id = "audit-peer"
+test = "rs:src/lib.rs > supervisor::audit::tests::pair_lines"
+origin = "harness/native/sandbox-spawner/src/supervisor/audit.rs:50"
+behavior = "被同伴連帶收掉的那一行 cause 記 peer，組合行程也一樣"
+mutation = "audit-peer-m"
+why = "被連帶收掉的組合行程記成 crash"
+at = "src/supervisor/audit.rs:481"
+asserts = 2
+proved = "第 2 個：composition＋peer"
+
+[[mutation]]
+id = "audit-front-error-m"
+how = "前台那一行漏寫 error"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
+old = "out.push_str(&format!(\",\\\"role\\\":\\\"front\\\",\\\"pid\\\":{pid}\"));\n            (exit, error)"
+new = "out.push_str(&format!(\",\\\"role\\\":\\\"front\\\",\\\"pid\\\":{pid}\"));\n            let _ = error;\n            (exit, &None)"
+
+[[proof]]
+id = "audit-front-error"
+test = "rs:src/lib.rs > supervisor::audit::tests::front_line_with_error"
+origin = "harness/native/sandbox-spawner/README.md:103"
+behavior = "沒起成的行程那一行帶 error"
+mutation = "audit-front-error-m"
+why = "error 欄位不見了"
+at = "src/supervisor/audit.rs:496"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "audit-protocol-thread-m"
+how = "違反協定那一行的 thread 沒經過 json_string"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
+old = "            json_string(&mut out, &String::from_utf8_lossy(thread));\n            out.push_str(\",\\\"reason\\\":\");"
+new = "            out.push_str(&String::from_utf8_lossy(thread));\n            out.push_str(\",\\\"reason\\\":\");"
+
+[[proof]]
+id = "audit-protocol-thread"
+test = "rs:src/lib.rs > supervisor::audit::tests::host_line_and_protocol_event"
+origin = "harness/native/sandbox-spawner/src/supervisor/audit.rs:2"
+behavior = "違反協定寫一行 event=protocol 的 JSON，thread 要跳脫"
+mutation = "audit-protocol-thread-m"
+why = "thread 少了引號與跳脫"
+at = "src/supervisor/audit.rs:533"
+asserts = 3
+proved = "第 3 個：protocol 那一行"
+
+[[mutation]]
+id = "audit-sweep-m"
+how = "signalled 與 left 兩個清單接反"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
+old = "                list(signalled),\n                list(left)\n"
+new = "                list(left),\n                list(signalled)\n"
+
+[[proof]]
+id = "audit-sweep"
+test = "rs:src/lib.rs > supervisor::audit::tests::sweep_event_lists_pids"
+origin = "harness/native/sandbox-spawner/src/supervisor/audit.rs:100"
+behavior = "sweep 行的 signalled 是送過 SIGKILL 的、left 是沒送到的"
+mutation = "audit-sweep-m"
+why = "兩個清單對調"
+at = "src/supervisor/audit.rs:549"
+asserts = 2
+proved = "第 1 個：送過的 pid"
+
+[[mutation]]
+id = "audit-cause-m"
+how = "host-oom 抄成跟 memory 同名"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
+old = "DeathCause::HostOom => \"host-oom\","
+new = "DeathCause::HostOom => \"memory\","
+
+[[proof]]
+id = "audit-cause"
+test = "rs:src/lib.rs > supervisor::audit::tests::every_cause_has_a_distinct_name"
+origin = "harness/native/sandbox-spawner/README.md:80"
+behavior = "每個死因在稽核裡有自己的名字"
+mutation = "audit-cause-m"
+why = "8 個死因只剩 7 個名字"
+at = "src/supervisor/audit.rs:572"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "audit-signal-m"
+how = "被訊號殺掉時照結束碼的位移取訊號號碼"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/src/supervisor/audit.rs"
+old = "signal: Some(libc::WTERMSIG(status)),"
+new = "signal: Some(libc::WEXITSTATUS(status)),"
+
+[[proof]]
+id = "audit-signal"
+test = "rs:src/lib.rs > supervisor::audit::tests::exit_from_status"
+origin = "harness/native/sandbox-spawner/src/supervisor/audit.rs:12"
+behavior = "結束碼與訊號只有一個：被訊號殺掉的記訊號編號"
+mutation = "audit-signal-m"
+why = "SIGKILL 讀成 0"
+at = "src/supervisor/audit.rs:584"
+asserts = 2
+proved = "第 2 個：被訊號殺掉"
