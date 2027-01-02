@@ -1,5 +1,4 @@
-// 用 TypeScript 的語法樹列出測試檔裡每一個 `it`／`test` 呼叫的行範圍：`ts_tests.mjs <app 目錄> <檔…>` → JSON `{檔: [{start, end, each}]}`。
-// `each`：自己或外層的 describe 帶 `.each`／`.for`，或寫在迴圈、函式裡，所以一個呼叫展開成好幾條。
+// 用 TypeScript 的語法樹列出測試檔裡每一個 `it`／`test` 呼叫的行範圍：`ts_tests.mjs <app 目錄> <檔…>` → JSON `{檔: [{start, end, title}]}`，`title` 是標題，代入的地方（`${…}`、`%s`）是 NUL；整個算出來的是空字串。
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,19 +22,26 @@ for (const file of files) {
       } else return { root: ts.isIdentifier(at) ? at.text : '', names };
     }
   };
-  const visit = (node, each) => {
-    let inner = each;
+  const titleOf = (node) =>
+    (ts.isStringLiteralLike(node)
+      ? node.text
+      : ts.isTemplateExpression(node)
+        ? [node.head.text, ...node.templateSpans.map((s) => s.literal.text)].join('\0')
+        : ''
+    ).replace(/%[sdifjo]/gu, '\0');
+  const visit = (node) => {
     if (ts.isCallExpression(node) && !(ts.isCallExpression(node.parent) && node.parent.expression === node) && !ts.isPropertyAccessExpression(node.parent)) {
       const { root, names } = chain(node);
-      const many = names.includes('each') || names.includes('for');
-      if (root === 'describe') inner = each || many;
       if ((root === 'it' || root === 'test') && node.arguments.length > 0 && !names.includes('extend'))
-        found.push({ start: line(node.getStart(source)), end: line(node.end), each: each || many });
+        found.push({
+          start: line(node.getStart(source)),
+          end: line(node.end),
+          title: titleOf(node.arguments[0]),
+        });
     }
-    if (ts.isIterationStatement(node, false) || ts.isFunctionDeclaration(node)) inner = true;
-    ts.forEachChild(node, (child) => visit(child, inner));
+    ts.forEachChild(node, visit);
   };
-  visit(source, false);
+  visit(source);
   out[file] = found;
 }
 process.stdout.write(JSON.stringify(out));

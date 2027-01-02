@@ -135,13 +135,15 @@ def number(items: list[dict]) -> list[dict]:
     return items
 
 
-def run_ts(root: Path, files: list[str], timeout: float, target: Path) -> dict:
-    """`{tests: {id: {state, line, ms, errors}}, files: {檔: 秒}, problems, seconds}`；errors 的 stacks 由上到下，已扣掉 node_modules。"""
+def run_ts(root: Path, files: list[str], timeout: float, target: Path, names: tuple[str, ...] = ()) -> dict:
+    """`{tests: {id: {state, line, ms, errors}}, files: {檔: 秒}, problems, seconds}`；errors 的 stacks 由上到下，已扣掉 node_modules。給了 names 就只跑這幾條。"""
     with tempfile.TemporaryDirectory() as tmp:
         own(Path(tmp))
+        # vitest 拿「describe 與標題用空格接起來」的全名比對。
+        pick = ['-t', '^(?:' + '|'.join(re.sub(r'([\\^$.*+?()\[\]{}|/])', r'\\\1', n.replace(' > ', ' ')) for n in names) + ')$'] if names else []
         out = Path(tmp, 'report.json')
         began = time.time()
-        code, log = user_sh(['node_modules/.bin/vitest', 'run', *files, f'--reporter={root / HERE.relative_to(REPO) / "reporter.mjs"}', '--includeTaskLocation'],
+        code, log = user_sh(['node_modules/.bin/vitest', 'run', *files, f'--reporter={root / HERE.relative_to(REPO) / "reporter.mjs"}', '--includeTaskLocation', *pick],
                        root / APP, timeout, base_env(INVENTORY_REPORT=str(out), **ts_env(target)))
         seconds = round(time.time() - began, 1)
         if not out.exists():
@@ -272,7 +274,7 @@ def source_root(lang: str) -> str:
 
 def own_line(item: dict, stacks: list[str]) -> str:
     """呼叫堆疊裡最上面、落在這條測試自己那幾行的位置。"""
-    short = item['file'].removeprefix(source_root(item['lang']) + '/')
+    short = item.get('declared', item['file']).removeprefix(source_root(item['lang']) + '/')
     for s in stacks:
         path, _, line = s.rpartition(':')
         if path == short and item.get('start', 0) <= int(line) <= item.get('end', 0):

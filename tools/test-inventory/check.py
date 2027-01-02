@@ -81,7 +81,7 @@ def spec_problems(p: dict, m: dict | None, item: dict | None) -> list[str]:
         return [*bad, '改壞不存在']
     if not m.get('how') or not m.get('edits'):
         bad.append('改壞沒寫 how 或 edits')
-    source = '\n'.join(frozen(item['file']).splitlines()[item.get('start', 1) - 1:item.get('end', 0)])
+    source = '\n'.join(frozen(item.get('declared', item['file'])).splitlines()[item.get('start', 1) - 1:item.get('end', 0)])
     for e in m.get('edits', []):
         text = frozen(e['path'])
         if text.count(e['old']) != 1:

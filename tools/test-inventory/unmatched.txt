@@ -1,0 +1,2 @@
+原始碼裡的對不到名單：harness/native/sandbox-spawner/host/src/composition/mod.rs:864 other_platforms_say_there_is_no_kernel_file_confinement
+原始碼裡的對不到名單：harness/native/sandbox-spawner/tests/spawner.rs:1281 the_child_panic_switch_is_inert_without_test_hooks

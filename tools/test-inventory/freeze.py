@@ -16,6 +16,10 @@ import lib
 TEST = re.compile(r'^( *)#\[(?:tokio::)?test\b')
 
 
+def titled(title: str, name: str) -> bool:
+    return re.fullmatch('.+'.join(map(re.escape, title.split('\0'))), name.split(' > ')[-1]) is not None
+
+
 def rust_sources(crate: Path) -> list[dict]:
     """每個 `#[test]`：原始檔、起訖行、函式名、測試目標、模組前綴。"""
     found = []
@@ -47,7 +51,8 @@ def main() -> None:
     items, base, orphans = [], [], []
 
     files = lib.ts_files(lib.REPO)
-    calls = json.loads(subprocess.run(['node', str(lib.HERE / 'ts_tests.mjs'), lib.APP, *files], cwd=lib.REPO, capture_output=True, text=True, check=True).stdout)
+    kits = sorted(str(p.relative_to(lib.REPO / lib.APP)) for p in (lib.REPO / lib.APP / 'src').rglob('*.testkit.ts'))
+    calls = json.loads(subprocess.run(['node', str(lib.HERE / 'ts_tests.mjs'), lib.APP, *files, *kits], cwd=lib.REPO, capture_output=True, text=True, check=True).stdout)
     listed = Counter(f'ts:{x["file"].split(lib.APP + "/", 1)[1]} > {x["name"]}' for x in json.loads(Path(args.list).read_text()))
     ran = Counter(re.sub(r' #\d+$', '', k) for k in ts['tests'])
     if only := listed - ran:
@@ -62,10 +67,17 @@ def main() -> None:
             _, i, c = min(holders, key=lambda h: h[:2])
             used[x['file'], i] += 1
             row |= dict(start=c['start'], end=c['end'])
+        elif len(shared := [(k, i, c) for k in kits for i, c in enumerate(calls[k]) if c['title'] and titled(c['title'], x['name'])]) == 1:
+            # 測試寫在共用的 testkit 裡，vitest 只給得出測試檔呼叫它的那一行。
+            kit, i, c = shared[0]
+            used[kit, i] += 1
+            row |= dict(declared=f'{lib.APP}/{kit}', start=c['start'], end=c['end'])
         else:
             orphans.append(f'名單上的對不到原始碼：{ident}（第 {x.get("line")} 行）')
         items.append(row)
     for file, cs in calls.items():
+        if file in kits and not any(f == file for f, _ in used):
+            continue
         orphans += [f'原始碼裡的對不到名單：{lib.APP}/{file}:{c["start"]}' for i, c in enumerate(cs) if not used[file, i]]
 
     sources = rust_sources(lib.REPO / lib.CRATE)
@@ -86,13 +98,13 @@ def main() -> None:
     orphans += [f'原始碼裡的對不到名單：{lib.CRATE}/{s["file"]}:{s["start"]} {s["fn"]}' for s in sources
                 if 'mcp' not in s['file'] and (s['file'], s['start']) not in taken]
 
-    many = Counter((x['file'], x.get('start')) for x in items)
+    many = Counter((x['file'], x.get('declared'), x.get('start')) for x in items)
     for x in items:
-        x['param'] = many[x['file'], x.get('start')] > 1 and 'start' in x
+        x['param'] = many[x['file'], x.get('declared'), x.get('start')] > 1 and 'start' in x
     lib.dump(lib.INVENTORY, items)
     for x in items:
         raw = (ts if x['lang'] == 'ts' else rs)['tests'][x['id']]
-        row = dict(id=x['id'], state=raw['state'])
+        row = dict(id=x['id'], state=raw['state'], **({'ms': raw['ms']} if 'ms' in raw else {}))
         if raw['state'] != 'passed':
             row['why'] = raw.get('note') or ' ⏎ '.join(e['message'].split('\n')[0] for e in raw['errors'])[:300]
         elif '跳過' in raw.get('output', ''):

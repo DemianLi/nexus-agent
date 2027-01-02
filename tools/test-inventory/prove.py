@@ -9,6 +9,7 @@ import argparse
 import datetime
 import json
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -29,13 +30,13 @@ class Tree:
     def run(self, lang: str, group: tuple) -> dict:
         """跑一個測試檔。回 `{tests, problems}`；編不過時 tests 是空的、problems 是編譯錯誤。"""
         if lang == 'ts':
-            return lib.run_ts(self.root, [group[0]], self.timeout, self.target)
-        key, prefix, extra = group
+            return lib.run_ts(self.root, [group[0]], self.timeout, self.target, group[1])
+        key, prefix, extra, names = group
         bins, error = lib.rust_build(self.root, [key])
         if error:
             return dict(tests={}, problems=['編不過：' + error], seconds=0)
         self.exe = bins[key]
-        return lib.run_rust(self.root, key, *bins[key], self.timeout, *([prefix] if prefix else []), *extra)
+        return lib.run_rust(self.root, key, *bins[key], self.timeout, *(['--exact', *names] if names else [prefix] if prefix else []), *extra)
 
     def clean_run(self, lang: str, group: tuple) -> dict:
         if group not in self.control:
@@ -43,13 +44,18 @@ class Tree:
         return self.control[group]
 
 
-def group_of(item: dict) -> tuple:
-    """目標測試所在的檔。`src/` 裡的單元測試都編在同一支執行檔，只跑同一個模組。"""
+def family(item: dict, items: dict) -> list[str]:
+    """同一個宣告展開出來的全部案例。"""
+    return [i for i, x in items.items() if all(x.get(k) == item.get(k) for k in ('file', 'declared', 'start'))]
+
+
+def group_of(item: dict, names: tuple = ()) -> tuple:
+    """目標測試所在的檔。`src/` 裡的單元測試都編在同一支執行檔，只跑同一個模組。names 是 `--narrow` 時只跑的那幾條。"""
     if item['lang'] == 'ts':
-        return (item['file'].removeprefix(lib.APP + '/'),)
+        return item['file'].removeprefix(lib.APP + '/'), names
     key, name = item['id'].removeprefix('rs:').split(' > ')
     prefix = name.rsplit('::', 1)[0] + '::' if key.endswith('src/lib.rs') else ''
-    return key, prefix, ('--ignored',) if Path(key).stem == 'pair_leaf' else ()
+    return key, prefix, ('--ignored',) if Path(key).stem == 'pair_leaf' else (), names
 
 
 def apply(root: Path, mutation: dict) -> tuple[dict[Path, bytes], list[tuple[str, int, int]]]:
@@ -91,6 +97,7 @@ def main() -> None:
     ap.add_argument('--jobs', type=int, default=2, help='TypeScript 同時幾份；Rust 一律一份（編譯自己會用滿核心）')
     ap.add_argument('--timeout', type=int, default=300)
     ap.add_argument('--ids', help='只跑這幾條證明（逗號分隔）')
+    ap.add_argument('--narrow', action='store_true', help='只跑目標測試與同一個宣告展開的案例，不跑整檔；給很慢的檔用')
     ap.add_argument('--recheck', metavar='測試檔', help='移除測試之前、之後用：重跑這份規格裡所有對到這個測試檔的改壞，只印結果不寫紀錄')
     args = ap.parse_args()
 
@@ -115,7 +122,8 @@ def main() -> None:
                 continue
         elif lib.fingerprint(p, mutation) in done:
             continue
-        jobs.setdefault((item['lang'], p['mutation'], group_of(item)), []).append((p, item, mutation))
+        names = tuple(sorted({re.sub(r' #\d+$', '', i.split(' > ', 1)[1]) for i in family(item, items)})) if args.narrow else ()
+        jobs.setdefault((item['lang'], p['mutation'], group_of(item, names)), []).append((p, item, mutation))
     # 同一個測試檔排在一起，沒改壞的那一次只跑一遍。
     queues = {'ts': queue.Queue(), 'rs': queue.Queue()}
     for (lang, _, group), todo in sorted(jobs.items(), key=lambda j: (j[0][2], j[0][1])):
@@ -169,7 +177,7 @@ def main() -> None:
             seconds = round((time.time() - clock) / len(todo), 1)
             for p, item, _ in todo:
                 row = found.pop(0)
-                record(dict(proof=p['id'], test=p['test'], mutation=p['mutation'], entry=lib.fingerprint(p, mutation), spec_commit=commit, started=started, **row, seconds=seconds))
+                record(dict(proof=p['id'], test=p['test'], mutation=p['mutation'], entry=lib.fingerprint(p, mutation), spec_commit=commit, started=started, **row, **({'narrow': True} if args.narrow else {}), seconds=seconds))
                 if row['state'] != 'failed' and not p.get('verdict'):
                     failures.append(p['id'])
 
@@ -212,7 +220,7 @@ def judge(tree: Tree, lang: str, p: dict, item: dict, control: dict, res: dict, 
         stacks = [unshift(s, lang, shifts) for s in got['errors'][0]['stacks']]
         if lang == 'rs' and not lib.own_line(item, stacks):
             # panic 在輔助函式裡：單獨再跑這一條，從回溯找它是從測試的哪一行走進去的。
-            key, _, extra = group_of(item)
+            key, _, extra, _ = group_of(item)
             again = lib.run_rust(tree.root, key, *tree.exe, tree.timeout, item['id'].split(' > ')[1], '--exact', *extra, backtrace=True)
             errors = again['tests'].get(p['test'], {}).get('errors') or [{'stacks': []}]
             deep = [unshift(s, lang, shifts) for s in errors[0]['stacks']]
@@ -220,9 +228,9 @@ def judge(tree: Tree, lang: str, p: dict, item: dict, control: dict, res: dict, 
             stacks = stacks[:1] + [s for s in deep if s not in stacks[:1]]
         row |= {'at': lib.own_line(item, stacks), 'top': stacks[0] if stacks else '', 'stacks': stacks[:12], 'message': got['errors'][0]['message'],
                 'errors': len(got['errors'])}
-    family = [i for i, x in items.items() if x['file'] == item['file'] and x.get('start') == item.get('start')]
+    kin = family(item, items)
     red = {i for i, x in res['tests'].items() if x['state'] == 'failed'}
-    return row | {'family': {'red': len(red & set(family)), 'total': len(family)}, 'red_in_file': len(red)}
+    return row | {'family': {'red': len(red & set(kin)), 'total': len(kin)}, 'red_in_file': len(red)}
 
 
 if __name__ == '__main__':
