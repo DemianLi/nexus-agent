@@ -27,6 +27,9 @@ python3 tools/test-inventory/prove.py tools/test-inventory/specs/$B.toml --narro
 
 # 3. 沒成功的寫 [[note]]，改規格、commit、再跑；最後檢查要以 0 結束。改過規格的，舊的那次也算沒成功，一樣要 note
 python3 tools/test-inventory/check.py tools/test-inventory/specs/$B.toml
+
+# 4. 交件前逐條看出處那一行有沒有真的寫了這個行為；標 `!!` 的那一行沒有文字，一定要改
+python3 tools/test-inventory/origins.py tools/test-inventory/specs/$B.toml
 ```
 
 `--narrow` 只跑目標測試，加上同一個宣告展開的其他案例。不加就跑整個測試檔；有的整合測試檔一次要 5 分鐘（`seconds.json`），預設的 `--timeout 300` 也會不夠。
@@ -117,7 +120,9 @@ why = "為什麼綠，或為什麼紅在別的地方"
 - 先跑一次沒改壞的，再改壞；只跑目標測試所在的檔，`src/` 的單元測試只跑那個模組。
 - TypeScript 的測試配 Rust 的改壞時，在副本裡重編執行檔。每份副本第一次約 2 分鐘。
 - 每次都接在 `proofs/<批>.jsonl` 後面，綠的也留；同一個宣告裡紅的是哪幾條記在 `family.cases`。檢查會比對 git 歷史，改過、刪過或編號斷掉都不過。
-- Rust 的 panic 在輔助函式裡時，單獨再跑那一條、從回溯找出是測試的哪一行走進去的。
+- Rust 的 panic 在輔助函式或產品裡時，單獨再跑那一條、從回溯找出是測試的哪一行走進去的。`should_panic` 的測試沒 panic 時，`at` 是測試函式 `fn` 那一行。
+- TypeScript 卡在輔助函式的 `vi.waitFor` 時，`at` 是測試呼叫那個輔助函式的那一行（`wait-site.setup.ts` 補的）。
+- 跑過的不再跑；規格沒變、要用修好的工具重跑的，用 `--ids` 點名。舊的那一筆留著，寫 `[[note]]`。
 
 Rust 一次只跑一份，TypeScript 預設兩份（`--jobs`）。
 

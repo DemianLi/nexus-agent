@@ -13,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 import tomllib
 from collections import Counter
@@ -31,6 +32,7 @@ TS_PREFIXES = ('kernel-', 'pair-leaf', 'cli-composition', 'serve-composition', '
                'supervisor-', 'conversation-process', 'conversation-control', 'host-client', 'peer-socket-auth', 'forwarded-principal',
                'per-thread', 'session-log', 'leaf-')
 UID = 1000
+HOME_LOCK = threading.Lock()
 LOCKED = ['--locked', '--workspace']
 HOOKS = ['--features', 'test-hooks']
 # 規格裡只給人看的欄位：不影響怎麼跑、也不是跑之前的預期，補寫或更正不用重跑。
@@ -67,13 +69,14 @@ def user_sh(argv: list[str], cwd: Path, timeout: float, env: dict) -> tuple[int 
     """跑測試一律用一般使用者，跟 CI 一樣：root 擋不住（`chmod 0400` 的檔照寫），有幾條測試遇到 root 就跳過或紅。"""
     if os.geteuid() == 0:
         home = Path('/var/tmp/nexus-inventory-home')
-        if not home.exists():
-            home.mkdir()
-            # 幾個測試會叫 `pnpm run build:lib`；pnpm 在新的家目錄找不到 `packageManager` 釘住的那一版就會去下載。
-            tools = Path.home() / '.local/share/pnpm/.tools'
-            if tools.exists():
-                subprocess.run(['cp', '-a', '--parents', '.local/share/pnpm/.tools', str(home)], cwd=Path.home(), check=True)
-            own(home)
+        with HOME_LOCK:  # 同時跑的兩份會一起來建
+            if not home.exists():
+                home.mkdir()
+                # 幾個測試會叫 `pnpm run build:lib`；pnpm 在新的家目錄找不到 `packageManager` 釘住的那一版就會去下載。
+                tools = Path.home() / '.local/share/pnpm/.tools'
+                if tools.exists():
+                    subprocess.run(['cp', '-a', '--parents', '.local/share/pnpm/.tools', str(home)], cwd=Path.home(), check=True)
+                own(home)
         argv = ['setpriv', f'--reuid={UID}', f'--regid={UID}', '--clear-groups', *argv]
         env = env | {'HOME': str(home)}
     return sh(argv, cwd, timeout, env)
@@ -146,8 +149,10 @@ def run_ts(root: Path, files: list[str], timeout: float, target: Path, names: tu
         # vitest 拿「describe 與標題用空格接起來」的全名比對。
         pick = ['-t', '^(?:' + '|'.join(re.sub(r'([\\^$.*+?()\[\]{}|/])', r'\\\1', n.replace(' > ', ' ')) for n in names) + ')$'] if names else []
         out = Path(tmp, 'report.json')
+        for name in ('vitest.inventory.config.ts', 'wait-site.setup.ts'):
+            shutil.copyfile(HERE / name, root / APP / name)
         began = time.time()
-        code, log = user_sh(['node_modules/.bin/vitest', 'run', *files, f'--reporter={root / HERE.relative_to(REPO) / "reporter.mjs"}', '--includeTaskLocation', *pick],
+        code, log = user_sh(['node_modules/.bin/vitest', 'run', *files, '--config', 'vitest.inventory.config.ts', f'--reporter={root / HERE.relative_to(REPO) / "reporter.mjs"}', '--includeTaskLocation', *pick],
                        root / APP, timeout, base_env(INVENTORY_REPORT=str(out), **ts_env(target), **(env or {})))
         seconds = round(time.time() - began, 1)
         if not out.exists():
@@ -192,6 +197,7 @@ def rust_build(root: Path, targets: list[str] | None = None, timeout: float = 90
     for key, (exe, _) in found.items():
         if root != REPO and f'{REPO / CRATE}/'.encode() in Path(exe).read_bytes():
             return {}, f'{key} 編進去的路徑還是原本的 checkout，改壞副本不會生效；刪掉副本重來'
+    (cwd / 'target/tmp').mkdir(parents=True, exist_ok=True)  # 只編 `--lib` 時 cargo 不建它
     own(cwd / 'target/tmp')  # cargo 用 root 重建的 `CARGO_TARGET_TMPDIR`，測試要寫得進去
     return found, ''
 
@@ -202,6 +208,7 @@ def errors_of(log: str, root: Path) -> str:
 
 
 PANIC = re.compile(r"^thread '([^']*)'(?: \(\d+\))? panicked at (.+?):(\d+):\d+:\n(.*?)(?=^note: |^stack backtrace:|^thread '|\Z)", re.M | re.S)
+NO_PANIC = re.compile(r'^note: (test did not panic as expected) at (.+?):(\d+):\d+$', re.M)
 FRAME = re.compile(r'^\s+\d+: (.+)\n\s+at (\S+?):(\d+)(?::\d+)?$', re.M)
 
 
@@ -211,14 +218,22 @@ def rust_where(path: str, root: Path) -> str:
     return '' if p.startswith('/') else p
 
 
-def panics_of(section: str, root: Path) -> list[dict]:
+def frame_where(path: str, root: Path, cwd: Path) -> str:
+    """回溯印的相對路徑從執行時的目錄（package 那一層）算，panic 那一行印的從 workspace 算。"""
+    return rust_where(path if path.startswith('/') else str(cwd / path.removeprefix('./')), root)
+
+
+def panics_of(section: str, root: Path, cwd: Path) -> list[dict]:
     marks = list(PANIC.finditer(section))
     found = []
     for i, m in enumerate(marks):
         tail = section[m.end():marks[i + 1].start() if i + 1 < len(marks) else len(section)]
-        frames = [f'{w}:{f[3]}' for f in FRAME.finditer(tail) if (w := rust_where(f[2], root))]
+        frames = [f'{w}:{f[3]}' for f in FRAME.finditer(tail) if (w := frame_where(f[2], root, cwd))]
         found.append({'thread': m[1], 'message': clean(m[4], root), 'stacks': frames or [f'{rust_where(m[2], root) or m[2]}:{m[3]}'],
                       'at': f'{rust_where(m[2], root) or m[2]}:{m[3]}'})
+    if not found and (m := NO_PANIC.search(section)):  # `should_panic` 沒 panic：libtest 指的是測試函式那一行
+        at = f'{rust_where(m[2], root)}:{m[3]}'
+        found.append({'thread': '', 'message': m[1], 'stacks': [at], 'at': at})
     return found
 
 
@@ -249,7 +264,7 @@ def run_rust(root: Path, key: str, exe: str, cwd: Path, timeout: float, *args: s
     tests = {}
     for n in names:
         state = 'skipped' if n in skip else 'failed' if n in red else 'passed'
-        row = {'state': state, 'errors': panics_of(sections.get(n, ''), root) if n in red else []}
+        row = {'state': state, 'errors': panics_of(sections.get(n, ''), root, cwd) if n in red else []}
         if state == 'passed' and n in sections:
             row['output'] = clean(sections[n], root, 400)
         tests[f'rs:{key} > {n}'] = row
