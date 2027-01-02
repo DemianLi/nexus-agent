@@ -11,7 +11,7 @@ new = "self.host_failed(true, host.started.elapsed());"
 [[proof]]
 id = "rs11-001"
 test = "rs:tests/supervisor.rs > a_list_that_stays_broken_after_ready_never_counts_toward_the_failure_limit"
-origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:3101"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:3100"
 behavior = "ready 過之後清單一直壞：不算進連續失敗次數，超過 --host-start-failures 也照退避重起、不停機"
 mutation = "broken-list-counts-after-ready"
 why = "上限是 2，算進去的話第二次壞掉就整台停機，宿主壞掉的紀錄到不了三筆"
@@ -30,13 +30,13 @@ new = "                        host.proc\n                            .chan\n   
 [[proof]]
 id = "rs11-002"
 test = "rs:tests/supervisor.rs > the_table_is_followed_by_exactly_one_synced_and_later_grants_come_after_it"
-origin = "harness/native/sandbox-spawner/README.md:159"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:2781"
 behavior = "宿主 ready 後整張身分表後面恰好一筆 synced，之後起的行程的 grant 在它後面"
 mutation = "synced-sent-twice"
 why = "synced 送兩次，第一段裡數到兩筆"
 at = "tests/supervisor.rs:3421"
 asserts = 6
-proved = "第 2 個：synced 恰好一筆"
+proved = "第 4 個：synced 恰好一筆"
 
 [[mutation]]
 id = "empty-table-not-synced"
@@ -98,7 +98,7 @@ why = "重起的宿主 ready 時葉子被殺，前台先收到這條的 down，�
 at = "tests/supervisor.rs:3557"
 top = "tests/supervisor.rs:443"
 asserts = 9
-proved = "第 1 個：再要一次拿到原來的 up（up_of 收到 down 就 panic）"
+proved = "第 4 個：再要一次拿到原來的 up（up_of 收到 down 就 panic）"
 
 [[mutation]]
 id = "revoke-sent-to-stopping-host"
@@ -111,7 +111,7 @@ new = "identities.contains(&pid),\n                    u32::try_from(pid),\n    
 [[proof]]
 id = "rs11-006"
 test = "rs:tests/supervisor.rs > a_second_stop_signal_sends_no_revoke_to_the_host_it_just_killed"
-origin = "harness/native/sandbox-spawner/README.md:234"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:3055"
 behavior = "停機中第二個訊號殺掉宿主與對話行程後，收屍不把撤銷送給寫端已關的宿主"
 mutation = "revoke-sent-to-stopping-host"
 why = "寫端關了的宿主 flush 不出去，印出「收不下撤銷」"
@@ -130,13 +130,13 @@ new = "say!(\"宿主 {} 收不下撤銷，殺掉它\", host.proc.pid);\n        
 [[proof]]
 id = "rs11-007"
 test = "rs:tests/supervisor.rs > a_host_that_cannot_take_a_revoke_is_killed_once_per_reap_and_restarts"
-origin = "harness/native/sandbox-spawner/README.md:235"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:3054"
 behavior = "同一輪收屍兩個身分、宿主收不下撤銷：只印一次、只殺一次，之後照退避重起"
 mutation = "deaf-host-killed-without-marking"
 why = "沒標記的話第二個身分又往同一個宿主送、又失敗，訊息印兩次"
 at = "tests/supervisor.rs:3628"
 asserts = 6
-proved = "第 3 個：只印一次"
+proved = "第 5 個：只印一次"
 
 [[mutation]]
 id = "live-unregistered-also-violation"
@@ -308,7 +308,7 @@ mutation = "quarantined-conversation-still-granted"
 why = "重送的表裡又出現 a 的 grant"
 at = "tests/supervisor.rs:3990"
 asserts = 6
-proved = "第 4 個：重送的表沒有 a 的 grant"
+proved = "第 5 個：重送的表沒有 a 的 grant"
 
 [[mutation]]
 id = "restart-forgets-front-quarantine"
@@ -363,7 +363,7 @@ new = ".any(|c| c.quarantined)"
 [[proof]]
 id = "rs11-019"
 test = "rs:tests/supervisor.rs > a_quarantined_conversation_is_the_only_one_quarantined_on_a_restarted_host"
-origin = "harness/native/sandbox-spawner/README.md:238"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:64"
 behavior = "只有違規的對話行程在重起的宿主上被隔離，其他每個身分只有自己的 grant"
 mutation = "any-quarantined-conversation-quarantines-all"
 why = "重送時每個身分都多一筆 quarantine，跟期望表不同"
@@ -384,7 +384,7 @@ new = "let Some(host) = self.host.take() else { return };\n            for conve
 [[proof]]
 id = "rs11-020"
 test = "rs:tests/supervisor.rs > after_a_host_restart_conversations_reconnect_with_the_same_token"
-origin = "harness/native/sandbox-spawner/README.md:69"
+origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:61"
 behavior = "宿主重起後對話行程用原本的 token 重連得上，因為監督行程把同一份身分重送"
 mutation = "host-exit-rotates-tokens"
 why = "新宿主拿到的是新 token，對話行程手上是舊的：第一次 hello 被判 token 不對而隔離，之後一直被拒，日誌最後一次是 rejected 沒有登記（quarantined）"
@@ -494,11 +494,12 @@ new = "let mut answer = answer;\n                if let Answer::UnknownOutcome {
 [[proof]]
 id = "rs11-025"
 test = "rs:tests/supervisor.rs > an_unknown_outcome_answer_and_its_receipt_pass_through_unchanged"
-origin = "harness/native/sandbox-spawner/README.md:67"
+origin = "harness/native/sandbox-spawner/README.md:66"
 behavior = "前台的「結果不明」回答原樣轉給組合行程（含每一筆的順序），回條原樣回前台"
 mutation = "answers-reordered"
 why = "組合行程收到的各筆順序變了，「answered」那一則回條把選擇照收到的順序帶回，跟原本的順序不同"
 at = "tests/supervisor.rs:4381"
+rows = 4
 asserts = 3
 proved = "迴圈裡的回條比對（第 3 筆 answered）"
 
@@ -644,7 +645,7 @@ mutation = "second-signal-forgets-composition-cause"
 why = "組合行程那一行是 crash"
 at = "tests/supervisor.rs:4540"
 asserts = 6
-proved = "第 7 個：兩行都是 shutdown"
+proved = "第 6 個：兩行都是 shutdown"
 
 [[mutation]]
 id = "unpaired-timeout-no-cause"
@@ -676,7 +677,7 @@ new = "start_timeout = Some(millis(flag, value()?)?.max(Duration::from_millis(10
 [[proof]]
 id = "rs11-035"
 test = "rs:tests/supervisor.rs > an_unpaired_conversation_that_never_says_ready_stays_when_the_start_deadline_is_off"
-origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:79"
+origin = "harness/native/sandbox-spawner/src/supervisor/args.rs:134"
 behavior = "--start-timeout-ms 0 是不判起動期限"
 mutation = "zero-start-timeout-floored"
 why = "1 秒後行程被殺"
@@ -753,7 +754,7 @@ new = "start_timeout = Some(millis(flag, value()?)?.max(Duration::from_millis(20
 [[proof]]
 id = "rs11-039"
 test = "rs:tests/supervisor.rs > a_leaf_that_never_registers_stays_when_the_start_deadline_is_off"
-origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:78"
+origin = "harness/native/sandbox-spawner/src/supervisor/args.rs:134"
 behavior = "--start-timeout-ms 0 是不判起動期限，不登記的葉子留著"
 mutation = "zero-start-timeout-floored-short"
 why = "0.2 秒後整對被殺"
@@ -934,7 +935,7 @@ mutation = "leaf-exit-kills-composition-first"
 why = "組合行程被 SIGKILL：停機時它那一行的死因是 crash 不是 shutdown。前面的 !gone 那一行在多執行緒的組合行程收尾完之前還看不出它死了"
 at = "tests/supervisor.rs:4842"
 asserts = 7
-proved = "第 5 個：組合行程那一行是 shutdown（測試註解寫明的「留著的見證」）"
+proved = "第 7 個：組合行程那一行是 shutdown（測試註解寫明的「留著的見證」）"
 
 [[mutation]]
 id = "leafless-ensure-starts-new-pair"
@@ -1107,7 +1108,7 @@ mutation = "composition-death-leaf-counted"
 why = "葉子收屍又送一次 down"
 at = "tests/supervisor.rs:5045"
 asserts = 6
-proved = "第 4 個：停機時沒有多的 down"
+proved = "第 3 個：停機時沒有多的 down"
 
 [[proof]]
 id = "rs11-057"
@@ -1133,6 +1134,7 @@ why = "被殺的那一對以外，前台也收到另一對的 down：再要被�
 at = "tests/supervisor.rs:5122"
 at_note = "斷言在輔助函式 up_of 裡，這一行是測試走進去的唯一一行；紅在「沒出事那一對沒有 down」"
 top = "tests/supervisor.rs:443"
+origin_note = "README 沒有一句直接寫「另一對不受影響」；引的是組合行程死了收整對那一段"
 asserts = 0
 proved = "輔助函式：前台沒收到另一對的 down"
 
@@ -1267,7 +1269,7 @@ mutation = "collected-composition-counts-as-answering"
 why = "排著的 a 沒收到任何 down"
 at = "tests/supervisor.rs:5261"
 asserts = 4
-proved = "第 3 個：停機回 down(shutdown)"
+proved = "第 4 個：停機回 down(shutdown)"
 
 [[mutation]]
 id = "evicted-leaf-counts-as-answering"
@@ -1467,7 +1469,7 @@ mutation = "sweep-sends-sigterm"
 why = "忽略 SIGTERM 的孫行程收不掉"
 at = "tests/supervisor.rs:5557"
 asserts = 3
-proved = "第 2 個：server 與孫行程都不在了"
+proved = "第 1 個：server 與孫行程都不在了"
 
 [[mutation]]
 id = "zombie-state-counts-as-dead"
@@ -1786,7 +1788,7 @@ why = "換了 session 的孫行程過繼給監督行程後也被收、列進 sig
 at = "tests/supervisor.rs:6007"
 literal_note = "`kill` 只出現在改壞裡的 SAFETY 註解，指系統呼叫，跟測試案例無關"
 asserts = 7
-proved = "第 4 個：signalled 沒有它"
+proved = "第 5 個：signalled 沒有它"
 
 [[mutation]]
 id = "dead-holder-keeps-slots"
@@ -1805,7 +1807,7 @@ mutation = "dead-holder-keeps-slots"
 why = "b 一直拿不到名額"
 at = "tests/supervisor.rs:6060"
 asserts = 7
-proved = "第 5 個：b 拿到名額"
+proved = "第 6 個：b 拿到名額"
 
 [[mutation]]
 id = "wait-never-expires"
@@ -1847,7 +1849,7 @@ mutation = "shutdown-grants-queue"
 why = "b 在停機時拿到名額"
 at = "tests/supervisor.rs:6099"
 asserts = 5
-proved = "第 6 個：b 沒拿到名額"
+proved = "第 5 個：b 沒拿到名額"
 
 [[mutation]]
 id = "ungated-acquire-ignored"
@@ -2079,7 +2081,7 @@ why = "不讓位，old 拿到 capacity"
 at = "tests/supervisor.rs:6359"
 top = "tests/supervisor.rs:443"
 asserts = 4
-proved = "第 1 個：old 有 up"
+proved = "第 2 個：old 有 up"
 
 [[proof]]
 id = "rs11-097"
@@ -2090,7 +2092,7 @@ mutation = "shared-noted-without-landlock"
 why = "被記成共用根、另起一個"
 at = "tests/supervisor.rs:6383"
 asserts = 2
-proved = "第 1 個：拿到預熱的"
+proved = "第 2 個：拿到預熱的"
 
 [[proof]]
 id = "rs11-098"
@@ -2101,7 +2103,7 @@ mutation = "shared-noted-without-flag"
 why = "另起一個"
 at = "tests/supervisor.rs:6403"
 asserts = 2
-proved = "第 1 個：拿到預熱的"
+proved = "第 2 個：拿到預熱的"
 
 [[proof]]
 id = "rs11-099"
@@ -2112,7 +2114,7 @@ mutation = "shared-takes-warm-pair"
 why = "拿了預熱的一對"
 at = "tests/supervisor.rs:6421"
 asserts = 3
-proved = "第 1 個：up 是新的一對"
+proved = "第 2 個：up 是新的一對"
 
 [[proof]]
 id = "rs11-100"
@@ -2161,7 +2163,7 @@ proved = "稽核理由"
 [[proof]]
 id = "rs11-104"
 test = "rs:tests/supervisor.rs > paired_leaves_raise_oom_score_adj_and_nothing_else_moves"
-origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:46"
+origin = "docs/reference/process-model.md:224"
 behavior = "成對時只有葉子調高 oom_score_adj，其他都不動"
 mutation = "oom-raised-for-every-child"
 why = "前台、宿主、組合行程也被調高"
@@ -2174,7 +2176,7 @@ proved = "輔助函式：其他行程沒被動到"
 [[proof]]
 id = "rs11-105"
 test = "rs:tests/supervisor.rs > unpaired_conversations_raise_oom_score_adj_and_nothing_else_moves"
-origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:46"
+origin = "docs/reference/process-model.md:224"
 behavior = "不成對的對話行程調高 oom_score_adj"
 mutation = "oom-not-raised"
 why = "對話行程沒被調高"
@@ -2187,7 +2189,7 @@ proved = "輔助函式：對話行程是 800"
 [[proof]]
 id = "rs11-106"
 test = "rs:tests/supervisor.rs > an_inherited_oom_score_adj_above_the_constant_is_not_lowered"
-origin = "harness/native/sandbox-spawner/src/supervisor/process.rs:88"
+origin = "docs/reference/process-model.md:226"
 behavior = "繼承值高於常數時不往下蓋"
 mutation = "oom-inherited-lowered"
 why = "900 被蓋成 800"
@@ -2198,12 +2200,13 @@ proved = "葉子仍是 900"
 [[proof]]
 id = "rs11-107"
 test = "rs:tests/supervisor.rs > an_unwritable_oom_score_adj_is_announced_once_and_conversations_still_start"
-origin = "harness/native/sandbox-spawner/src/supervisor/mod.rs:541"
+origin = "docs/reference/process-model.md:228"
 behavior = "寫不進 oom_score_adj 只宣告一次，對話照起"
 mutation = "oom-announced-per-spawn"
 why = "每起一個行程又宣告一次"
 at = "tests/supervisor.rs:6637"
 rows = 2
+origin_note = "文件寫的是調不了時照樣啟動、日誌和稽核檔會寫；「只宣告一次」這半沒有文件寫，是測試名稱講的"
 asserts = 3
 proved = "稽核只有一行"
 
@@ -2234,12 +2237,13 @@ proved = "回到基線"
 [[proof]]
 id = "rs11-110"
 test = "rs:tests/supervisor.rs > a_killed_leaf_leaves_only_its_composition"
-origin = "harness/native/sandbox-spawner/README.md:113"
+origin = "harness/native/sandbox-spawner/README.md:115"
 behavior = "葉子死後只留組合行程，葉子的行程、pipe、socket、暫存目錄都收掉"
 mutation = "leaf-socket-not-removed"
 why = "葉子的 socket 檔留著"
 at = "tests/supervisor.rs:6986"
 at_note = "斷言在 #[track_caller] 的輔助函式裡，回報在這一行"
+rows = 2
 asserts = 8
 proved = "葉子的東西收乾淨"
 
@@ -2314,3 +2318,63 @@ new = "                composition.peer = true;\n            }\n        }\n    }
 [[note]]
 run = "rs-11-0143"
 why = "原改壞（收屍後不關控制通道的 fd）改壞後是綠的：讀寫端在收屍前就各自關掉了，留下的 Proc 不佔 fd。換成到時限沒真的停組合行程"
+
+[[note]]
+run = "rs-11-0001"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0004"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0007"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0010"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0020"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0022"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0030"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0043"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0048"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0090"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0123"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0126"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0129"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0136"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
+
+[[note]]
+run = "rs-11-0138"
+why = "覆看時改了出處（origin／origin_note）：原本指的那一行沒有寫到這個行為，或不夠直接。改壞與預期的行沒變，重跑"
