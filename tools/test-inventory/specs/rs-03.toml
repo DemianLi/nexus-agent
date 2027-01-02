@@ -563,6 +563,7 @@ test = "rs:host/tests/composition_kernel.rs > a_tree_message_adds_a_row_and_repl
 origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:22"
 behavior = "`tree` 在切換後收斂了才回"
 why = "改壞後仍綠：測試只看回覆成功與收到過哪些指令，沒有斷言回覆跟 apply 回報的先後"
+literal_note = "`rows` 是 `tree` 回覆本來就有的欄位名；改壞回一份空名單，對任何輸入都一樣"
 asserts = 2
 proved = "無：「等 Active 才回」這一半改壞後仍綠"
 mutation = "tree-replied-on-accept"
@@ -676,6 +677,7 @@ test = "rs:host/tests/composition_kernel.rs > a_candidate_the_leaf_refuses_fails
 origin = "harness/native/sandbox-spawner/host/src/composition/kernel_host.rs:21"
 behavior = "候選沒能起來就回 `service_error`"
 why = "葉子拒掛，tree 卻回成功"
+literal_note = "`rows` 是 `tree` 回覆本來就有的欄位名；改壞回一份空名單，對任何輸入都一樣"
 asserts = 4
 proved = "回覆是錯"
 mutation = "commit-failure-replied-ok"
@@ -828,3 +830,11 @@ why = "紅在要驗的斷言 assert_eq!(apply_era, era)，規格的行號數錯�
 [[note]]
 run = "rs-03-0029"
 why = "紅在要驗的 assert!(asked.elapsed() < WIND_DOWN)，規格的行號數錯（寫 353，assert! 開頭在 349）。改 at"
+
+[[note]]
+run = "rs-03-0021"
+why = "紅在要驗的斷言，但改壞多了測試裡也有的欄位名 `rows`，規格沒寫 literal_note；補寫後重跑"
+
+[[note]]
+run = "rs-03-0031"
+why = "仍綠（不確定那一半的紀錄）；改壞多了欄位名 `rows`，規格沒寫 literal_note，補寫後重跑"
