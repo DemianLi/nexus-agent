@@ -824,10 +824,10 @@ feature = "blocks：領域包與組織設定兩塊"
 [[proof]]
 id = "sp-7"
 test = "ts:src/kernel-leaf.integration.system-prompt.test.ts > 送給模型的系統提示詞跟基準逐位元組相同：組合模式（真的內核、真的對話行程） > 模板寫壞：serve 起得來，thread 建不起來，不會組出一條沒有 persona 的 thread"
-origin = "harness/packages/nexus-plugin-system-prompt/src/index.ts:23"
+origin = "harness/apps/harness/src/startup-audit.ts:39"
 behavior = "模板寫壞時 serve 起得來，但 thread 建不起來"
-mutation = "spr-no-template-check"
-why = "那一列掛上，thread 建得起來，開事件與送話都不回拒絕"
+mutation = "sp-system-prompt-not-mandatory"
+why = "那一列照樣在掛載時掉，但不再是必掛列，thread 照建、沒有 persona，不回拒絕"
 at = "src/kernel-leaf.integration.system-prompt.test.ts:76"
 asserts = 2
 proved = "第 1 個：被拒"
@@ -896,11 +896,14 @@ proved = "第 1 個：葉子沒收到 apply"
 
 [[mutation]]
 id = "it-stale-not-dropped"
-how = "過時回報的丟棄漏做"
+how = "判出過時之後只記數，漏了 return，照樣往下收"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
-old = "        if strict && (report.era != x.era || !expected) {"
-new = "        if strict && (report.era != x.era || !expected) && matches!(report.outcome, Outcome::Disposed) {"
+old = """            x.stale_dropped += 1;
+            return Verdict::Stale;
+"""
+new = """            x.stale_dropped += 1;
+"""
 
 [[proof]]
 id = "it-4"
@@ -1074,3 +1077,24 @@ asserts = 2
 proved = "第 1 個：寫得出檔案"
 feature = "native 迴圈"
 origin_note = "這是對照組，守的是前四條的情境本身寫得出檔，只寫在測試名稱"
+
+[[mutation]]
+id = "sp-system-prompt-not-mandatory"
+how = "system-prompt 那一列漏了必掛的標記"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-row-rules.ts"
+old = """    pluginName: 'system-prompt',
+    reload: 'next-thread',
+    startupFailure: 'always',
+"""
+new = """    pluginName: 'system-prompt',
+    reload: 'next-thread',
+"""
+
+[[note]]
+run = "ts-06-0037"
+why = "綠：只拿掉掛載時的模板檢查，組 thread 時渲染仍然拋，thread 一樣建不起來。改成拿掉必掛標記（那一列掉了但 thread 照建），出處改指 startup-audit.ts:39"
+
+[[note]]
+run = "ts-06-0041"
+why = "紅在 239 行的 until：只收下舊 failed 時那一列停在 Failed，永遠起不來，紅的是等待不是斷言。改成過時回報全部照收（漏 return），讓那一列起得來、紅在沒有 Failed 的斷言"
