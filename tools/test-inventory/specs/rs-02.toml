@@ -1611,3 +1611,1308 @@ why = "紅在 56 行的迴圈比對，就是寫的那一個（訊息是「一樣
 [[note]]
 run = "rs-02-0070"
 why = "紅在 65 行的 `is_err` 斷言，就是寫的那一個（訊息是「決定是 allow」）；規格寫成 69 是我沒查行號就數錯"
+
+# ── host/tests/composition.rs（52 條） ──
+
+[[mutation]]
+id = "c-hello-claims-loop"
+how = "`hello` 宣告自己跑 loop"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "runs_loop: false,"
+new = "runs_loop: true,"
+
+[[proof]]
+id = "c01"
+test = "rs:host/tests/composition.rs > the_first_frame_is_a_hello_that_does_not_claim_the_loop"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:21"
+behavior = "第一框是 `hello`，不宣告 loop 在自己這裡"
+mutation = "c-hello-claims-loop"
+why = "`runs_loop` 是 true"
+at = "host/tests/composition.rs:284"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "c-version-exit-code"
+how = "版本不同時用一般的失敗碼結束"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+                    say!("監督行程的 hello 是第 {version} 版，這裡是第 {PROTOCOL_VERSION} 版");
+                    Err(EXIT_PROTOCOL)'''
+new = '''
+                    say!("監督行程的 hello 是第 {version} 版，這裡是第 {PROTOCOL_VERSION} 版");
+                    Err(1)'''
+
+[[proof]]
+id = "c02"
+test = "rs:host/tests/composition.rs > another_supervisor_version_exits_with_a_protocol_error"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:35"
+behavior = "版本不同的 `hello` 是協定錯誤"
+mutation = "c-version-exit-code"
+why = "結束碼是 1"
+at = "host/tests/composition.rs:301"
+asserts = 2
+proved = "第 1 個斷言（結束碼）"
+
+[[mutation]]
+id = "c-firstframe-exit-code"
+how = "第一框不是 `hello` 時用一般的失敗碼結束"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+                    say!("監督行程的第一框不是 hello");
+                    Err(EXIT_PROTOCOL)'''
+new = '''
+                    say!("監督行程的第一框不是 hello");
+                    Err(1)'''
+
+[[proof]]
+id = "c03"
+test = "rs:host/tests/composition.rs > a_first_frame_other_than_hello_exits_with_a_protocol_error"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:35"
+behavior = "第一框不是 `hello` 是協定錯誤"
+mutation = "c-firstframe-exit-code"
+why = "結束碼是 1"
+at = "host/tests/composition.rs:309"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "c-undecodable-exit-code"
+how = "解不開的訊息用一般的失敗碼結束"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+            say!("監督行程送來解不開的訊息：{}", err.0);
+            EXIT_PROTOCOL'''
+new = '''
+            say!("監督行程送來解不開的訊息：{}", err.0);
+            1'''
+
+[[proof]]
+id = "c04"
+test = "rs:host/tests/composition.rs > a_frame_that_does_not_decode_exits_with_a_protocol_error"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:35"
+behavior = "解不開的訊息是協定錯誤"
+mutation = "c-undecodable-exit-code"
+why = "結束碼是 1"
+at = "host/tests/composition.rs:316"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "c-pair-socket-left"
+how = "前台的 socket 綁不起來時，忘了刪已經綁好的橋"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+                let _ = std::fs::remove_file(&args.pair_socket);
+            })?;'''
+new = "            })?;"
+
+[[proof]]
+id = "c05"
+test = "rs:host/tests/composition.rs > a_socket_that_cannot_be_bound_exits_1_without_a_hello"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:296"
+behavior = "綁不了 socket 回 1、不送 `hello`，已經綁好的橋不留在磁碟上"
+mutation = "c-pair-socket-left"
+why = "`pair.sock` 還在"
+at = "host/tests/composition.rs:325"
+asserts = 3
+proved = "第 3 個斷言（橋的 socket 沒留下）"
+
+[[mutation]]
+id = "c-control-exit-code"
+how = "接不起控制通道時回 2（當成參數錯）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+            say!("起不來：{err}");
+            return 1;
+        }
+    };
+    let kernel = match args'''
+new = '''
+            say!("起不來：{err}");
+            return 2;
+        }
+    };
+    let kernel = match args'''
+
+[[proof]]
+id = "c06"
+test = "rs:host/tests/composition.rs > a_control_channel_that_cannot_be_duplicated_exits_1_without_a_hello"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:245"
+behavior = "起不來回 1"
+mutation = "c-control-exit-code"
+why = "結束碼是 2"
+at = "host/tests/composition.rs:344"
+asserts = 2
+proved = "第 1 個斷言（結束碼）"
+
+[[mutation]]
+id = "c-ready-on-hello"
+how = "收到監督行程的 `hello` 就先報 `ready`，沒等葉子"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+                    self.hello = true;
+                    if let Some(host)'''
+new = '''
+                    self.hello = true;
+                    self.report(&ConversationReport::Ready);
+                    if let Some(host)'''
+
+[[proof]]
+id = "c07"
+test = "rs:host/tests/composition.rs > there_is_no_ready_while_no_leaf_pid_came"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:24"
+behavior = "葉子還沒來不送 `ready`"
+mutation = "c-ready-on-hello"
+why = "回報裡有 `ready`"
+at = "host/tests/composition.rs:354"
+asserts = 2
+proved = "第 2 個斷言（沒送過 ready）"
+
+[[mutation]]
+id = "c-ready-on-connect"
+how = "葉子驗過就報 `ready`，沒等它 `register`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''PairEvent::Connected { pid } => say!("葉子 {pid} 連上橋"),'''
+new = '''
+PairEvent::Connected { pid } => {
+                    say!("葉子 {pid} 連上橋");
+                    self.report(&ConversationReport::Ready);
+                }'''
+
+[[proof]]
+id = "c08"
+test = "rs:host/tests/composition.rs > there_is_no_ready_while_the_leaf_has_not_registered"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:24"
+behavior = "`register` 之前不送 `ready`"
+mutation = "c-ready-on-connect"
+why = "回報裡有 `ready`"
+at = "host/tests/composition.rs:365"
+asserts = 2
+proved = "第 2 個斷言（沒送過 ready）"
+
+[[mutation]]
+id = "c-ready-every-register"
+how = "每次 `register` 都再報一次 `ready`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+                    if std::mem::replace(&mut self.registered, true) {
+                        continue;
+                    }'''
+new = "                    self.registered = true;"
+
+[[proof]]
+id = "c09"
+test = "rs:host/tests/composition.rs > ready_comes_once_for_a_leaf_however_often_it_registers"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:24"
+behavior = "同一個葉子只送一次 `ready`"
+mutation = "c-ready-every-register"
+why = "第二次 `register` 又送 `ready`，下一則回報不是 `bound`"
+at = "host/tests/composition.rs:374"
+asserts = 3
+proved = "第 1 個斷言（下一則是 bound）"
+
+[[mutation]]
+id = "c-bound-without-answer"
+how = "`attach` 一送出就報 `bound`，沒等葉子回"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "            Ok(id) => self.attaching = Some(id),"
+new = '''
+            Ok(id) => {
+                self.attaching = Some(id);
+                let thread_id = thread.as_bytes().to_vec();
+                self.report(&ConversationReport::Bound { thread_id });
+            }'''
+
+[[proof]]
+id = "c10"
+test = "rs:host/tests/composition.rs > bound_waits_for_the_leaf_to_answer_attach"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:26"
+behavior = "葉子回成功才送 `bound`"
+mutation = "c-bound-without-answer"
+why = "心跳之前就收到 `bound`"
+at = "host/tests/composition.rs:386"
+asserts = 2
+proved = "第 1 個斷言（下一則是心跳）"
+
+[[mutation]]
+id = "c-bound-on-refusal"
+how = "葉子回 `attach` 錯時照樣先報 `bound`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "                        (Err(Failure::Error(err)), _) => {"
+new = '''
+                        (Err(Failure::Error(err)), thread) => {
+                            if let Some(thread) = thread {
+                                let thread_id = thread.into_bytes();
+                                self.report(&ConversationReport::Bound { thread_id });
+                            }'''
+
+[[proof]]
+id = "c11"
+test = "rs:host/tests/composition.rs > a_refused_attach_sends_no_bound_and_exits_4"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:28"
+behavior = "`attach` 被拒不送 `bound`"
+mutation = "c-bound-on-refusal"
+why = "回報裡有 `bound`"
+at = "host/tests/composition.rs:407"
+asserts = 4
+proved = "第 2 個斷言（沒送 bound）"
+
+[[mutation]]
+id = "c-heartbeat-from-ready"
+how = "`ready` 就開始心跳，沒等 `bind`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+                    self.ready = true;
+                    self.report'''
+new = '''
+                    self.ready = true;
+                    self.heartbeat = Some(now + HEARTBEAT);
+                    self.report'''
+
+[[proof]]
+id = "c12"
+test = "rs:host/tests/composition.rs > heartbeats_start_at_bind_and_keep_coming"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:31"
+behavior = "收到第一則 `bind` 才開始心跳"
+mutation = "c-heartbeat-from-ready"
+why = "`bind` 之前就收到心跳"
+at = "host/tests/composition.rs:418"
+asserts = 1
+proved = "唯一的斷言（bind 之前沒有心跳）；後面「一直來」的迴圈沒有斷言"
+
+[[mutation]]
+id = "c-drain-answered"
+how = "`drain` 照對話行程回 `Drained`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''ConversationCommand::Drain => say!("收到 drain：loop 不在這裡，不理"),'''
+new = "ConversationCommand::Drain => self.report(&ConversationReport::Drained),"
+
+[[proof]]
+id = "c13"
+test = "rs:host/tests/composition.rs > drain_is_ignored"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:32"
+behavior = "`drain` 記一行、不理"
+mutation = "c-drain-answered"
+why = "下一則回報是 `Drained`"
+at = "host/tests/composition.rs:435"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "c-rebind-bound-code"
+how = "已經綁了又收到 `bind` 時回成 `attach` 失敗的結束碼"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+        if self.bound || self.attaching.is_some() || self.held {
+'''
+new = '''
+        if self.bound {
+            return Err(EXIT_ATTACH);
+        }
+        if self.bound || self.attaching.is_some() || self.held {
+'''
+
+[[proof]]
+id = "c14"
+test = "rs:host/tests/composition.rs > a_second_bind_for_the_same_leaf_exits_with_a_protocol_error"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:35"
+behavior = "葉子已經綁了又收到 `bind` 是協定錯誤"
+mutation = "c-rebind-bound-code"
+why = "結束碼是 4"
+at = "host/tests/composition.rs:444"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "c-rebind-attaching-code"
+how = "`attach` 還沒回又收到 `bind` 時回成 `attach` 失敗的結束碼"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+        if self.bound || self.attaching.is_some() || self.held {
+'''
+new = '''
+        if self.attaching.is_some() {
+            return Err(EXIT_ATTACH);
+        }
+        if self.bound || self.attaching.is_some() || self.held {
+'''
+
+[[proof]]
+id = "c15"
+test = "rs:host/tests/composition.rs > a_bind_while_attach_is_unanswered_exits_with_a_protocol_error"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:35"
+behavior = "`attach` 還沒回又收到 `bind` 是協定錯誤"
+mutation = "c-rebind-attaching-code"
+why = "結束碼是 4"
+at = "host/tests/composition.rs:453"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "c-held-reports-bound"
+how = "`bind` 留著的時候就先報 `bound`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+            self.held = true;
+            Ok(())'''
+new = '''
+            self.held = true;
+            let thread_id = self.thread.clone().unwrap_or_default().into_bytes();
+            self.report(&ConversationReport::Bound { thread_id });
+            Ok(())'''
+
+[[proof]]
+id = "c16"
+test = "rs:host/tests/composition.rs > a_bind_ahead_of_the_replacement_leaf_waits_for_it_to_register"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:27"
+behavior = "沒有 `register` 過的葉子時 `bind` 留著等"
+mutation = "c-held-reports-bound"
+why = "新葉子 `ready` 之前就收到 `bound`"
+at = "host/tests/composition.rs:465"
+asserts = 5
+proved = "第 2 個斷言（下一則是 ready）"
+
+[[mutation]]
+id = "c-rereg-reports-bound"
+how = "換上來的葉子 `register` 時直接報 `bound`，不報 `ready`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+                    self.ready = true;
+                    self.report(&ConversationReport::Ready);'''
+new = '''
+                    self.ready = true;
+                    match self.thread.clone() {
+                        Some(thread) => {
+                            let thread_id = thread.into_bytes();
+                            self.report(&ConversationReport::Bound { thread_id })
+                        }
+                        None => self.report(&ConversationReport::Ready),
+                    }'''
+
+[[proof]]
+id = "c17"
+test = "rs:host/tests/composition.rs > a_replacement_leaf_gets_its_own_ready"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:24"
+behavior = "換上來的葉子 `register` 後再送一次 `ready`"
+mutation = "c-rereg-reports-bound"
+why = "收到的是 `bound`"
+at = "host/tests/composition.rs:481"
+asserts = 2
+proved = "第 1 個斷言（新葉子的 ready）"
+
+[[proof]]
+id = "c18"
+test = "rs:host/tests/composition.rs > the_composition_survives_its_leaf_and_takes_the_next_one"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:34"
+behavior = "葉子斷線後照活，下一個葉子照常 `ready`"
+mutation = "c-rereg-reports-bound"
+why = "下一個葉子 `register` 後收到的是 `bound` 不是 `ready`"
+at = "host/tests/composition.rs:496"
+asserts = 3
+proved = "第 1 個斷言（下一個葉子的 ready）"
+
+[[mutation]]
+id = "c-rebind-held-code"
+how = "已經有一則留著又收到 `bind` 時回成 `attach` 失敗的結束碼"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+        if self.bound || self.attaching.is_some() || self.held {
+'''
+new = '''
+        if self.held {
+            return Err(EXIT_ATTACH);
+        }
+        if self.bound || self.attaching.is_some() || self.held {
+'''
+
+[[proof]]
+id = "c19"
+test = "rs:host/tests/composition.rs > a_second_bind_while_one_is_held_exits_with_a_protocol_error"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:35"
+behavior = "已經有一則留著又收到 `bind` 是協定錯誤"
+mutation = "c-rebind-held-code"
+why = "結束碼是 4"
+at = "host/tests/composition.rs:512"
+asserts = 2
+proved = "第 2 個斷言（結束碼）"
+
+[[mutation]]
+id = "c-thread-utf8-code"
+how = "thread 不是 UTF-8 時回成 `attach` 失敗的結束碼"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+            say!("bind 的 thread 不是 UTF-8");
+            return Err(EXIT_PROTOCOL);'''
+new = '''
+            say!("bind 的 thread 不是 UTF-8");
+            return Err(EXIT_ATTACH);'''
+
+[[proof]]
+id = "c20"
+test = "rs:host/tests/composition.rs > a_bind_whose_thread_is_not_utf8_exits_with_a_protocol_error"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:35"
+behavior = "thread 不是 UTF-8 是協定錯誤"
+mutation = "c-thread-utf8-code"
+why = "結束碼是 4"
+at = "host/tests/composition.rs:521"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "c-dropped-attach-reports-bound"
+how = "`attach` 沒成功（斷線）時照樣報 `bound`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''                        (outcome, _) => say!("attach 沒成功（{outcome:?}），不送 bound"),'''
+new = '''
+                        (outcome, thread) => {
+                            say!("attach 沒成功（{outcome:?}）");
+                            let thread_id = thread.unwrap_or_default().into_bytes();
+                            self.report(&ConversationReport::Bound { thread_id });
+                        }'''
+
+[[proof]]
+id = "c21"
+test = "rs:host/tests/composition.rs > a_leaf_that_dies_before_answering_attach_gets_no_bound"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:30"
+behavior = "回之前斷線不送 `bound`"
+mutation = "c-dropped-attach-reports-bound"
+why = "下一個葉子的 `ready` 之前收到 `bound`"
+at = "host/tests/composition.rs:534"
+asserts = 3
+proved = "第 1 個斷言（下一則是 ready）"
+
+[[mutation]]
+id = "c-thread-mismatch-code"
+how = "thread 跟第一次不同時回成 `attach` 失敗的結束碼"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+            say!("bind 的 thread 跟第一次的不同");
+            return Err(EXIT_PROTOCOL);'''
+new = '''
+            say!("bind 的 thread 跟第一次的不同");
+            return Err(EXIT_ATTACH);'''
+
+[[proof]]
+id = "c22"
+test = "rs:host/tests/composition.rs > a_bind_for_another_thread_after_the_leaf_changed_exits_with_a_protocol_error"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:25"
+behavior = "換葉子之後 thread 也要跟第一次相同"
+mutation = "c-thread-mismatch-code"
+why = "結束碼是 4"
+at = "host/tests/composition.rs:548"
+asserts = 2
+proved = "第 2 個斷言（結束碼）"
+
+[[mutation]]
+id = "c-front-socket-left"
+how = "結束時忘了刪前台的 socket"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+    let _ = std::fs::remove_file(&args.socket);
+    let _ = std::fs::remove_file(&args.pair_socket);
+    code'''
+new = '''
+    let _ = std::fs::remove_file(&args.pair_socket);
+    code'''
+
+[[proof]]
+id = "c23"
+test = "rs:host/tests/composition.rs > stdin_eof_exits_0_and_removes_both_sockets"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:37"
+behavior = "EOF 結束回 0，兩個 socket 都刪掉"
+mutation = "c-front-socket-left"
+why = "`front.sock` 還在"
+at = "host/tests/composition.rs:556"
+asserts = 3
+proved = "第 2 個斷言（前台 socket 刪掉了）"
+
+[[mutation]]
+id = "c-sigterm-143"
+how = "SIGTERM 結束時回 128＋訊號號碼"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+                self.wind_down(true);
+                return 0;'''
+new = '''
+                self.wind_down(true);
+                return 128 + libc::SIGTERM;'''
+
+[[proof]]
+id = "c24"
+test = "rs:host/tests/composition.rs > sigterm_exits_0"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:37"
+behavior = "SIGTERM 結束回 0"
+mutation = "c-sigterm-143"
+why = "結束碼是 143"
+at = "host/tests/composition.rs:565"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "c-sigterm-pipe-blocking"
+how = "SIGTERM 的管線寫端忘了設非阻塞"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+    set_nonblocking(&write)?;
+    sys::write_on_sigterm'''
+new = "    sys::write_on_sigterm"
+
+[[proof]]
+id = "c25"
+test = "rs:host/tests/composition.rs > every_fd_it_opens_is_close_on_exec_and_its_pipes_do_not_block"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:97"
+behavior = "開的 fd 都是 close-on-exec，管線非阻塞"
+mutation = "c-sigterm-pipe-blocking"
+why = "那條管線的寫端會擋"
+at = "host/tests/composition.rs:597"
+asserts = 5
+proved = "第 2 個斷言（管線非阻塞），寫端那個 fd"
+
+[[mutation]]
+id = "c-partial-write-prefix"
+how = "寫不完時留下的是開頭那一段，不是還沒寫出去的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = "Ok(written) => half.pending.extend_from_slice(&scratch[written..n]),"
+new = "Ok(written) => half.pending.extend_from_slice(&scratch[..n - written]),"
+
+[[proof]]
+id = "c26"
+test = "rs:host/tests/composition.rs > bytes_cross_unchanged_in_both_directions"
+origin = "harness/native/sandbox-spawner/host/src/composition/forward.rs:1"
+behavior = "位元組原樣雙向對接"
+mutation = "c-partial-write-prefix"
+why = "大量轉送時部分寫入之後內容重複、缺尾"
+at = "host/tests/composition.rs:617"
+asserts = 4
+proved = "第 3 個斷言（64 MiB 前台 → 葉子）"
+
+[[mutation]]
+id = "c-no-backpressure"
+how = "寫不出去時照樣一直讀來源、全部堆在自己這裡"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = "!self.done && !self.eof && self.pending.is_empty()"
+new = "!self.done && !self.eof"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = "while half.pending.is_empty() && !half.eof && budget > 0 {"
+new = "while !half.eof && budget > 0 {"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = '''
+                budget = budget.saturating_sub(n);
+                match'''
+new = '''
+                budget = budget.saturating_sub(n);
+                if !half.pending.is_empty() {
+                    half.pending.extend_from_slice(&scratch[..n]);
+                    continue;
+                }
+                match'''
+
+[[proof]]
+id = "c27"
+test = "rs:host/tests/composition.rs > a_reader_that_stops_holds_the_writer_back"
+origin = "harness/native/sandbox-spawner/host/src/composition/forward.rs:5"
+behavior = "對方不讀時，來源那一端寫不進去"
+mutation = "c-no-backpressure"
+why = "葉子不讀，前台把 64 MiB 全寫進去"
+at = "host/tests/composition.rs:654"
+asserts = 3
+proved = "第 1 個斷言（寫進去的量有上限）"
+
+[[mutation]]
+id = "c-half-close-drops-link"
+how = "一個方向結束就整條關"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = "!(link.up.done && link.down.done)"
+new = "!(link.up.done || link.down.done)"
+
+[[proof]]
+id = "c28"
+test = "rs:host/tests/composition.rs > a_half_closed_request_still_gets_its_whole_response"
+origin = "harness/native/sandbox-spawner/host/src/composition/forward.rs:7"
+behavior = "一邊讀到 EOF 只關另一邊寫的方向，兩個方向都結束才整條關"
+mutation = "c-half-close-drops-link"
+why = "前台關寫之後整條被關，回應沒到"
+at = "host/tests/composition.rs:681"
+asserts = 2
+proved = "第 2 個斷言（回應完整）"
+
+[[mutation]]
+id = "c-leaf-gone-drops-response"
+how = "葉子斷了時兩個方向都作廢，含它斷之前送出的回應"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = '''
+            if link.leaf.gone {
+                link.up.abandon();'''
+new = '''
+            if link.leaf.gone {
+                link.down.abandon();
+                link.up.abandon();'''
+
+[[proof]]
+id = "c29"
+test = "rs:host/tests/composition.rs > a_response_from_a_leaf_that_never_read_the_request_arrives_whole"
+origin = "harness/native/sandbox-spawner/host/src/composition/forward.rs:8"
+behavior = "一邊斷之前送出、還沒讀的照樣轉給另一邊"
+mutation = "c-leaf-gone-drops-response"
+why = "回應被丟掉"
+at = "host/tests/composition.rs:736"
+asserts = 1
+proved = "唯一在測試本體的 `response` 斷言"
+
+[[mutation]]
+id = "c-dead-leaf-502"
+how = "連不上葉子時先回一段 HTTP 502 再關"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = '''
+                Err(err) => {
+                    if !std::mem::replace'''
+new = '''
+                Err(err) => {
+                    let _ = (&client).write(b"HTTP/1.1 502 Bad Gateway\r\n\r\n");
+                    if !std::mem::replace'''
+
+[[proof]]
+id = "c30"
+test = "rs:host/tests/composition.rs > a_connection_is_closed_when_the_leaf_socket_is_gone_and_the_next_one_works"
+origin = "harness/native/sandbox-spawner/host/src/composition/forward.rs:15"
+behavior = "連不上葉子時進來的那一條直接關，不回任何東西"
+mutation = "c-dead-leaf-502"
+why = "前台讀到一段 502"
+at = "host/tests/composition.rs:745"
+asserts = 2
+proved = "第 1 個斷言（讀到的是空的）"
+
+[[mutation]]
+id = "c-one-link-over"
+how = "上限寫成 `<=`，多收一條"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = "self.links.len() < MAX_LINKS && self.accept_after.is_none()"
+new = "self.links.len() <= MAX_LINKS && self.accept_after.is_none()"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/forward.rs"
+old = "while self.links.len() < MAX_LINKS {"
+new = "while self.links.len() <= MAX_LINKS {"
+
+[[proof]]
+id = "c31"
+test = "rs:host/tests/composition.rs > links_are_capped_and_the_next_one_waits_for_a_free_slot"
+origin = "harness/native/sandbox-spawner/host/src/composition/forward.rs:14"
+behavior = "同時最多 MAX_LINKS 條，多的排著"
+mutation = "c-one-link-over"
+why = "第 65 條被轉給葉子"
+at = "host/tests/composition.rs:763"
+asserts = 4
+proved = "第 3 個斷言（沒有多收的）"
+
+[[mutation]]
+id = "c-append-answered-early"
+how = "`log_append` 收下就先回成功，不等落盤"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = '''
+                session.waiting.push((generation, call));
+'''
+new = '''
+                self.out.send(Done { generation, call, outcome: Ok(Value::Null) }).ok();
+                self.waker.wake();
+'''
+
+[[proof]]
+id = "c32"
+test = "rs:host/tests/composition.rs > an_append_is_answered_only_once_it_is_on_disk"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:4"
+behavior = "`log_append` 的回覆就是落盤確認"
+mutation = "c-append-answered-early"
+why = "收到回覆時檔案還沒寫"
+at = "host/tests/composition.rs:874"
+asserts = 3
+proved = "第 2 個斷言（回覆時磁碟上的內容）"
+at_note = "紅在這行的 `unwrap`（檔還不在）或比對：兩者都是「回覆到了、磁碟上沒有」"
+
+[[mutation]]
+id = "c-disconnect-drops-buffer"
+how = "葉子斷線時直接丟掉寫入器，留著的行沒先寫"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = '''
+                    Job::Reset => {
+                        self.release_all();'''
+new = '''
+                    Job::Reset => {
+                        self.sessions.clear();'''
+
+[[proof]]
+id = "c33"
+test = "rs:host/tests/composition.rs > disconnecting_writes_what_was_sent_and_releases_the_lease"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:8"
+behavior = "斷線時留著的行先寫，再放掉寫入器"
+mutation = "c-disconnect-drops-buffer"
+why = "用 1 顆事件接回去時磁碟上沒有那一行"
+at = "host/tests/composition.rs:905"
+asserts = 3
+proved = "接回去要成功（顆數對得上）那個 `unwrap`"
+at_note = "`unwrap` 就是「送過的行已經寫進去、接得回去」的檢查"
+
+[[mutation]]
+id = "c-resume-count-lenient"
+how = "接回時只擋磁碟比葉子多，少了也放行"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = "if prefix.events == *events {"
+new = "if prefix.events <= *events {"
+
+[[proof]]
+id = "c34"
+test = "rs:host/tests/composition.rs > resume_refuses_a_different_event_count_and_names_stay_under_the_root"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:613"
+behavior = "磁碟上的顆數和葉子讀到的不一樣就拒絕接回"
+mutation = "c-resume-count-lenient"
+why = "磁碟 0 顆、葉子說 1 顆也接得上"
+at = "host/tests/composition.rs:924"
+asserts = 4
+proved = "第 1 個斷言（顆數不同要拒絕）"
+
+[[mutation]]
+id = "c-closer-waits"
+how = "收尾事件也照樣等窗口"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = '''
+if closes {
+'''
+new = '''
+if closes && false {
+'''
+
+[[proof]]
+id = "c35"
+test = "rs:host/tests/composition.rs > a_turn_closer_does_not_wait_for_the_window"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:4"
+behavior = "收尾事件一到就寫，不等窗口"
+mutation = "c-closer-waits"
+why = "收尾那一批的回覆排在後面"
+at = "host/tests/composition.rs:966"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "c-failed-lines-dropped"
+how = "寫失敗時把留著的行丟掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = '''
+            Err(error) => {
+                if session.failed.is_none() {'''
+new = '''
+            Err(error) => {
+                session.buffer.clear();
+                if session.failed.is_none() {'''
+
+[[proof]]
+id = "c36"
+test = "rs:host/tests/composition.rs > a_failed_write_keeps_the_lines_until_a_flush_and_close_writes_the_rest"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:6"
+behavior = "寫失敗時行留著，flush 重試寫進去"
+mutation = "c-failed-lines-dropped"
+why = "丟掉之後序號接不上，`log_flush` 回錯"
+at = "host/tests/composition.rs:987"
+asserts = 8
+proved = "`log_flush` 要成功那個 `unwrap`"
+at_note = "`unwrap` 就是「留著的行 flush 得出去」的檢查"
+
+[[mutation]]
+id = "c-flush-failure-forgotten"
+how = "flush 的發佈失敗只回錯、不記下來"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = '''
+        session.writer.flush().map_err(|error| {
+            session.failed = Some(writer_error(&error).message);
+            writer_error(&error)
+        })?;'''
+new = "        session.writer.flush().map_err(|error| writer_error(&error))?;"
+
+[[proof]]
+id = "c37"
+test = "rs:host/tests/composition.rs > a_failed_publish_on_flush_makes_close_fail_too"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:6"
+behavior = "flush 失敗之後 close 也要回錯"
+mutation = "c-flush-failure-forgotten"
+why = "close 回成功"
+at = "host/tests/composition.rs:1025"
+asserts = 2
+proved = "第 2 個斷言（close 也失敗）"
+
+[[mutation]]
+id = "c-log-methods-always"
+how = "沒給日誌根也收日誌的四個 method，回服務錯誤"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+        if log.is_some() {
+            methods.extend(log_port::METHODS);
+        }'''
+new = "        methods.extend(log_port::METHODS);"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+                    } else if let Some(log) = self.log.as_mut() {
+                        if log_port::METHODS.contains(&method.as_str()) {
+                            log.call(id, &method, &payload);
+                        }
+                    }'''
+new = '''
+                    } else if let Some(log) = self.log.as_mut() {
+                        if log_port::METHODS.contains(&method.as_str()) {
+                            log.call(id, &method, &payload);
+                        }
+                    } else {
+                        let err = crate::host_protocol::CallError {
+                            code: crate::host_protocol::ErrorCode::ServiceError,
+                            message: "沒有會話日誌".into(),
+                        };
+                        let _ = self.pair.finish(id, Err(err));
+                    }'''
+
+[[proof]]
+id = "c38"
+test = "rs:host/tests/composition.rs > without_a_session_root_there_are_no_log_methods"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:12"
+behavior = "沒給 `--session-log-root` 時橋上沒有日誌的 method"
+mutation = "c-log-methods-always"
+why = "回的是服務錯誤，不是不認得的 method"
+at = "host/tests/composition.rs:1032"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "c-refusal-cause-name"
+how = "`no-channel` 的線上名字打成底線"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs"
+old = '''Refusal::NoChannel => "no-channel",'''
+new = '''Refusal::NoChannel => "no_channel",'''
+
+[[proof]]
+id = "c39"
+test = "rs:host/tests/composition.rs > the_leaf_asks_for_approval_judgements_over_the_bridge"
+origin = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs:11"
+behavior = "`refuse` 帶 `cause`：`channel-never`、`no-channel`、`policy-never`"
+mutation = "c-refusal-cause-name"
+why = "`cause` 是 `no_channel`"
+at = "host/tests/composition.rs:1095"
+asserts = 4
+proved = "第 3 個斷言（問不到人）"
+
+[[mutation]]
+id = "c-missing-chain-empty"
+how = "沒收過的鏈當成空鏈（放行）"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs"
+old = '''let gates = self.chains.get(&chain).ok_or_else(|| bad("沒有這條鏈"))?;'''
+new = "let gates = self.chains.get(&chain).map_or(&[][..], Vec::as_slice);"
+
+[[proof]]
+id = "c40"
+test = "rs:host/tests/composition.rs > a_judgement_that_cannot_be_made_is_an_error_not_an_allow"
+origin = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs:13"
+behavior = "判不出來回錯，不放行"
+mutation = "c-missing-chain-empty"
+why = "沒收過的鏈回 `run`"
+at = "host/tests/composition.rs:1112"
+asserts = 3
+proved = "`refused` 裡的斷言，第 1 次（鏈還沒收過）"
+
+[[mutation]]
+id = "c-drops-newest-chain"
+how = "滿了丟號最大的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs"
+old = "self.chains.pop_first();"
+new = "self.chains.pop_last();"
+
+[[proof]]
+id = "c41"
+test = "rs:host/tests/composition.rs > a_full_chain_table_drops_the_oldest_and_keeps_taking_new_ones"
+origin = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs:9"
+behavior = "滿了丟號最小的"
+mutation = "c-drops-newest-chain"
+why = "第 1 條還在"
+at = "host/tests/composition.rs:1152"
+asserts = 3
+proved = "第 2 個斷言（最舊的被丟掉）"
+
+[[mutation]]
+id = "c-chains-survive-disconnect"
+how = "葉子斷線時忘了丟閘門鏈"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs"
+old = '''
+        self.chains.clear();
+'''
+new = ""
+
+[[proof]]
+id = "c42"
+test = "rs:host/tests/composition.rs > a_new_leaf_does_not_inherit_the_gates_of_the_last_one"
+origin = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs:8"
+behavior = "葉子斷線鏈全丟"
+mutation = "c-chains-survive-disconnect"
+why = "新葉子問得到舊鏈"
+at = "host/tests/composition.rs:1177"
+asserts = 3
+proved = "第 3 個斷言（舊鏈問不到）"
+
+[[mutation]]
+id = "c-recheck-recorded"
+how = "補判又判成 `ask` 也多記一格"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs"
+old = "Settlement::Ask { .. } => !recheck,"
+new = "Settlement::Ask { .. } => { let _ = recheck; true }"
+
+[[proof]]
+id = "c43"
+test = "rs:host/tests/composition.rs > approval_lines_in_the_log_are_checked_against_what_was_judged"
+origin = "harness/native/sandbox-spawner/host/src/composition/approval_port.rs:19"
+behavior = "`recheck` 又判成 `ask` 不記格子，之後多出來的 `approval/asked` 對不上"
+mutation = "c-recheck-recorded"
+why = "a2 有格子可用，少記一行對不上"
+at = "host/tests/composition.rs:1317"
+asserts = 3
+proved = "第 2 個斷言（對不上的清單）"
+
+[[mutation]]
+id = "c-refused-lines-written"
+how = "拒收的那一批只回錯，行照樣落盤"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = '''
+                        session.buffer.truncate(from);
+                        let why = format!("approval_refused: {why}");
+                        session.refused = Some(why.clone());'''
+new = '''
+                        let why = format!("approval_refused: {why}");
+                        session.refused = Some(why.clone());
+                        self.write_out(log);'''
+
+[[proof]]
+id = "c44"
+test = "rs:host/tests/composition.rs > an_allowed_once_nobody_approved_never_reaches_the_log"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:9"
+behavior = "沒收過人的核准的 `allowed-once` 整批丟掉，進不了日誌"
+mutation = "c-refused-lines-written"
+why = "拒收的兩行也寫進檔案"
+at = "host/tests/composition.rs:1364"
+asserts = 12
+proved = "第 7 個斷言（只有之前收下的那一行）"
+
+[[proof]]
+id = "c45"
+test = "rs:host/tests/composition.rs > a_policy_event_outside_its_values_never_reaches_the_log"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:9"
+behavior = "值域外的政策事件整批丟掉，進不了日誌"
+mutation = "c-refused-lines-written"
+why = "`always` 那一行寫進檔案"
+at = "host/tests/composition.rs:1426"
+asserts = 5
+proved = "第 4 個斷言（行數）"
+
+[[proof]]
+id = "c46"
+test = "rs:host/tests/composition.rs > a_choice_nobody_made_never_reaches_the_log_even_without_a_ledger"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:9"
+behavior = "沒人選過的 `tool/outcome-choice` 整批丟掉，沒開帳本也一樣"
+mutation = "c-refused-lines-written"
+why = "那一批寫進檔案"
+at = "host/tests/composition.rs:1461"
+asserts = 3
+proved = "第 3 個斷言（檔案內容）"
+
+[[mutation]]
+id = "c-older-source-ignored"
+how = "來源沒有這一版的檔時，不去找舊版的"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "std::io::ErrorKind::NotFound => latest_older_log(&self.directory),"
+new = "std::io::ErrorKind::NotFound => Ok(None),"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = '''
+_ => Ok(None),
+                };'''
+new = '''
+_ => latest_older_log(&self.directory).map(|_| None),
+                };'''
+
+[[proof]]
+id = "c47"
+test = "rs:host/tests/composition.rs > a_fork_of_a_log_that_was_never_resumed_reads_the_older_log"
+origin = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs:41"
+behavior = "來源只有舊版的檔時讀最新的舊版"
+mutation = "c-older-source-ignored"
+why = "分叉的日誌抄不了來源的核准"
+at = "host/tests/composition.rs:1492"
+asserts = 2
+proved = "第 1 筆（版本 57 的來源要收得下）"
+at_note = "`fork(1,…).unwrap()` 在上一行，失敗時紅在它"
+
+[[mutation]]
+id = "c-inherited-never-allowed"
+how = "來源裡的 `allowed-once` 一律不認"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "found.allowed.insert(key);"
+new = "let _ = key;"
+
+[[proof]]
+id = "c48"
+test = "rs:host/tests/composition.rs > a_forked_log_may_only_repeat_the_approvals_in_its_source"
+origin = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs:154"
+behavior = "分叉的日誌只能重抄來源裡有的核准"
+mutation = "c-inherited-never-allowed"
+why = "名稱講兩半：「抄得了」改壞會紅在測試本體（這一份）；「只能抄」的檢查全在 `refused_because` 這個輔助函式裡，工具對不回 host 套件回溯的行號，所以只證明得到一半"
+asserts = 7
+proved = "「抄得了」那一半：第 1 次抄來源要成功"
+verdict = "uncertain"
+
+[[mutation]]
+id = "c-ledger-always-on"
+how = "沒帶 `--approval-ledger` 也開核准帳本"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = ".map(|root| LogPort::start(root, args.approval_ledger, args.mcp.checks()))"
+new = ".map(|root| LogPort::start(root, true, args.mcp.checks()))"
+
+[[proof]]
+id = "c49"
+test = "rs:host/tests/composition.rs > without_the_ledger_flag_nothing_is_checked"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:14"
+behavior = "沒帶 `--approval-ledger` 不核對"
+mutation = "c-ledger-always-on"
+why = "沒人核准的 `decided` 被拒收"
+at = "host/tests/composition.rs:1593"
+asserts = 2
+proved = "`log_append` 要成功那個 `unwrap`"
+at_note = "`unwrap` 就是「不核對、照收」的檢查"
+
+[[mutation]]
+id = "c-outcome-counts-as-approval"
+how = "「結果不明」的回答也記成一張核准"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = '''
+                    Answer::UnknownOutcome { question, answers } => {
+                        self.questions'''
+new = '''
+                    Answer::UnknownOutcome { question, answers } => {
+                        if let Some(log) = self.log.as_mut() {
+                            log.approved(&interrupt_id);
+                        }
+                        self.questions'''
+
+[[mutation]]
+id = "c-any-approval-counts"
+how = "收過任何一張核准就放行任何 id"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "if self.approved.contains(&id) && !used.contains(&id) {"
+new = "if !self.approved.is_empty() && !used.contains(&id) {"
+
+[[mutation]]
+id = "c-allowed-once-unchecked"
+how = "`allowed-once` 不核對"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = "if self.approved.contains(&id) && !used.contains(&id) {"
+new = "if true {"
+
+[[mutation]]
+id = "c-approvals-survive-leaf"
+how = "葉子斷線時忘了清掉收過的核准"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs"
+old = '''
+        self.approved.clear();
+'''
+new = ""
+
+[[mutation]]
+id = "c-reset-skips-gate"
+how = "斷線時沒叫閘門清掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = '''
+                                gate.disconnected();
+'''
+new = '''
+                                let _ = gate;
+'''
+
+[[proof]]
+id = "c50"
+test = "rs:host/tests/composition.rs > an_unknown_outcome_answer_is_not_an_approval_for_the_log"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:33"
+behavior = "「結果不明」的回答不算一張核准"
+mutation = "c-outcome-counts-as-approval"
+why = "答完題之後那一批被收下"
+at = "host/tests/composition.rs:1401"
+asserts = 2
+proved = "`refused_because`：要被拒"
+
+[[proof]]
+id = "c50b"
+test = "rs:host/tests/composition.rs > an_unknown_outcome_answer_is_not_an_approval_for_the_log"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:33"
+behavior = "「結果不明」的回答不算一張核准"
+mutation = "c-any-approval-counts"
+why = "任何核准都放行"
+at = "host/tests/composition.rs:1401"
+asserts = 2
+proved = "`refused_because`：要被拒"
+
+[[proof]]
+id = "c50c"
+test = "rs:host/tests/composition.rs > an_unknown_outcome_answer_is_not_an_approval_for_the_log"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:33"
+behavior = "「結果不明」的回答不算一張核准"
+mutation = "c-allowed-once-unchecked"
+why = "完全不核對"
+at = "host/tests/composition.rs:1401"
+asserts = 2
+proved = "`refused_because`：要被拒"
+
+[[proof]]
+id = "c51"
+test = "rs:host/tests/composition.rs > a_new_leaf_does_not_inherit_the_approvals_of_the_last_one"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:9"
+behavior = "新葉子不承接上一個葉子收過的核准"
+mutation = "c-approvals-survive-leaf"
+why = "舊葉子的核准留著"
+at = "host/tests/composition.rs:1440"
+asserts = 2
+proved = "`refused_because`：要被拒"
+
+[[proof]]
+id = "c51b"
+test = "rs:host/tests/composition.rs > a_new_leaf_does_not_inherit_the_approvals_of_the_last_one"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:9"
+behavior = "新葉子不承接上一個葉子收過的核准"
+mutation = "c-reset-skips-gate"
+why = "斷線沒清"
+at = "host/tests/composition.rs:1440"
+asserts = 2
+proved = "`refused_because`：要被拒"
+
+[[proof]]
+id = "c51c"
+test = "rs:host/tests/composition.rs > a_new_leaf_does_not_inherit_the_approvals_of_the_last_one"
+origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:9"
+behavior = "新葉子不承接上一個葉子收過的核准"
+mutation = "c-allowed-once-unchecked"
+why = "完全不核對"
+at = "host/tests/composition.rs:1440"
+asserts = 2
+proved = "`refused_because`：要被拒"
+
+[[mutation]]
+id = "c-nolog-approve-silent"
+how = "沒有日誌時 `approve` 不回 `approved`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "self.report(&ConversationReport::Approved { request, receipt });"
+new = '''
+if self.log.is_some() {
+                    self.report(&ConversationReport::Approved { request, receipt });
+                }'''
+
+[[mutation]]
+id = "c-nolog-approve-wrong-request"
+how = "沒有日誌時 `approved` 帶錯號碼"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "self.report(&ConversationReport::Approved { request, receipt });"
+new = '''
+let request = if self.log.is_some() { request } else { 0 };
+                self.report(&ConversationReport::Approved { request, receipt });'''
+
+[[mutation]]
+id = "c-nolog-approve-heartbeat"
+how = "沒有日誌時回的是心跳不是 `approved`"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/composition/mod.rs"
+old = "self.report(&ConversationReport::Approved { request, receipt });"
+new = '''
+match self.log {
+                    Some(_) => self.report(&ConversationReport::Approved { request, receipt }),
+                    None => self.report(&ConversationReport::Ready),
+                }'''
+
+[[proof]]
+id = "c52"
+test = "rs:host/tests/composition.rs > an_approval_with_no_log_to_write_is_still_answered"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:33"
+behavior = "沒有日誌也回 `approved`"
+mutation = "c-nolog-approve-wrong-request"
+why = "號碼是 0"
+at = "host/tests/composition.rs:1584"
+asserts = 1
+proved = "`approve` 裡的斷言（在輔助函式裡）"
+at_note = "這條唯一要驗的「有回 approved」寫在 `approve` 裡；1584 是呼叫它那一行"
+
+[[proof]]
+id = "c52b"
+test = "rs:host/tests/composition.rs > an_approval_with_no_log_to_write_is_still_answered"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:33"
+behavior = "沒有日誌也回 `approved`"
+mutation = "c-nolog-approve-heartbeat"
+why = "回的是別的回報"
+at = "host/tests/composition.rs:1584"
+asserts = 1
+proved = "`approve` 裡的斷言（在輔助函式裡）"
+at_note = "這條唯一要驗的「有回 approved」寫在 `approve` 裡；1584 是呼叫它那一行"
+
+[[proof]]
+id = "c52c"
+test = "rs:host/tests/composition.rs > an_approval_with_no_log_to_write_is_still_answered"
+origin = "harness/native/sandbox-spawner/host/src/composition/mod.rs:33"
+behavior = "沒有日誌也回 `approved`"
+mutation = "c-nolog-approve-silent"
+why = "沒回，等到逾時"
+at = "host/tests/composition.rs:1584"
+asserts = 1
+proved = "`approve` 裡的斷言（在輔助函式裡）"
+at_note = "這條唯一要驗的「有回 approved」寫在 `approve` 裡；1584 是呼叫它那一行"
