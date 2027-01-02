@@ -1570,7 +1570,7 @@ test = "rs:tests/supervisor.rs > a_freeze_that_starts_while_handling_events_is_n
 origin = "harness/native/sandbox-spawner/README.md:72"
 behavior = "停頓落在處理事件那一段也認得出來"
 mutation = "no-lap-after-events"
-why = "停在事件之後的停頓沒量到，不判停住過，a 被殺"
+why = "停在事件之後的停頓沒量到，監督行程不認為自己停住過，期限內等不到那行「判定自己被停住過」"
 at = "tests/supervisor.rs:1713"
 asserts = 0
 proved = "輔助函式裡判定停住過、a 還在"
@@ -1583,7 +1583,7 @@ test = "rs:tests/supervisor.rs > a_freeze_that_starts_before_the_poll_is_not_sta
 origin = "harness/native/sandbox-spawner/README.md:72"
 behavior = "停頓落在 poll 之前也認得出來"
 mutation = "no-lap-after-poll"
-why = "停在 poll 之前的停頓沒量到，不判停住過"
+why = "停在 poll 之前的停頓沒量到，監督行程不認為自己停住過，期限內等不到那行訊息"
 at = "tests/supervisor.rs:1718"
 asserts = 0
 proved = "輔助函式裡判定停住過、a 還在"
@@ -1768,7 +1768,7 @@ test = "rs:tests/supervisor.rs > warm_pool_counts_against_capacity"
 origin = "harness/native/sandbox-spawner/README.md:77"
 behavior = "預熱池算名額，滿了不補"
 mutation = "fill-warm-ignores-capacity"
-why = "多起一個，current 是 3"
+why = "補池時沒看名額、多起一個，c 拿到的是 up 而不是 capacity"
 at = "tests/supervisor.rs:1978"
 asserts = 4
 proved = "capacity 的 current 是 2"
@@ -2039,7 +2039,7 @@ test = "rs:tests/supervisor.rs > a_drain_answered_during_shutdown_is_not_sent_ag
 origin = "harness/native/sandbox-spawner/README.md:85"
 behavior = "停機開始後不再送 drain"
 mutation = "idle-deadline-during-shutdown"
-why = "停機中閒置到期又送一次，紀錄兩行 drain"
+why = "停機中閒置到期一再重送，紀錄裡不只一行 drain（實得 4 行）"
 at = "tests/supervisor.rs:2570"
 asserts = 3
 proved = "drain 只有一行"
@@ -2362,3 +2362,19 @@ why = "release 當場送 drain 仍綠：b 在 `wait-go` 時主迴圈停著，讀
 [[note]]
 run = "rs-10-0092"
 why = "`read_only_is_evicted_before_a_longer_idle_run` 是示範批的測試（不在 rs-10 的 114 條裡），誤寫進這份規格；那次紀錄留著，證明已從規格拿掉"
+
+[[note]]
+run = "rs-10-0043"
+why = "紅在預期的那一行，但跑之前寫的 why 跟實得的值不合，改 why 重跑（rs10-053）"
+
+[[note]]
+run = "rs-10-0042"
+why = "紅在預期的那一行，但跑之前寫的 why 跟實得的值不合，改 why 重跑（rs10-054）"
+
+[[note]]
+run = "rs-10-0101"
+why = "紅在預期的那一行，但跑之前寫的 why 跟實得的值不合，改 why 重跑（rs10-071）"
+
+[[note]]
+run = "rs-10-0110"
+why = "紅在預期的那一行，但跑之前寫的 why 跟實得的值不合，改 why 重跑（rs10-094）"
