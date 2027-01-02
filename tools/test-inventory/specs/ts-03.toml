@@ -791,3 +791,871 @@ why = "同 ts-03-0025"
 [[note]]
 run = "ts-03-0034"
 why = "只開 keep-alive：連線錯誤後前台等監督行程的 down 最多 12 秒，整條 5 秒逾時，沒紅在斷言。加上不等 down 的後半再跑"
+
+# ── 嵌入下行收尾 ──
+
+[[mutation]]
+id = "aborted-while-opening-ignored"
+how = "寫完 opened 只檢查前台有沒有在收，漏了客戶端在這段時間斷線"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (request.signal.aborted || closed) {"
+new = "if (closed) {"
+
+[[proof]]
+id = "t036"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的嵌入下行收尾 > 寫 opened 的時候客戶端斷了：回 503、記 closed，不登記給重驗"
+origin = "harness/apps/harness/src/front-wire.ts:441"
+behavior = "寫 opened 期間客戶端斷了：當場收尾、回 503、記 closed，不登記給重驗"
+mutation = "aborted-while-opening-ignored"
+why = "下行照開，回的是 200"
+at = "src/front-wire.test.ts:909"
+asserts = 6
+proved = "第 2 個：回 503"
+
+[[mutation]]
+id = "front-close-keeps-upstream"
+how = "前台關機收嵌入下行時，只結束客戶端那一頭，漏了中止往對話行程的連線"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+        fail?.(new Error('前台關機，下行收掉'));
+        upstream.abort();
+'''
+new = '''
+        fail?.(new Error('前台關機，下行收掉'));
+'''
+
+[[proof]]
+id = "t037"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的嵌入下行收尾 > 前台關機：還開著的嵌入下行記 closed（server），往對話行程的連線一起斷"
+origin = "harness/apps/harness/src/front-wire.ts:124"
+behavior = "前台關機時還開著的嵌入下行記 closed（server），往對話行程的連線一起斷"
+mutation = "front-close-keeps-upstream"
+why = "客戶端那頭照樣結束、稽核照記，但往對話行程那條連線沒關"
+at = "src/front-wire.test.ts:930"
+asserts = 4
+proved = "第 4 個：往對話行程的連線關了"
+
+# ── 搜尋前排空 ──
+
+[[mutation]]
+id = "flush-only-first"
+how = "排空只送給行程表上的第一條"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "targets.map(async ({ threadId, socket }) => {"
+new = "targets.slice(0, 1).map(async ({ threadId, socket }) => {"
+
+[[proof]]
+id = "t038"
+test = "ts:src/front-wire.test.ts > 搜尋前請活著的對話行程排空（#2689） > 每條活著的各送一次 POST flush；不 ensure、不 release，監督行程那邊一框都沒多"
+origin = "harness/apps/harness/src/front-wire.ts:1028"
+behavior = "每條活著的對話行程各送一次 POST flush"
+mutation = "flush-only-first"
+why = "第二條一個請求都沒收到"
+at = "src/front-wire.test.ts:986"
+asserts = 5
+proved = "第 2 個：第二條也收到"
+
+[[mutation]]
+id = "flush-empty-guard-dropped"
+how = "沒有活著的行程時漏了提早回來那一行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+  if (targets.length === 0) return [];
+'''
+new = ""
+
+[[proof]]
+id = "t039"
+test = "ts:src/front-wire.test.ts > 搜尋前請活著的對話行程排空（#2689） > 沒有活著的：一個請求都不送"
+origin = "harness/apps/harness/src/front-wire.ts:1030"
+behavior = "只問行程表上已經有的：沒有活著的就一個請求都不送"
+mutation = "flush-empty-guard-dropped"
+why = "拿掉這一行後照樣綠：清單是空的，map 本來就不送任何請求。要讓它送出請求得替產品多寫一段不存在的送法，不像真的錯。所以不確定"
+verdict = "uncertain"
+asserts = 1
+proved = "無：改壞後仍綠"
+
+[[mutation]]
+id = "flush-non-2xx-ignored"
+how = "排空回非 2xx 也當成功"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+      if (!response.ok) throw new Error(`回 ${String(response.status)}`);
+'''
+new = ""
+
+[[proof]]
+id = "t040"
+test = "ts:src/front-wire.test.ts > 搜尋前請活著的對話行程排空（#2689） > 回 500 與行程剛好走了（socket 不在）：照樣回來，記一行點名兩條"
+origin = "harness/apps/harness/src/front-wire.ts:1033"
+behavior = "排空回 500 與行程剛好走了都不擴大失敗：照樣回來，記一行點名兩條"
+mutation = "flush-non-2xx-ignored"
+why = "記的那一行只剩行程走了的那一條，寫的是 1 條"
+at = "src/front-wire.test.ts:1018"
+asserts = 6
+proved = "第 3 個：那一行寫 2 條"
+
+[[mutation]]
+id = "flush-timeout-taken-as-abort"
+how = "整段逾時被當成搜尋自己中止：失敗清單不收因逾時中止的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+    result.status === 'rejected'
+      ? ['''
+new = '''
+    result.status === 'rejected' && !stop.aborted
+      ? ['''
+
+[[proof]]
+id = "t041"
+test = "ts:src/front-wire.test.ts > 搜尋前請活著的對話行程排空（#2689） > 對話行程一直不回：到逾時就不等，記一行"
+origin = "harness/apps/harness/src/front-wire.ts:1033"
+behavior = "對話行程一直不回：到逾時就不等，記一行"
+mutation = "flush-timeout-taken-as-abort"
+why = "逾時那一條沒列進失敗，一行都沒記"
+at = "src/front-wire.test.ts:1039"
+asserts = 3
+proved = "第 3 個：記一行點名那一條"
+
+[[mutation]]
+id = "flush-abort-still-warns"
+how = "搜尋中止時照樣記排空失敗"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "if (failed.length > 0 && signal?.aborted !== true) {"
+new = "if (failed.length > 0) {"
+
+[[proof]]
+id = "t042"
+test = "ts:src/front-wire.test.ts > 搜尋前請活著的對話行程排空（#2689） > 搜尋自己中止：馬上回來，不記（中止由搜尋回）"
+origin = "harness/apps/harness/src/front-wire.ts:1033"
+behavior = "搜尋自己中止：馬上回來，不記"
+mutation = "flush-abort-still-warns"
+why = "中止後記了一行排空失敗"
+at = "src/front-wire.test.ts:1059"
+asserts = 2
+proved = "第 2 個：沒有記"
+
+# ── 核准 ──
+
+[[mutation]]
+id = "approve-not-awaited"
+how = "送了核准不等回條就轉送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = '''
+    await this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    );
+'''
+new = '''
+    void this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    ).catch(() => {});
+'''
+
+[[proof]]
+id = "t043"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 回答是核准：拿到回條才轉送，本文原樣"
+origin = "docs/internals/process-model.md:206"
+behavior = "回答是核准時，拿到回條才轉送"
+mutation = "approve-not-awaited"
+why = "還沒給回條，對話行程就收到了"
+at = "src/front-wire.test.ts:1132"
+asserts = 5
+proved = "第 3 個：回條前沒有轉送"
+
+[[mutation]]
+id = "approve-failure-forwarded"
+how = "拿不到回條時吞掉錯誤、照樣轉送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+        return notRecorded(id, route.threadId, '核准');
+'''
+new = ""
+
+[[proof]]
+id = "t044"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 拿不到回條：回可重試的錯，不轉送"
+origin = "docs/internals/process-model.md:206"
+behavior = "拿不到回條：回可重試的錯，不轉送"
+mutation = "approve-failure-forwarded"
+why = "回的是對話行程的空物件，不是 unknown_error"
+at = "src/front-wire.test.ts:1143"
+asserts = 3
+proved = "第 2 個：回 unknown_error"
+
+[[mutation]]
+id = "approve-abort-swallowed"
+how = "等回條時請求中止，照拿不到回條回錯誤本文"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+        if (request.signal.aborted) throw error;
+        return notRecorded(id, route.threadId, '核准');
+'''
+new = '''
+        return notRecorded(id, route.threadId, '核准');
+'''
+
+[[proof]]
+id = "t045"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 等回條時請求中止：照中止的原因丟出去，不回錯誤本文、不轉送"
+origin = "harness/apps/harness/src/supervisor-client.ts:209"
+behavior = "等回條時請求中止：照中止的原因拒絕"
+mutation = "approve-abort-swallowed"
+why = "handle 正常回了一份錯誤本文，沒有拋 client gone"
+at = "src/front-wire.test.ts:1152"
+asserts = 3
+proved = "第 2 個：照中止的原因拋"
+
+[[mutation]]
+id = "unparsable-body-refused"
+how = "本文解不開時當成形狀不對擋下來"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+  } catch {
+    return { id: null };
+  }'''
+new = '''
+  } catch {
+    return { id: null, reply: 'invalid' };
+  }'''
+
+[[proof]]
+id = "t046"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 本文解不開：原樣轉送，不送核准"
+origin = "harness/apps/harness/src/front-wire.ts:12"
+behavior = "指令本文解不開：原樣轉送，不送核准"
+mutation = "unparsable-body-refused"
+why = "前台自己回了 invalid_argument，對話行程什麼都沒收到"
+at = "src/front-wire.test.ts:1167"
+feature = "本文解不開"
+asserts = 3
+proved = "第 3 個：本文原樣到對話行程"
+
+[[mutation]]
+id = "non-object-body-refused"
+how = "本文解得開但不是物件時當成形狀不對擋下來"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+    const body = JSON.parse(text) as CommandBody;
+'''
+new = '''
+    const body = JSON.parse(text) as CommandBody;
+    if (typeof body !== 'object' || body === null) return { id: null, reply: 'invalid' };
+'''
+
+[[proof]]
+id = "t047"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 本文是 null：原樣轉送，不送核准"
+origin = "harness/apps/harness/src/front-wire.ts:12"
+behavior = "指令本文是 null：原樣轉送，不送核准"
+mutation = "non-object-body-refused"
+why = "前台自己回了 invalid_argument，對話行程什麼都沒收到"
+at = "src/front-wire.test.ts:1167"
+feature = "本文是 null"
+asserts = 3
+proved = "第 3 個：本文原樣到對話行程"
+
+[[mutation]]
+id = "non-command-body-dropped"
+how = "不是指令的路由轉送時只帶方法與標頭，丟了本文"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+      : request;
+    let response: Response;'''
+new = '''
+      : route.kind === 'command'
+        ? request
+        : new Request(request.url, { method: request.method, headers: request.headers, signal: request.signal });
+    let response: Response;'''
+
+[[proof]]
+id = "t048"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 不是指令路由：原樣轉送，不送核准"
+origin = "harness/apps/harness/src/front-wire.ts:12"
+behavior = "不是指令路由：原樣轉送，不送核准"
+mutation = "non-command-body-dropped"
+why = "對話行程收到的本文是空的"
+at = "src/front-wire.test.ts:1167"
+feature = "不是指令路由"
+literal_note = "'command' 是路由種類，改壞是對整類非指令路由丟本文"
+asserts = 3
+proved = "第 3 個：本文原樣到對話行程"
+
+[[mutation]]
+id = "record-flag-ignored"
+how = "沒開 recordApprovals 也照樣認出核准、送給監督行程；後半：核准送出去就不等回條（只為了讓它當場收尾，不卡在假的監督行程永遠不回）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "approved: recordApprovals ? approvedInterrupt(body, route) : undefined,"
+new = "approved: approvedInterrupt(body, route),"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = '''
+    await this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    );
+'''
+new = '''
+    void this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    ).catch(() => {});
+'''
+
+[[proof]]
+id = "t049"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 沒開 recordApprovals：核准也直接轉送，不送"
+origin = "harness/apps/harness/src/front-wire.ts:113"
+behavior = "沒開 recordApprovals：核准直接轉，不送"
+mutation = "record-flag-ignored"
+why = "監督行程收到了一則核准"
+at = "src/front-wire.test.ts:1174"
+asserts = 3
+proved = "第 2 個：沒有送核准"
+
+[[mutation]]
+id = "any-decision-is-approval"
+how = "只要有第一個決定就當核准，沒看是不是 approve；後半：核准送出去就不等回條（只為了讓它當場收尾，不卡在假的監督行程永遠不回）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;'''
+new = "return firstDecisionType(params.response) !== undefined ? params.interrupt_id : undefined;"
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = '''
+    await this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    );
+'''
+new = '''
+    void this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    ).catch(() => {});
+'''
+
+[[proof]]
+id = "t050"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 拒絕：直接轉送，不送核准"
+origin = "docs/internals/process-model.md:206"
+behavior = "拒絕與其他回答不經監督行程，直接轉送：回答是拒絕"
+mutation = "any-decision-is-approval"
+why = "拒絕也送了核准"
+at = "src/front-wire.test.ts:1196"
+feature = "拒絕"
+also_red = ["ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 第一個決定不是核准：直接轉送，不送核准"]
+also_red_why = "51 的第一個決定也是 reject。找不到只讓「單一個 reject」被記、又像真錯的寫法；50 自己的回答只有一個 reject，紅的是它的拒絕被當成核准"
+asserts = 3
+proved = "第 2 個：沒有送核准"
+
+[[mutation]]
+id = "some-decision-is-approval"
+how = "任何一個決定是 approve 就當核准，沒只看第一個；後半：核准送出去就不等回條（只為了讓它當場收尾，不卡在假的監督行程永遠不回）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;'''
+new = '''return (params.response as { decisions?: { type?: unknown }[] }).decisions?.some((d) => d.type === 'approve') ? params.interrupt_id : undefined;'''
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = '''
+    await this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    );
+'''
+new = '''
+    void this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    ).catch(() => {});
+'''
+
+[[proof]]
+id = "t051"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 第一個決定不是核准：直接轉送，不送核准"
+origin = "harness/apps/harness/src/approval-reply.ts:1"
+behavior = "一顆中斷的結局只看第一個決定；第一個不是核准就不送"
+mutation = "some-decision-is-approval"
+why = "後面那個 approve 讓它送了核准"
+at = "src/front-wire.test.ts:1196"
+feature = "第一個決定不是核准"
+literal_note = "'approve' 是決定的種類，改壞是看錯哪一個決定"
+asserts = 3
+proved = "第 2 個：沒有送核准"
+
+[[mutation]]
+id = "accept-counts-as-approval"
+how = "反問回答的 accept 也當成核准；後半：核准送出去就不等回條（只為了讓它當場收尾，不卡在假的監督行程永遠不回）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;'''
+new = '''return firstDecisionType(params.response) === 'approve' || (params.response as { action?: unknown } | undefined)?.action === 'accept' ? params.interrupt_id : undefined;'''
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = '''
+    await this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    );
+'''
+new = '''
+    void this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    ).catch(() => {});
+'''
+
+[[proof]]
+id = "t052"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 反問的回答：直接轉送，不送核准"
+origin = "docs/internals/process-model.md:206"
+behavior = "拒絕與其他回答不經監督行程，直接轉送：反問的回答"
+mutation = "accept-counts-as-approval"
+why = "反問的回答送了核准"
+at = "src/front-wire.test.ts:1196"
+feature = "反問的回答"
+literal_note = "'accept' 是反問回答的動作名，改壞是把它整類當核准"
+asserts = 3
+proved = "第 2 個：沒有送核准"
+
+[[mutation]]
+id = "batch-form-treated-single"
+how = "批次形沒排除，照單顆的欄位送核准；後半：核准送出去就不等回條（只為了讓它當場收尾，不卡在假的監督行程永遠不回）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''if (typeof params?.interrupt_id !== 'string' || 'responses' in params) return undefined;'''
+new = '''if (typeof params?.interrupt_id !== 'string') return undefined;'''
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = '''
+    await this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    );
+'''
+new = '''
+    void this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    ).catch(() => {});
+'''
+
+[[proof]]
+id = "t053"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 批次形：直接轉送，不送核准"
+origin = "docs/internals/process-model.md:206"
+behavior = "拒絕與其他回答不經監督行程，直接轉送：批次形"
+mutation = "batch-form-treated-single"
+why = "帶 responses 的也送了核准"
+at = "src/front-wire.test.ts:1196"
+feature = "批次形"
+asserts = 3
+proved = "第 2 個：沒有送核准"
+
+[[mutation]]
+id = "missing-interrupt-id-sent-empty"
+how = "沒帶 interrupt_id 時當成空字串照送；後半：核准送出去就不等回條（只為了讓它當場收尾，不卡在假的監督行程永遠不回）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''if (typeof params?.interrupt_id !== 'string' || 'responses' in params) return undefined;'''
+new = '''if ((params?.interrupt_id !== undefined && typeof params.interrupt_id !== 'string') || params === undefined || params === null || 'responses' in params) return undefined;'''
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;'''
+new = '''return firstDecisionType(params.response) === 'approve' ? ((params.interrupt_id as string | undefined) ?? '') : undefined;'''
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = '''
+    await this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    );
+'''
+new = '''
+    void this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    ).catch(() => {});
+'''
+
+[[proof]]
+id = "t054"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 沒有 interrupt_id：直接轉送，不送核准"
+origin = "docs/internals/process-model.md:206"
+behavior = "拒絕與其他回答不經監督行程，直接轉送：沒有 interrupt_id"
+mutation = "missing-interrupt-id-sent-empty"
+why = "送了一則 interrupt_id 是空字串的核准"
+at = "src/front-wire.test.ts:1196"
+feature = "沒有 interrupt_id"
+asserts = 3
+proved = "第 2 個：沒有送核准"
+
+[[mutation]]
+id = "missing-response-means-approval"
+how = "沒帶 response 時預設當成核准；後半：核准送出去就不等回條（只為了讓它當場收尾，不卡在假的監督行程永遠不回）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;'''
+new = '''return (params.response === undefined ? 'approve' : firstDecisionType(params.response)) === 'approve' ? params.interrupt_id : undefined;'''
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = '''
+    await this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    );
+'''
+new = '''
+    void this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    ).catch(() => {});
+'''
+
+[[proof]]
+id = "t055"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 沒有 response：直接轉送，不送核准"
+origin = "docs/internals/process-model.md:206"
+behavior = "拒絕與其他回答不經監督行程，直接轉送：沒有 response"
+mutation = "missing-response-means-approval"
+why = "沒有回答內容也送了核准"
+at = "src/front-wire.test.ts:1196"
+feature = "沒有 response"
+literal_note = "'approve' 是決定的種類，改壞是缺欄位時的預設值"
+asserts = 3
+proved = "第 2 個：沒有送核准"
+
+[[mutation]]
+id = "numeric-interrupt-id-coerced"
+how = "interrupt_id 不是字串時轉成字串照送；後半：核准送出去就不等回條（只為了讓它當場收尾，不卡在假的監督行程永遠不回）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''if (typeof params?.interrupt_id !== 'string' || 'responses' in params) return undefined;'''
+new = '''if (params?.interrupt_id === undefined || 'responses' in params) return undefined;'''
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;'''
+new = '''return firstDecisionType(params.response) === 'approve' ? String(params.interrupt_id) : undefined;'''
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = '''
+    await this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    );
+'''
+new = '''
+    void this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    ).catch(() => {});
+'''
+
+[[proof]]
+id = "t056"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > interrupt_id 是數字：直接轉送，不送核准"
+origin = "docs/internals/process-model.md:206"
+behavior = "拒絕與其他回答不經監督行程，直接轉送：interrupt_id 是數字"
+mutation = "numeric-interrupt-id-coerced"
+why = "送了一則 interrupt_id 是 \"5\" 的核准"
+at = "src/front-wire.test.ts:1196"
+feature = "interrupt_id 是數字"
+asserts = 3
+proved = "第 2 個：沒有送核准"
+
+[[mutation]]
+id = "approval-ignores-method"
+how = "認核准時漏了看指令是不是 input.respond；後半：核准送出去就不等回條（只為了讓它當場收尾，不卡在假的監督行程永遠不回）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+  if (route.kind !== 'command' || route.method !== 'input.respond') return undefined;
+  const params = body?.params as'''
+new = '''
+  if (route.kind !== 'command') return undefined;
+  const params = body?.params as'''
+[[mutation.edits]]
+path = "harness/apps/harness/src/supervisor-client.ts"
+old = '''
+    await this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    );
+'''
+new = '''
+    void this.#ask(threadId, interruptId, approval, signal, ({ kind }) =>
+      kind === 'approval' ? true : undefined,
+    ).catch(() => {});
+'''
+
+[[proof]]
+id = "t057"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 別的指令：直接轉送，不送核准"
+origin = "harness/apps/harness/src/front-wire.ts:11"
+behavior = "拒絕與其他回答不經監督行程，直接轉送：別的指令"
+mutation = "approval-ignores-method"
+why = "run.start 帶著核准的參數也送了核准"
+at = "src/front-wire.test.ts:1196"
+feature = "別的指令"
+asserts = 3
+proved = "第 2 個：沒有送核准"
+
+[[mutation]]
+id = "unknown-outcome-ignores-method"
+how = "認「結果不明」的回答時漏了看指令是不是 input.respond"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+  if (route.kind !== 'command' || route.method !== 'input.respond') return undefined;
+  if (!answersUnknownOutcome(body?.params)) return undefined;'''
+new = '''
+  if (route.kind !== 'command') return undefined;
+  if (!answersUnknownOutcome(body?.params)) return undefined;'''
+
+[[proof]]
+id = "t058"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 別的指令帶著結果不明的回答：直接轉送，不送核准"
+origin = "harness/apps/harness/src/front-wire.ts:13"
+behavior = "別的指令帶著結果不明的回答：直接轉送"
+mutation = "unknown-outcome-ignores-method"
+why = "前台自己回了 invalid_argument，對話行程沒收到本文"
+at = "src/front-wire.test.ts:1197"
+feature = "別的指令帶著結果不明的回答"
+asserts = 3
+proved = "第 3 個：本文原樣到對話行程"
+
+# ── 「結果不明」的回答 ──
+
+[[mutation]]
+id = "recorded-treated-as-repeated"
+how = "第一份（recorded）也當成重送記下"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''if (result.type === 'repeated') repeated ='''
+new = '''if (result.type !== 'stale') repeated ='''
+
+[[proof]]
+id = "t059"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 「結果不明」的回答 > recorded：拿到回條才轉送，本文原樣；對話行程的回應原樣回去"
+origin = "docs/internals/process-model.md:214"
+behavior = "第一份：拿到回條才轉送，對話行程的回應原樣回去"
+mutation = "recorded-treated-as-repeated"
+why = "對話行程回的 no_such_interrupt 被換成 interrupt_already_answered"
+at = "src/front-wire.test.ts:1241"
+asserts = 6
+proved = "第 4 個：回應原樣"
+
+[[mutation]]
+id = "repeated-not-forwarded"
+how = "重送的同一份直接回「已經有人答了」，不轉給對話行程"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+        if (result.type === 'repeated') repeated = answer.answers.map(({ choice }) => choice);
+'''
+new = '''
+        if (result.type === 'repeated') return alreadyAnswered(id, answer.answers.map(({ choice }) => choice));
+'''
+
+[[proof]]
+id = "t060"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 「結果不明」的回答 > repeated：也轉；對話行程收下就原樣回去"
+origin = "docs/internals/process-model.md:215"
+behavior = "跟記下的那份一樣也轉；對話行程收下就原樣回去"
+mutation = "repeated-not-forwarded"
+why = "客戶端拿到的是 interrupt_already_answered，不是對話行程收下的回應"
+at = "src/front-wire.test.ts:1249"
+asserts = 2
+proved = "第 1 個：回應原樣"
+
+[[mutation]]
+id = "repeated-gone-not-replaced"
+how = "重送而對話行程已經沒有那顆中斷時，漏了換成 interrupt_already_answered"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+    if (repeated !== undefined && (await interruptGone(response))) {
+      await response.body?.cancel();
+      return alreadyAnswered(id, repeated);
+    }
+'''
+new = ""
+
+[[proof]]
+id = "t061"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 「結果不明」的回答 > repeated 而對話行程已經沒有那顆中斷：換成 interrupt_already_answered，帶這份選擇"
+origin = "docs/internals/process-model.md:215"
+behavior = "重送而對話行程已經沒有那顆中斷：改回 interrupt_already_answered，帶這份選擇"
+mutation = "repeated-gone-not-replaced"
+why = "客戶端拿到 no_such_interrupt"
+at = "src/front-wire.test.ts:1256"
+asserts = 2
+proved = "第 1 個：換成 interrupt_already_answered"
+
+[[mutation]]
+id = "any-error-counts-as-gone"
+how = "對話行程回任何錯誤都當成「沒有那顆中斷」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''return body?.error === 'no_such_interrupt';'''
+new = "return body?.error !== undefined;"
+
+[[proof]]
+id = "t062"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 「結果不明」的回答 > repeated 而對話行程回別的錯：原樣回去"
+origin = "docs/internals/process-model.md:215"
+behavior = "只有對話行程沒有那顆中斷時才換；回別的錯原樣回去"
+mutation = "any-error-counts-as-gone"
+why = "invalid_argument 被換成 interrupt_already_answered"
+at = "src/front-wire.test.ts:1268"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "unreadable-counts-as-gone"
+how = "對話行程的回應讀不懂時當成「沒有那顆中斷」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+  } catch {
+    return false;
+  }
+}
+
+/** 收尾中'''
+new = '''
+  } catch {
+    return true;
+  }
+}
+
+/** 收尾中'''
+
+[[proof]]
+id = "t063"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 「結果不明」的回答 > repeated 而對話行程回的不是 JSON：原樣回去"
+origin = "docs/internals/process-model.md:215"
+behavior = "對話行程回的不是 JSON：原樣回去"
+mutation = "unreadable-counts-as-gone"
+why = "oops 被換成 interrupt_already_answered 的本文"
+at = "src/front-wire.test.ts:1280"
+asserts = 2
+proved = "第 2 個：回應原樣"
+
+[[mutation]]
+id = "answered-forwarded"
+how = "別的答案先到了也照轉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+        if (result.type === 'answered') return alreadyAnswered(id, result.choices);
+'''
+new = ""
+
+[[proof]]
+id = "t064"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 「結果不明」的回答 > answered：不轉送"
+origin = "docs/internals/process-model.md:216"
+behavior = "別的答案先到了（answered）：不轉，回 interrupt_already_answered"
+mutation = "answered-forwarded"
+why = "照轉了，客戶端拿到對話行程的空物件"
+at = "src/front-wire.test.ts:1294"
+feature = "answered"
+asserts = 2
+proved = "第 1 個：錯誤碼"
+
+[[mutation]]
+id = "stale-forwarded"
+how = "沒有這個問題也照轉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+        if (result.type === 'stale') return noSuchQuestion(id);
+'''
+new = ""
+
+[[proof]]
+id = "t065"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 「結果不明」的回答 > stale：不轉送"
+origin = "docs/internals/process-model.md:217"
+behavior = "沒有這個問題（stale）：不轉，回 no_such_interrupt"
+mutation = "stale-forwarded"
+why = "照轉了，客戶端拿到對話行程的空物件"
+at = "src/front-wire.test.ts:1294"
+feature = "stale"
+asserts = 2
+proved = "第 1 個：錯誤碼"
+
+[[mutation]]
+id = "ask-failure-forwarded"
+how = "問組合行程失敗時吞掉錯誤、照樣轉送"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+        return notRecorded(id, route.threadId, '選擇');
+'''
+new = ""
+
+[[proof]]
+id = "t066"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 「結果不明」的回答 > none：不轉送"
+origin = "docs/internals/process-model.md:219"
+behavior = "沒有可記的組合行程（none）：回可重試的錯，不轉送"
+mutation = "ask-failure-forwarded"
+why = "照轉了，客戶端拿到對話行程的空物件"
+at = "src/front-wire.test.ts:1294"
+feature = "none"
+asserts = 2
+proved = "第 1 個：錯誤碼"
+
+[[proof]]
+id = "t067"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 「結果不明」的回答 > 等回條時行程結束：回可重試的錯，不轉送"
+origin = "docs/internals/process-model.md:219"
+behavior = "問不到組合行程（等回條時行程結束）：回 unknown_error，不轉送"
+mutation = "ask-failure-forwarded"
+why = "照轉了，回的不是 unknown_error"
+at = "src/front-wire.test.ts:1303"
+asserts = 3
+proved = "第 2 個：錯誤碼"
+
+[[mutation]]
+id = "ask-abort-swallowed"
+how = "等回條時請求中止，照問不到回錯誤本文"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = '''
+        if (request.signal.aborted) throw error;
+        return notRecorded(id, route.threadId, '選擇');
+'''
+new = '''
+        return notRecorded(id, route.threadId, '選擇');
+'''
+
+[[proof]]
+id = "t068"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 「結果不明」的回答 > 等回條時請求中止：照中止的原因丟出去，不轉送"
+origin = "harness/apps/harness/src/supervisor-client.ts:209"
+behavior = "等回條時請求中止：照中止的原因拒絕"
+mutation = "ask-abort-swallowed"
+why = "handle 正常回了一份錯誤本文，沒有拋 client gone"
+at = "src/front-wire.test.ts:1312"
+asserts = 3
+proved = "第 2 個：照中止的原因拋"
+
+[[mutation]]
+id = "recording-off-answers-retryable"
+how = "沒開 recordApprovals 時回成「沒記下、請重試」"
+[[mutation.edits]]
+path = "harness/apps/harness/src/front-wire.ts"
+old = "return (await notYours()) ?? noSuchQuestion(id);"
+new = '''return (await notYours()) ?? notRecorded(id, route.threadId, '選擇');'''
+
+[[proof]]
+id = "t069"
+test = "ts:src/front-wire.test.ts > createFrontWireHandler 的核准 > 「結果不明」的回答 > 沒開 recordApprovals：回 no_such_interrupt，監督行程與對話行程都沒收到"
+origin = "harness/apps/harness/src/front-wire.ts:14"
+behavior = "沒開 recordApprovals 一律當沒有那一題：回 no_such_interrupt"
+mutation = "recording-off-answers-retryable"
+why = "回的是 unknown_error"
+at = "src/front-wire.test.ts:1321"
+asserts = 3
+proved = "第 1 個：錯誤碼"
