@@ -1207,3 +1207,361 @@ why = "行程以 0 結束，不是 70"
 at = "src/pair-leaf.process.test.ts:308"
 asserts = 2
 proved = "第 1 個：結束碼"
+
+# ── pair-leaf.test.ts ──
+
+[[mutation]]
+id = "pl-nosocket"
+how = "沒給路徑的早退寫成只擋空字串"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "if (socketPath === undefined) return;"
+new = "if (socketPath === '') return;"
+
+[[proof]]
+id = "p-pl-nosocket"
+test = "ts:src/pair-leaf.test.ts > 沒給 --pair-socket > 不呼叫 connect、不碰控制面、不結束"
+origin = "harness/apps/harness/src/pair-leaf.ts:4"
+behavior = "沒給 --pair-socket 就不連橋"
+mutation = "pl-nosocket"
+why = "undefined 走下去呼叫了 connect"
+at = "src/pair-leaf.test.ts:158"
+asserts = 3
+proved = "第 1 個：connect 沒被呼叫"
+
+[[mutation]]
+id = "pl-no-log-connect"
+how = "漏了把連線交給會話日誌"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "    options.sessionLog.connect(client);\n"
+new = ""
+
+[[proof]]
+id = "p-pl-logconnect"
+test = "ts:src/pair-leaf.test.ts > 會話日誌的橋（#2571） > 連上之後把連線交給會話日誌"
+origin = "harness/apps/harness/src/pair-leaf.ts:77"
+behavior = "連上橋之後把連線交給會話日誌"
+mutation = "pl-no-log-connect"
+why = "會話日誌沒拿到連線"
+at = "src/pair-leaf.test.ts:193"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-log-silent"
+how = "寫不了日誌就默默不接，不拋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "if (!isSessionLogClient(client)) throw new Error('這條橋不能寫會話日誌');\n    options.sessionLog.connect(client);"
+new = "if (isSessionLogClient(client)) options.sessionLog.connect(client);"
+
+[[proof]]
+id = "p-pl-logreject"
+test = "ts:src/pair-leaf.test.ts > 會話日誌的橋（#2571） > 連線寫不了日誌就拋，不靜默照跑"
+origin = "none"
+origin_note = "沒有註解或文件寫這一種拋錯；只有錯誤訊息與測試寫了"
+behavior = "連線寫不了日誌時拋錯，不靜默跳過"
+mutation = "pl-log-silent"
+why = "不拋了，rejects 拿到值"
+at = "src/pair-leaf.test.ts:199"
+asserts = 2
+proved = "第 1 個：拋出「不能寫會話日誌」"
+
+[[mutation]]
+id = "pl-approval-silent"
+how = "叫不了就默默不接核准，不拋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "if (!isSessionLogClient(client)) throw new Error('這條橋不能問核准');\n    options.approval.connect(client);"
+new = "if (isSessionLogClient(client)) options.approval.connect(client);"
+
+[[proof]]
+id = "p-pl-approval"
+test = "ts:src/pair-leaf.test.ts > 會話日誌的橋（#2571） > 要問核准而連線叫不了就拋，不靜默改在葉子判"
+origin = "none"
+origin_note = "沒有註解或文件寫這一種拋錯；只有錯誤訊息與測試寫了"
+behavior = "要問核准而連線叫不了時拋錯，不靜默改在葉子判"
+mutation = "pl-approval-silent"
+why = "不拋了，rejects 拿到值"
+at = "src/pair-leaf.test.ts:217"
+asserts = 2
+proved = "第 1 個：拋出「不能問核准」"
+
+[[mutation]]
+id = "pl-mcp-drop-options"
+how = "轉呼叫時漏了選項（取消訊號就傳不到）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "call.call(client, method, payload, callOptions),"
+new = "call.call(client, method, payload),"
+
+[[proof]]
+id = "p-pl-mcpargs"
+test = "ts:src/pair-leaf.test.ts > 會話日誌的橋（#2571） > 組合模式的 MCP：連上之後交出的連線照原樣轉 method、payload、選項給橋（#2699）"
+origin = "docs/internals/mcp-host.md:169"
+behavior = "交給 MCP 的連線把 method、payload、選項照原樣轉給橋"
+mutation = "pl-mcp-drop-options"
+why = "橋收到的參數少了 signal"
+at = "src/pair-leaf.test.ts:242"
+asserts = 4
+proved = "第 4 個：轉給橋的參數"
+
+[[mutation]]
+id = "pl-mcp-silent"
+how = "叫不了就默默不接 MCP，不拋"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "    if (call === undefined) throw new Error('這條橋不能叫 MCP');\n    options.mcp.connect({\n      call: (method, payload, callOptions) => call.call(client, method, payload, callOptions),\n    });"
+new = "    if (call !== undefined)\n      options.mcp.connect({\n        call: (method, payload, callOptions) => call.call(client, method, payload, callOptions),\n      });"
+
+[[proof]]
+id = "p-pl-mcpreject"
+test = "ts:src/pair-leaf.test.ts > 會話日誌的橋（#2571） > 要叫 MCP 而連線叫不了就拋，不靜默改由葉子直連"
+origin = "none"
+origin_note = "沒有註解或文件寫這一種拋錯；只有錯誤訊息與測試寫了"
+behavior = "要叫 MCP 而連線叫不了時拋錯，不靜默改由葉子直連"
+mutation = "pl-mcp-silent"
+why = "不拋了，rejects 拿到值"
+at = "src/pair-leaf.test.ts:258"
+asserts = 2
+proved = "第 1 個：拋出「不能叫 MCP」"
+
+[[mutation]]
+id = "pl-extra-method"
+how = "多登記了 report 這個 method"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "        [PAIR_ATTACH_METHOD]: async (payload) => {"
+new = "        [REPORT_METHOD]: async () => null,\n        [PAIR_ATTACH_METHOD]: async (payload) => {"
+
+[[proof]]
+id = "p-pl-register"
+test = "ts:src/pair-leaf.test.ts > 連線與登記 > 登記是空的 tools、hooks，只做 attach 這一個 method"
+origin = "docs/internals/process-model.md:174"
+behavior = "登記空的 tools、hooks，只做 attach 這一個 method"
+mutation = "pl-extra-method"
+why = "methods 多一個鍵"
+at = "src/pair-leaf.test.ts:269"
+asserts = 4
+proved = "第 4 個：只有 attach"
+
+[[mutation]]
+id = "pl-wrong-exit"
+how = "連不上時用了橋斷的結束碼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "await exit(BRIDGE_UNREACHABLE_EXIT_CODE);"
+new = "await exit(BRIDGE_LOST_EXIT_CODE);"
+
+[[proof]]
+id = "p-pl-unreachable"
+test = "ts:src/pair-leaf.test.ts > 連線與登記 > 連不上橋：記一行、以連不上的結束碼結束，不碰控制面"
+origin = "docs/internals/process-model.md:187"
+behavior = "連不上橋以連不上的結束碼 71 結束"
+mutation = "pl-wrong-exit"
+why = "結束碼是 70 不是 71"
+at = "src/pair-leaf.test.ts:274"
+asserts = 4
+proved = "第 1 個：結束碼"
+
+[[mutation]]
+id = "pl-rethrow-pairerr"
+how = "PairConnectError 被當成程式錯誤往外拋，沒走結束碼"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "  } catch (error: unknown) {\n    const detail ="
+new = "  } catch (error: unknown) {\n    if (error instanceof PairConnectError) throw error;\n    const detail ="
+
+[[proof]]
+id = "p-pl-pairerr"
+test = "ts:src/pair-leaf.test.ts > 連線與登記 > PairConnectError 也走同一條"
+origin = "docs/internals/process-model.md:187"
+behavior = "連線錯誤是 PairConnectError（對方不在）時也照連不上處理"
+mutation = "pl-rethrow-pairerr"
+why = "startPairLeaf 直接拋，rig 在第 291 行失敗，沒有以結束碼結束"
+at = "src/pair-leaf.test.ts:291"
+top = "src/pair-leaf.ts:178"
+at_note = "紅在呼叫本身：被守的就是「不拋、照連不上的路結束」"
+asserts = 1
+proved = "結束本身（rig 不拋）"
+
+[[mutation]]
+id = "pl-bound-shape"
+how = "result 沒帶 threadId，帶的是 true"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "return { bound: threadId };"
+new = "return { bound: true };"
+
+[[proof]]
+id = "p-pl-bound"
+test = "ts:src/pair-leaf.test.ts > attach > 綁完才回 result，帶 threadId"
+origin = "docs/internals/process-model.md:176"
+behavior = "attach 回的 result 帶 threadId"
+mutation = "pl-bound-shape"
+why = "result 是 {bound: true}"
+at = "src/pair-leaf.test.ts:299"
+asserts = 2
+proved = "第 1 個：result 帶 threadId"
+
+[[mutation]]
+id = "pl-empty-id"
+how = "空字串的 threadId 放行"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "typeof threadId === 'string' && threadId !== '' ? threadId : undefined"
+new = "typeof threadId === 'string' ? threadId : undefined"
+
+[[proof]]
+id = "p-pl-payload"
+test = "ts:src/pair-leaf.test.ts > attach > payload 不對就回錯、不綁"
+origin = "docs/internals/process-model.md:176"
+behavior = "threadId 不合格就回錯、不綁"
+mutation = "pl-empty-id"
+why = "最後一筆 {threadId: \"\"} 被綁了，rejects 拿到值"
+at = "src/pair-leaf.test.ts:306"
+rows = 6
+asserts = 2
+proved = "第 1 個，第 6 筆（空字串）"
+
+[[mutation]]
+id = "pl-lose-reason"
+how = "錯誤訊息換成籠統的，原因丟了"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "throw new Error(outcome.reason);"
+new = "throw new Error('綁定失敗');"
+
+[[proof]]
+id = "p-pl-refused"
+test = "ts:src/pair-leaf.test.ts > attach > 已綁別條 thread 被拒就回錯，帶原因"
+origin = "docs/internals/process-model.md:176"
+behavior = "bind 被拒時 attach 回錯，帶拒絕原因"
+mutation = "pl-lose-reason"
+why = "訊息裡沒有原因"
+at = "src/pair-leaf.test.ts:314"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-stop-first"
+how = "不分有沒有綁都先停准入"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "    if (!control.attached) {"
+new = "    control.stopAdmission();\n    if (!control.attached) {"
+
+[[proof]]
+id = "p-pl-cut-unattached"
+test = "ts:src/pair-leaf.test.ts > 橋斷了 > 還沒 attach：立刻結束，不停准入"
+origin = "docs/internals/process-model.md:184"
+behavior = "還沒 attach 成功時橋斷，立刻結束、不停准入"
+mutation = "pl-stop-first"
+why = "stopped 是 1"
+at = "src/pair-leaf.test.ts:324"
+asserts = 3
+proved = "第 2 個：不停准入"
+
+[[mutation]]
+id = "pl-attach-seen"
+how = "收到 attach 就當成已綁，沒等 bind 做完"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "  let client: PairLeafClient;\n"
+new = "  let attachSeen = false;\n  let client: PairLeafClient;\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "          const threadId = threadIdOf(payload);\n"
+new = "          attachSeen = true;\n          const threadId = threadIdOf(payload);\n"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "if (!control.attached) {"
+new = "if (!control.attached && !attachSeen) {"
+
+[[proof]]
+id = "p-pl-cut-midattach"
+test = "ts:src/pair-leaf.test.ts > 橋斷了 > attach 到一半（open 還在跑）也算還沒成功：立刻結束"
+origin = "docs/internals/process-model.md:184"
+behavior = "attach 還沒做完就橋斷，算還沒成功，立刻結束"
+mutation = "pl-attach-seen"
+why = "走到「已綁」那一支，假控制面不閒，advance(0) 時沒結束"
+at = "src/pair-leaf.test.ts:334"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "pl-no-stop"
+how = "漏了停收新的一輪"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "    control.stopAdmission();\n"
+new = ""
+
+[[proof]]
+id = "p-pl-cut-idle"
+test = "ts:src/pair-leaf.test.ts > 橋斷了 > 已綁且閒著：停准入後立刻結束"
+origin = "docs/internals/process-model.md:185"
+behavior = "已綁且閒著時橋斷，先停准入再結束"
+mutation = "pl-no-stop"
+why = "stopped 是 0"
+at = "src/pair-leaf.test.ts:343"
+asserts = 2
+proved = "第 1 個：停了准入"
+
+[[mutation]]
+id = "pl-tick-ignores-idle"
+how = "輪詢只看上限，沒看閒了沒"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "      if (control.isIdle()) {\n        log('[橋] 這一輪收完了，結束');"
+new = "      if (false) {\n        log('[橋] 這一輪收完了，結束');"
+
+[[proof]]
+id = "p-pl-cut-busy"
+test = "ts:src/pair-leaf.test.ts > 橋斷了 > 已綁、一輪進行中：停准入、不結束，這一輪收完（下一次查到閒）才結束"
+origin = "docs/internals/process-model.md:185"
+behavior = "一輪進行中等它收完才結束"
+mutation = "pl-tick-ignores-idle"
+why = "閒了下一次輪詢沒結束"
+at = "src/pair-leaf.test.ts:359"
+asserts = 6
+proved = "第 4 個：收完就結束"
+
+[[mutation]]
+id = "pl-cap-late"
+how = "上限的比較寫成大於，晚一個輪詢週期"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "if (waited >= graceMs) {"
+new = "if (waited > graceMs) {"
+
+[[proof]]
+id = "p-pl-cap"
+test = "ts:src/pair-leaf.test.ts > 橋斷了 > 上限到了這一輪還沒收完：強制結束"
+origin = "docs/internals/process-model.md:185"
+behavior = "到了上限還沒收完就強制結束"
+mutation = "pl-cap-late"
+why = "到上限那一刻沒結束"
+at = "src/pair-leaf.test.ts:370"
+asserts = 3
+proved = "第 2 個：到上限就結束"
+
+[[mutation]]
+id = "pl-local-counts"
+how = "漏了 local 的例外"
+[[mutation.edits]]
+path = "harness/apps/harness/src/pair-leaf.ts"
+old = "    if (disconnect.kind === 'local') return;\n"
+new = ""
+
+[[proof]]
+id = "p-pl-local"
+test = "ts:src/pair-leaf.test.ts > 橋斷了 > 自己關的連線（local）不算橋斷"
+origin = "harness/apps/harness/src/pair-leaf.ts:198"
+behavior = "自己關的連線不算橋斷"
+mutation = "pl-local-counts"
+why = "被當橋斷，過了上限強制結束"
+at = "src/pair-leaf.test.ts:379"
+asserts = 2
+proved = "第 1 個：沒結束"
