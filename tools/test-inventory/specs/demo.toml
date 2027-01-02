@@ -677,3 +677,25 @@ at = "tests/supervisor.rs:1824"
 top = "tests/supervisor.rs:461"
 asserts = 2
 proved = "第 1 個：先收的是 ro"
+
+# ── 規格改過，舊的紀錄為什麼不算 ──
+
+[[note]]
+run = "demo-0019"
+why = "改壞是把群組三個位元全放掉，0o770 也變成 0o700 一起放行，而規格沒說。換成只放掉讀與進入，只有 0o750 紅，見 demo-0033"
+
+[[note]]
+run = "demo-0027"
+why = "當時標無效候選；共同的行為改壞時它會紅，改標只有共同行為，改壞不變，重跑是 demo-0036"
+
+[[note]]
+run = "demo-0028"
+why = "同 demo-0027，重跑是 demo-0035"
+
+[[note]]
+run = "demo-0029"
+why = "結論不變，只把為什麼不確定寫清楚，改壞不變，重跑是 demo-0038"
+
+[[note]]
+run = "demo-0030"
+why = "同 demo-0029，重跑是 demo-0037"
