@@ -1501,7 +1501,7 @@ origin = "harness/native/sandbox-spawner/host/src/approval.rs:213"
 behavior = "照登記順序判；`tightenOnly` 取較嚴的，一樣嚴取後面的"
 mutation = "ap-equal-takes-earlier"
 why = "兩位一樣嚴的案例理由拿到前面那一位的"
-at = "host/tests/approval.rs:60"
+at = "host/tests/approval.rs:56"
 asserts = 2
 proved = "迴圈裡的比對斷言，第一筆一樣嚴的案例"
 rows = 25
@@ -1521,7 +1521,7 @@ origin = "harness/native/sandbox-spawner/host/src/approval.rs:3"
 behavior = "認不得的形狀整組不收"
 mutation = "ap-unknown-decision-passes"
 why = "決定認不得的規則組被收下"
-at = "host/tests/approval.rs:69"
+at = "host/tests/approval.rs:65"
 asserts = 2
 proved = "迴圈裡的斷言，決定認不得那一筆"
 rows = 13
@@ -1545,7 +1545,7 @@ origin = "harness/native/sandbox-spawner/host/src/approval.rs:238"
 behavior = "管道是 human 但問不到人時不問人就收掉，原因是沒有管道"
 mutation = "ap-unavailable-ignored"
 why = "政策是 Ask 時回「要問人」"
-at = "host/tests/approval.rs:87"
+at = "host/tests/approval.rs:82"
 asserts = 2
 proved = "`panic!`（該不問人就收掉）"
 rows = 2
@@ -1599,3 +1599,15 @@ why = "堆疊爆掉是整個測試行程當掉，不會紅在任何一個斷言�
 asserts = 1
 proved = "無：改壞後行程當掉，沒有斷言會紅"
 verdict = "uncertain"
+
+[[note]]
+run = "rs-02-0067"
+why = "紅在 82 行的 `panic!`，就是寫的那個檢查；規格寫成 87 是我沒查行號就數錯（87 不是任何斷言）"
+
+[[note]]
+run = "rs-02-0069"
+why = "紅在 56 行的迴圈比對，就是寫的那一個（訊息是「一樣嚴取後面」那一筆）；規格寫成 60 是我沒查行號就數錯"
+
+[[note]]
+run = "rs-02-0070"
+why = "紅在 65 行的 `is_err` 斷言，就是寫的那一個（訊息是「決定是 allow」）；規格寫成 69 是我沒查行號就數錯"
