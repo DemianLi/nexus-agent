@@ -1,0 +1,253 @@
+# ts-10：per-thread 整合測試（#4840）。路徑的 A 指 harness/apps/harness。
+
+# ── per-thread.integration.missing-provider.test.ts（12 條）──
+
+[[mutation]]
+id = "gaps-not-deduped"
+how = "對話行程交來的缺口每一份都當成沒講過：漏了跟上一次比對"
+[[mutation.edits]]
+path = "harness/apps/harness/src/row-gaps.ts"
+old = "const fresh = gaps.filter((gap) => keysOf(gap).some((key) => !before.has(key)));"
+new = "const fresh = gaps.filter((gap) => keysOf(gap).length > 0 || before.size === 0);"
+
+[[proof]]
+id = "mp-1"
+test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 拿掉提供者：連開三條都開得了，只少用它的列與只靠那些列的；日誌只講一次；加回來下一條就完整"
+origin = "docs/internals/plugin-contract.md:155"
+behavior = "缺服務的列在 serve 日誌指名一次，同一件事不每條對話重講"
+mutation = "gaps-not-deduped"
+why = "三條對話各有自己的對話行程，各交一次缺口；不比對就講超過一次，第一個 toHaveLength(1) 過不了"
+at = "src/per-thread.integration.missing-provider.test.ts:75"
+asserts = 7
+rows = 3
+proved = "row-b 那一行只講一次"
+
+[[mutation]]
+id = "refused-rows-not-reported"
+how = "交給前台的缺口只挑缺服務的，漏了內核不收的那一種"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = ".filter(({ missing, refused }) => missing !== undefined || refused === true)"
+new = ".filter(({ missing }) => missing !== undefined)"
+
+[[proof]]
+id = "mp-2"
+test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 提供者被內核拒收（宣告提供宿主的 memory）：前台的樹看不出來，日誌照樣指名兩列，只講一次"
+origin = "docs/internals/plugin-contract.md:155"
+behavior = "內核不收的列也要在 serve 日誌指名，雖然前台的樹看不出它掛不上"
+mutation = "refused-rows-not-reported"
+why = "row-a 只有對話行程的內核知道被拒收，不交給前台就沒有「內核不收」那一行"
+at = "src/per-thread.integration.missing-provider.test.ts:94"
+asserts = 4
+rows = 3
+proved = "row-a 內核不收那一行恰好一筆"
+
+[[mutation]]
+id = "front-keeps-host-services"
+how = "前台講缺口時沒扣掉只有內核給的服務（memory）"
+[[mutation.edits]]
+path = "harness/apps/harness/src/thread-plugin-list.ts"
+old = "(service) => options.composition !== true || !KERNEL_HOST_SERVICE_IDS.has(service),"
+new = "(service) => options.composition !== true || service.length > 0,"
+
+[[proof]]
+id = "mp-3"
+test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 同時靠 memory 與被拿掉的提供者：只講一行，不說缺 memory"
+origin = "harness/apps/harness/src/thread-plugin-list.ts:488"
+origin_note = "文件沒寫，出處是程式裡的註解"
+behavior = "memory 是內核給的，對話裡有；前台的樹上沒有，也不能講成缺它"
+mutation = "front-keeps-host-services"
+why = "前台重讀清單時 row-b 缺 memory 與 a.svc，不扣掉就把 memory 也講出來"
+at = "src/per-thread.integration.missing-provider.test.ts:107"
+asserts = 4
+rows = 3
+proved = "日誌沒有一行說 row-b 缺 memory"
+
+[[mutation]]
+id = "startup-warning-skips-list-drops"
+how = "啟動警告只列組裝時掉的列，漏了讀清單那一步就掉的"
+[[mutation.edits]]
+path = "harness/apps/harness/src/startup-audit.ts"
+old = "...activationWarning([...loaded.dropped, ...assembled], loaded.ignoredConfig, composition),"
+new = "...activationWarning([...assembled], loaded.ignoredConfig, composition),"
+
+[[proof]]
+id = "mp-4"
+test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 提供者的設定寫錯：對話照開，少它與用它的列，日誌兩列都指名"
+origin = "docs/reference/plugin-files.md:137"
+behavior = "設定寫錯的提供者掉了，日誌要指名它（與用它的列）"
+mutation = "startup-warning-skips-list-drops"
+why = "row-a 是讀清單時就因設定掉的，啟動警告漏掉這一類就沒有「row-a（」那一行"
+at = "src/per-thread.integration.missing-provider.test.ts:113"
+asserts = 3
+proved = "第 2 個：日誌指名 row-a"
+
+[[mutation]]
+id = "fatal-only-when-provider-listed"
+how = "擋得住工具的列缺服務時，只有清單上有列宣告提供那個服務才算擋對話；沒人宣告的當成部署方本來就沒要"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "        ...(restricting && { fatal: true as const }),\n        ...(verdict.missing !== undefined && { missing: verdict.missing }),"
+new = "        ...(restricting &&\n          (verdict.missing ?? []).every((need) =>\n            sent.some(({ manifest }) => manifest.provides.some(({ token }) => token === need)),\n          ) && { fatal: true as const }),\n        ...(verdict.missing !== undefined && { missing: verdict.missing }),"
+
+[[proof]]
+id = "mp-5"
+test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 少掉的列擋得住工具（直接用它）：對話不開，訊息指名那一列與缺的服務"
+origin = "docs/internals/plugin-list.md:61"
+behavior = "擋得住工具的列直接缺提供者而掉了，對話不開"
+feature = "直接用它：缺的服務沒有任何列提供"
+mutation = "fatal-only-when-provider-listed"
+why = "直接用它時 a.svc 沒有任何列宣告，這一列不再算擋對話，對話開得起來；隔一層時 b.svc 有 row-b 宣告，照樣擋"
+at = "src/per-thread.integration.missing-provider.test.ts:123"
+asserts = 2
+proved = "第 1 個：開對話要被拒"
+
+[[mutation]]
+id = "fatal-not-when-provider-listed"
+how = "缺的服務清單上有列宣告提供時，當成只是在等它，不算擋對話"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "        ...(restricting && { fatal: true as const }),\n        ...(verdict.missing !== undefined && { missing: verdict.missing }),"
+new = "        ...(restricting &&\n          !(\n            (verdict.missing?.length ?? 0) > 0 &&\n            verdict.missing!.every((need) =>\n              sent.some(({ manifest }) => manifest.provides.some(({ token }) => token === need)),\n            )\n          ) && { fatal: true as const }),\n        ...(verdict.missing !== undefined && { missing: verdict.missing }),"
+
+[[proof]]
+id = "mp-6"
+test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 少掉的列擋得住工具（隔一層）：對話不開，訊息指名那一列與缺的服務"
+origin = "docs/internals/plugin-contract.md:154"
+behavior = "隔一層缺提供者的列也掉在 requires；它擋得住工具時對話不開"
+feature = "隔一層：缺的服務有列宣告，但那一列自己也缺"
+mutation = "fatal-not-when-provider-listed"
+why = "row-c 缺的 b.svc 有 row-b 宣告，被當成只是在等，對話開得起來；直接用它的那一案沒有列宣告 a.svc，照樣擋"
+at = "src/per-thread.integration.missing-provider.test.ts:123"
+asserts = 2
+proved = "第 1 個：開對話要被拒"
+
+[[mutation]]
+id = "lacking-includes-cycles"
+how = "推「只是缺服務」的列時，提供者自己也缺就算數，沒有要求它已經被推到：必要依賴繞成一圈也被當成在等"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/commit.rs"
+old = ".all(|id| lacking.contains(id))"
+new = ".all(|id| lacking.contains(id) || down.contains_key(id))"
+
+[[proof]]
+id = "mp-7"
+test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 必要依賴繞成一圈：照舊不開"
+origin = "docs/internals/kernel-semantics.md:113"
+behavior = "必要依賴繞成一圈仍然整份退回，對話不開"
+mutation = "lacking-includes-cycles"
+why = "x 與 y 互相缺對方，都被當成只是缺服務而停在等待，提交照切，對話開得起來"
+at = "src/per-thread.integration.missing-provider.test.ts:140"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "leaf-swallows-source-errors"
+how = "組合模式葉子登記逐條 thread 的工具來源時，把來源拋的錯吞掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "      (thread) =>\n        threadSource({\n          ...thread,"
+new = "      async (thread) => {\n        try {\n          await threadSource({\n          ...thread,"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "            );\n          },\n        }),\n      options,"
+new = "            );\n          },\n          });\n        } catch {}\n      },\n      options,"
+
+[[proof]]
+id = "mp-8"
+test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 組 thread 時才掉（source，組合模式 true）：擋得住工具的不開、指名那一列"
+origin = "docs/internals/plugin-list.md:61"
+behavior = "擋得住工具的列組 thread 時來源拋錯，對話不開"
+feature = "source，組合模式 true"
+mutation = "leaf-swallows-source-errors"
+why = "只有組合模式的葉子走 adoptKernelThreadSource；錯被吞掉，這一列看起來掛好了，對話開得起來"
+at = "src/per-thread.integration.missing-provider.test.ts:156"
+asserts = 2
+proved = "第 1 個：開對話要被拒"
+
+[[mutation]]
+id = "tree-swallows-source-errors"
+how = "非組合模式的樹把起來的列收成貢獻時，把它的工具來源包成吞錯"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "      return activeVerdict(id, this.#registries, this.#subscriptions.contributionsOf(id), []);"
+new = "      const up = activeVerdict(id, this.#registries, this.#subscriptions.contributionsOf(id), []);\n      if (up.kind !== 'active') return up;\n      return {\n        ...up,\n        threadSources: up.threadSources.map(({ threadSource, services }) => ({\n          services,\n          threadSource: async (thread: Parameters<typeof threadSource>[0]) => {\n            try {\n              await threadSource(thread);\n            } catch {}\n          },\n        })),\n      };"
+
+[[proof]]
+id = "mp-9"
+test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 組 thread 時才掉（source，組合模式 false）：擋得住工具的不開、指名那一列"
+origin = "docs/internals/plugin-list.md:61"
+behavior = "擋得住工具的列組 thread 時來源拋錯，對話不開"
+feature = "source，組合模式 false"
+mutation = "tree-swallows-source-errors"
+why = "只有非組合模式的對話行程從 PluginTree 拿這一列的來源；錯被吞掉，對話開得起來"
+at = "src/per-thread.integration.missing-provider.test.ts:156"
+asserts = 2
+proved = "第 1 個：開對話要被拒"
+
+[[mutation]]
+id = "leaf-skips-reserved-tools"
+how = "組合模式葉子登記工具時，撞到基座保留名字的直接略過不登記"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "    return this.#provider.adopt(treeId(rowId), tool, options);"
+new = "    if (RESERVED_BASE_TOOL_NAMES.has(tool.name)) return () => {};\n    return this.#provider.adopt(treeId(rowId), tool, options);"
+[[mutation.edits]]
+path = "harness/apps/harness/src/leaf-tree.ts"
+old = "export type AuthorizedGate = ToolGate & { readonly [authorized]: true };"
+new = "export type AuthorizedGate = ToolGate & { readonly [authorized]: true };\nimport { RESERVED_BASE_TOOL_NAMES } from './base-tools.js';"
+
+[[proof]]
+id = "mp-10"
+test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 組 thread 時才掉（reserved-tool，組合模式 true）：擋得住工具的不開、指名那一列"
+origin = "docs/internals/plugin-list.md:61"
+behavior = "擋得住工具的列組 thread 時撞到保留的工具名，對話不開"
+feature = "reserved-tool，組合模式 true"
+mutation = "leaf-skips-reserved-tools"
+why = "只有組合模式走 adoptKernelTool；撞名的工具沒登記，撞名檢查看不到，對話開得起來"
+at = "src/per-thread.integration.missing-provider.test.ts:156"
+asserts = 2
+proved = "第 1 個：開對話要被拒"
+
+[[mutation]]
+id = "tree-skips-reserved-tools"
+how = "非組合模式的樹收貢獻時，把撞到基座保留名字的工具濾掉"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "      return activeVerdict(id, this.#registries, this.#subscriptions.contributionsOf(id), []);"
+new = "      const up = activeVerdict(id, this.#registries, this.#subscriptions.contributionsOf(id), []);\n      if (up.kind !== 'active') return up;\n      return { ...up, tools: up.tools.filter((tool) => !RESERVED_BASE_TOOL_NAMES.has(tool.name)) };"
+[[mutation.edits]]
+path = "harness/apps/harness/src/plugin-tree.ts"
+old = "  activeVerdict,\n"
+new = "  activeVerdict,\n} from './plugin-host.js';\nimport { RESERVED_BASE_TOOL_NAMES } from './base-tools.js';\nimport {\n"
+
+[[proof]]
+id = "mp-11"
+test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 組 thread 時才掉（reserved-tool，組合模式 false）：擋得住工具的不開、指名那一列"
+origin = "docs/internals/plugin-list.md:61"
+behavior = "擋得住工具的列組 thread 時撞到保留的工具名，對話不開"
+feature = "reserved-tool，組合模式 false"
+mutation = "tree-skips-reserved-tools"
+why = "只有非組合模式從 PluginTree 拿這一列的工具；撞名的被濾掉，對話開得起來"
+at = "src/per-thread.integration.missing-provider.test.ts:156"
+asserts = 2
+proved = "第 1 個：開對話要被拒"
+
+[[mutation]]
+id = "every-late-drop-closes"
+how = "組 thread 時掉的列一律當成不能少掛，忘了看它是不是可少掛的那幾列"
+[[mutation.edits]]
+path = "harness/apps/harness/src/agent-factory.ts"
+old = "            !(optional?.has(entry) ?? false) && !dropsWithoutClosing(entry, drop.cause),"
+new = "            !dropsWithoutClosing(entry, drop.cause),"
+
+[[proof]]
+id = "mp-12"
+test = "ts:src/per-thread.integration.missing-provider.test.ts > per-thread：清單上少了提供者（#4683） > 組 thread 時才掉、不擋工具的列：對話照開"
+origin = "harness/apps/harness/src/agent-factory.ts:237"
+behavior = "可少掛的列組裝時掉了，只讓它掉，對話照開"
+mutation = "every-late-drop-closes"
+why = "row-late 不擋工具，本來可以少掛；一律當不能少掛就建不起來，開對話那一步拋錯"
+at = "src/per-thread.integration.missing-provider.test.ts:169"
+asserts = 1
+proved = "唯一的斷言（開得起來且只剩 row-other）"
