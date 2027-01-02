@@ -755,24 +755,24 @@ why = "在 PluginTree.dispose 裡回報，serve 正常關機時這條路沒有�
 # ── per-thread.integration.serve-echo-on-tree.test.ts（6 條）──
 
 [[mutation]]
-id = "threads-keep-startup-entry"
-how = "啟動清單上開著的列，之後每條 thread 都沿用啟動時那一顆：停用與改設定要重啟才生效"
+id = "first-composed-list-reused"
+how = "清單的疊合結果只算一次、之後一直沿用：每個行程停在它啟動時讀到的那一版"
 [[mutation.edits]]
-path = "harness/apps/harness/src/thread-plugin-list.ts"
-old = "        const key = rowKey(loaded, row.id);\n        if (!stillKnownAssembly(loaded, key)) return entry;"
-new = "        const first = startup.plugins.find((other) => startup.rows.get(other)?.id === row.id);\n        if (first !== undefined && first.disabled !== true) {\n          rows.set(first, row);\n          return first;\n        }\n        if (entry.disabled === true) return entry;\n        const key = rowKey(loaded, row.id);\n        if (!stillKnownAssembly(loaded, key)) return entry;"
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "  const composed = composeEntriesWithReport(sources);\n  const { report, source, acceptedSeq } = composed;"
+new = "  const composed = (firstComposed ??= composeEntriesWithReport(sources));\n  const { report, source, acceptedSeq } = composed;"
 [[mutation.edits]]
-path = "harness/apps/harness/src/thread-plugin-list.ts"
-old = "if (row === undefined || entry.disabled === true) return entry;\n"
-new = "if (row === undefined) return entry;\n"
+path = "harness/apps/harness/src/plugin-config.ts"
+old = "async function loadPluginConfigOnce("
+new = "let firstComposed: ReturnType<typeof composeEntriesWithReport> | undefined;\n\nasync function loadPluginConfigOnce("
 
 [[mutation]]
-id = "config-reset-keeps-override"
-how = "折紀錄時 config-reset 沒把那一列的覆蓋設定拿掉"
+id = "config-reset-not-written"
+how = "寫入口的 config-reset 沒有寫進紀錄"
 [[mutation.edits]]
-path = "harness/apps/harness/src/plugin-journal.ts"
-old = "          Reflect.deleteProperty(patch, 'config');\n"
-new = "          if (index < 0) Reflect.deleteProperty(patch, 'config');\n"
+path = "harness/apps/harness/src/plugin-change.ts"
+old = "        return body;\n"
+new = "        return body.op === 'config-reset' ? undefined : body;\n"
 
 [[mutation]]
 id = "startup-drops-stay-dropped"
@@ -795,8 +795,8 @@ id = "ee-e"
 test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > E：寫入口停用 echo，serve 的下一條 thread 沒有它，啟用就回來 > 紀錄 +1 行、出貨檔位元組不變；寫入之後立刻開的 thread 就看到新狀態"
 origin = "docs/internals/plugin-contract.md:130"
 behavior = "寫入口停用之後立刻開的下一條 thread 就沒有那顆插件"
-mutation = "threads-keep-startup-entry"
-why = "預熱的行程啟動時 echo 還開著，沿用那一顆，b 仍叫得到"
+mutation = "first-composed-list-reused"
+why = "b 的預熱行程啟動時 echo 還開著，停用之後沿用舊的疊合結果，echo 仍叫得到"
 at = "src/per-thread.integration.serve-echo-on-tree.test.ts:131"
 asserts = 8
 proved = "停用後下一條 thread 沒有 echo"
@@ -806,8 +806,8 @@ id = "ee-f"
 test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > F：改前綴，serve 的下一條 thread 是新值 > 改了就是新值、還原就回舊值；寫入之後立刻開的 thread 就看到"
 origin = "docs/internals/plugin-contract.md:130"
 behavior = "設定改了，下一條 thread 看到新值"
-mutation = "threads-keep-startup-entry"
-why = "預熱的行程啟動時是舊前綴，沿用那一顆，b 回的是舊值"
+mutation = "first-composed-list-reused"
+why = "b 的預熱行程停在舊前綴，回的是舊值"
 at = "src/per-thread.integration.serve-echo-on-tree.test.ts:149"
 asserts = 3
 proved = "第 2 個：b 看到新前綴"
@@ -830,8 +830,8 @@ test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > C：echo 在�
 origin = "harness/apps/harness/src/thread-plugin-list.ts:25"
 origin_note = "文件沒寫，出處是程式的檔頭"
 behavior = "還原成繼承值也算宣告改了，下一條 thread 重試"
-mutation = "config-reset-keeps-override"
-why = "config-reset 沒拿掉壞的覆蓋，宣告沒變，echo 回不來"
+mutation = "config-reset-not-written"
+why = "紀錄裡壞的覆蓋沒被拿掉，b 仍然沒有 echo"
 at = "src/per-thread.integration.serve-echo-on-tree.test.ts:209"
 asserts = 2
 proved = "第 2 個：b 叫得到 echo"
@@ -842,8 +842,8 @@ test = "ts:src/per-thread.integration.serve-echo-on-tree.test.ts > C：echo 在�
 origin = "harness/apps/harness/src/thread-plugin-list.ts:25"
 origin_note = "文件沒寫，出處是程式的檔頭"
 behavior = "試組在 apply 掉的列，宣告改了之後下一條 thread 重試"
-mutation = "threads-keep-startup-entry"
-why = "預熱的行程啟動時讀到的是壞的設定，沿用那一顆，b 組裝時照樣掉、叫不到"
+mutation = "first-composed-list-reused"
+why = "b 的預熱行程停在壞的設定，組裝時照樣掉、叫不到"
 at = "src/per-thread.integration.serve-echo-on-tree.test.ts:259"
 asserts = 11
 proved = "改宣告後 b 叫得到"
@@ -857,6 +857,7 @@ mutation = "contract-message-loses-reason"
 why = "訊息不帶服務與版本，正規式對不上"
 at = "src/per-thread.integration.serve-echo-on-tree.test.ts:299"
 asserts = 2
+literal_note = "「契約不相容」是改壞塞的籠統訊息，測試裡的同樣字樣在標題；它拿掉的是訊息裡的服務名與版本，任何列的契約掉列都一樣"
 proved = "第 1 個：日誌指名原因"
 
 [[note]]
@@ -874,3 +875,23 @@ why = "直接回啟動那份清單，第一條對話就叫不到 echo（紅在 1
 [[note]]
 run = "ts-10-0053"
 why = "同 ts-10-0052：紅在 147，改之前的斷言。換改壞"
+
+[[note]]
+run = "ts-10-0048"
+why = "結論不變，改壞多了測試標題裡也有的字面值而沒寫 literal_note，補上重跑"
+
+[[note]]
+run = "ts-10-0054"
+why = "fold 裡不拿掉覆蓋，寫入口自己也走同一個 fold，config-reset 當場被拒，紅在 208 呼叫寫入口那一步。換成寫入口不寫這一筆"
+
+[[note]]
+run = "ts-10-0055"
+why = "沿用啟動那一顆條目的改壞讓第一條對話就沒有 echo（同 ts-10-0056），這一條的紅不能算是它要的原因。換成沿用第一次的疊合結果"
+
+[[note]]
+run = "ts-10-0056"
+why = "沿用啟動那一顆條目：那一顆沒有接到這棵樹上，第一條對話就叫不到 echo，紅在 121。換成沿用第一次的疊合結果"
+
+[[note]]
+run = "ts-10-0057"
+why = "同 ts-10-0056，紅在 147"
