@@ -20,6 +20,7 @@ why = "解出來的 Args 多了寬限期，跟預期的整個結構不等"
 at = "host/src/host/mod.rs:895"
 asserts = 1
 proved = "唯一的斷言"
+origin_note = "出處寫這兩個旗標只有某些起法會帶；「沒帶就是 None」是由此推得，文件沒有逐字寫"
 
 [[mutation]]
 id = "mod-grace-read-as-seconds"
@@ -32,13 +33,14 @@ new = "mcp_stop_grace = Some(Duration::from_secs(ms));"
 [[proof]]
 id = "mod-2"
 test = "rs:host/src/lib.rs > host::tests::the_macos_flags_are_parsed"
-origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:9"
+origin = "harness/native/sandbox-spawner/host/src/host/mod.rs:6"
 behavior = "`--mcp-groups-file` 的值是路徑，`--mcp-stop-grace-ms` 的值是毫秒數"
 mutation = "mod-grace-read-as-seconds"
 why = "500 變成 500 秒，跟 500 毫秒不等"
 at = "host/src/host/mod.rs:925"
 asserts = 2
 proved = "第 2 個斷言（寬限期是 500 毫秒）"
+origin_note = "出處是用法那一行：旗標收 `<檔>` 與 `<毫秒>`"
 
 [[mutation]]
 id = "mod-grace-nonnumber-is-zero"
@@ -60,6 +62,7 @@ why = "`soon` 被當成 0，`parse` 成功，`is_err` 不成立"
 at = "host/src/host/mod.rs:930"
 asserts = 2
 proved = "第 1 個斷言（值是 soon）"
+origin_note = "出處寫「2 是參數不對」；用法行寫值是 `<毫秒>`，沒有逐字寫非數字怎麼辦"
 
 [[mutation]]
 id = "mod-raise-only-when-smaller"
@@ -219,6 +222,7 @@ at = "host/src/host/plugins.rs:176"
 at_note = "測試用 `panic!` 當「build 要收下」的斷言"
 asserts = 6
 proved = "第 1 個案例第 1 列的「mcp 插件收這份設定」"
+rows = 9
 
 [[mutation]]
 id = "plugins-intercept-not-special"
@@ -284,7 +288,7 @@ behavior = "列保留自己的 config 與 disabled"
 mutation = "plugins-disabled-dropped"
 why = "第 2 列寫了 `disabled: true`，解出來是 false"
 at = "host/src/host/plugins.rs:150"
-asserts = 6
+asserts = 7
 proved = "第 5 個斷言（第 2 列是 disabled）"
 
 [[mutation]]
@@ -388,7 +392,7 @@ new = '''
 [[proof]]
 id = "hp-4"
 test = "rs:host/src/lib.rs > host_protocol::tests::a_rejection_without_a_known_code_does_not_decode"
-origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:85"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:246"
 behavior = "認不得的拒絕碼不猜成其中一種，整框解不開"
 mutation = "hp-unknown-code-retry"
 why = "`later` 被解成 RetryLater，`is_err` 不成立"
@@ -396,6 +400,7 @@ at = "host/src/host_protocol.rs:520"
 asserts = 1
 proved = "第 1 筆（code 是 later）"
 rows = 3
+origin_note = "出處寫解不開要回 DecodeError；「拒絕碼認不得時不猜成其中一種」只有測試上方的註解寫"
 
 [[proof]]
 id = "hp-5"
@@ -406,6 +411,7 @@ why = "取後者整個是 `serde_json` 解進 Map 時做的，`json::parse` 與 
 asserts = 2
 proved = "無：產品沒有可改壞的地方"
 verdict = "uncertain"
+rows = 1
 
 [[mutation]]
 id = "hp-limit-counts-header"
@@ -488,7 +494,7 @@ new = '''ErrorCode::Denied => "service_error",'''
 [[proof]]
 id = "hp-9"
 test = "rs:host/src/lib.rs > host_protocol::tests::every_error_code_round_trips"
-origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:36"
+origin = "harness/native/sandbox-spawner/host/src/host_protocol.rs:53"
 behavior = "每個錯誤碼寫出去再解回來是自己"
 mutation = "hp-denied-name"
 why = "Denied 寫成 service_error，解回來是 ServiceError"
@@ -496,6 +502,7 @@ at = "host/src/host_protocol.rs:574"
 asserts = 2
 proved = "迴圈裡的斷言，Denied 那一筆"
 rows = 8
+origin_note = "出處寫錯誤碼的清單跟向量檔相同；「寫出去解得回自己」沒有另外寫"
 
 [[mutation]]
 id = "hp-missing-type-panics"
@@ -519,6 +526,7 @@ top = "host/src/host_protocol.rs:175"
 at_note = "這條測的就是不 panic：紅在呼叫解碼的那一行，panic 在產品裡"
 
 # ── host/src/json.rs（7 條）──
+rows = 41
 
 [[mutation]]
 id = "js-debug-strings"
@@ -591,6 +599,7 @@ why = "寫出來是插入順序 é、z、A…"
 at = "host/src/json.rs:147"
 asserts = 1
 proved = "唯一的斷言"
+rows = 6
 
 [[proof]]
 id = "js-4"
@@ -665,7 +674,7 @@ behavior = "帶小數點的是浮點數，不當整數；整數原樣留著"
 mutation = "js-whole-floats-to-int"
 why = "`1.0` 變成整數 1，`as_u64` 拿得到值"
 at = "host/src/json.rs:208"
-asserts = 7
+asserts = 6
 proved = "第 3 個斷言（1.0 不算整數）"
 
 [[note]]
@@ -844,6 +853,7 @@ why = "取後者整個是 `serde_json` 解進 Map 時做的，`decode` 拿到的
 asserts = 2
 proved = "無：產品沒有可改壞的地方"
 verdict = "uncertain"
+rows = 2
 
 [[mutation]]
 id = "pp-limit-counts-header"
@@ -947,7 +957,7 @@ behavior = "最大的一塊不管怎麼跳脫都放得進一框"
 mutation = "pp-frame-too-small"
 why = "全是控制字元的最大塊編出來約 768 KiB，超過 512 KiB"
 at = "host/src/pair_protocol.rs:663"
-asserts = 5
+asserts = 4
 proved = "迴圈裡第 1 個斷言，控制字元那一筆"
 rows = 5
 
@@ -1002,10 +1012,11 @@ behavior = "外來輸入解不開回錯，不 panic"
 mutation = "pp-missing-type-panics"
 why = "位元翻轉把 `type` 鍵改名後解碼 panic"
 at = "host/src/pair_protocol.rs:704"
-asserts = 3
+asserts = 2
 proved = "「解碼不 panic」"
 top = "host/src/pair_protocol.rs:318"
 at_note = "這條測的就是不 panic：紅在呼叫解碼的那一行，panic 在產品裡"
+rows = 78
 
 [[proof]]
 id = "pp-12b"
@@ -1015,10 +1026,11 @@ behavior = "外來輸入解不開回錯，不 panic"
 mutation = "pp-chunk-unwrap"
 why = "塊的 payload 不是字串時解碼 panic"
 at = "host/src/pair_protocol.rs:704"
-asserts = 3
+asserts = 2
 proved = "「解碼不 panic」"
 top = "host/src/pair_protocol.rs:367"
 at_note = "這條測的就是不 panic：紅在呼叫解碼的那一行，panic 在產品裡"
+rows = 78
 
 [[proof]]
 id = "pp-12c"
@@ -1028,10 +1040,11 @@ behavior = "外來輸入解不開回錯，不 panic"
 mutation = "pp-side-unreachable"
 why = "位元翻轉改到 `side` 的值時解碼 panic"
 at = "host/src/pair_protocol.rs:704"
-asserts = 3
+asserts = 2
 proved = "「解碼不 panic」"
 top = "host/src/pair_protocol.rs:269"
 at_note = "這條測的就是不 panic：紅在呼叫解碼的那一行，panic 在產品裡"
+rows = 78
 
 [[note]]
 run = "rs-02-0037"
@@ -1089,14 +1102,14 @@ new = '''
 [[proof]]
 id = "pair-2"
 test = "rs:host/src/lib.rs > pair::tests::another_uid_and_an_unreadable_peer_are_refused_for_different_reasons"
-origin = "harness/native/sandbox-spawner/host/src/pair.rs:288"
+origin = "harness/native/sandbox-spawner/host/src/pair.rs:972"
 behavior = "拒絕理由分得出 uid 不同與讀不到身分；uid 先看"
 mutation = "pair-pid-first"
 why = "別的 uid 又沒有 pid 時理由變成「讀不到身分」"
 at = "host/src/pair.rs:973"
 asserts = 5
 proved = "第 3 個斷言（uid 先看）"
-origin_note = "出處那行只說理由要寫出來；「uid 先看」只有測試裡的註解寫"
+origin_note = "文件沒寫「uid 先看」，只有測試裡這行註解寫"
 
 # ── host/src/peer.rs（2 條） ──
 
@@ -1181,7 +1194,7 @@ behavior = "收的語法同讀方的 `JSON.parse`"
 mutation = "scan-raw-control"
 why = "字串裡有控制字元的行，掃描器收下而參照解析器不收"
 at = "host/src/session_log/scan.rs:377"
-asserts = 9
+asserts = 8
 proved = "迴圈裡的比對斷言"
 rows = 18
 
@@ -1217,7 +1230,7 @@ new = '''id: text(&data, "interruptId").unwrap_or_default(),'''
 [[proof]]
 id = "trace-2"
 test = "rs:host/src/lib.rs > session_log::trace::tests::a_line_without_a_field_it_needs_is_ignored"
-origin = "harness/native/sandbox-spawner/host/src/session_log/trace.rs:1"
+origin = "none"
 behavior = "要用的欄位少了，整行忽略"
 mutation = "trace-raised-id-default"
 why = "少了 `interruptId` 仍回事件"
@@ -1225,7 +1238,7 @@ at = "host/src/session_log/trace.rs:281"
 asserts = 5
 proved = "迴圈裡第 3 個斷言，`interrupt/raised` 那一筆"
 rows = 6
-origin_note = "文件與檔頭只寫「其餘的種類一律 None」，沒有寫少欄位怎麼辦"
+origin_note = "檔頭只寫「其餘的種類一律 None」，沒有寫欄位少了怎麼辦；文件與註解沒找到"
 
 [[mutation]]
 id = "trace-once-is-repeated"
@@ -1247,6 +1260,7 @@ asserts = 9
 proved = "第 1 個斷言（tool_calls）"
 
 # ── host/src/session_log/writer.rs（3 條） ──
+rows = 2
 
 [[mutation]]
 id = "writer-no-truncate"
@@ -1423,7 +1437,7 @@ at_note = "這一行呼叫 `assert_flags`，要驗的斷言在那個輔助函式
 [[proof]]
 id = "wake-2"
 test = "rs:host/src/lib.rs > wake::tests::叫醒之後可讀_讀乾淨就不可讀"
-origin = "harness/native/sandbox-spawner/host/src/wake.rs:4"
+origin = "harness/native/sandbox-spawner/host/src/wake.rs:47"
 behavior = "`wake` 之後讀端可讀，`drain` 之後不可讀"
 mutation = "wake-writes-nothing"
 why = "叫醒之後仍不可讀"
@@ -1754,6 +1768,7 @@ why = "結束碼是 2"
 at = "host/tests/composition.rs:344"
 asserts = 2
 proved = "第 1 個斷言（結束碼）"
+origin_note = "出處那行的 1 只寫「綁不了 socket」；控制通道接不起來也回 1，只在程式裡"
 
 [[mutation]]
 id = "c-ready-on-hello"
@@ -2195,6 +2210,7 @@ why = "那條管線的寫端會擋"
 at = "host/tests/composition.rs:594"
 asserts = 5
 proved = "第 2 個斷言（管線非阻塞），寫端那個 fd"
+rows = 7
 
 [[mutation]]
 id = "c-partial-write-prefix"
@@ -2290,7 +2306,7 @@ behavior = "一邊斷之前送出、還沒讀的照樣轉給另一邊"
 mutation = "c-leaf-gone-drops-response"
 why = "回應被丟掉"
 at = "host/tests/composition.rs:736"
-asserts = 1
+asserts = 2
 proved = "唯一在測試本體的 `response` 斷言"
 
 [[mutation]]
@@ -2364,6 +2380,7 @@ at = "host/tests/composition.rs:874"
 asserts = 3
 proved = "第 2 個斷言（回覆時磁碟上的內容）"
 at_note = "紅在這行的 `unwrap`（檔還不在）或比對：兩者都是「回覆到了、磁碟上沒有」"
+rows = 3
 
 [[mutation]]
 id = "c-disconnect-drops-buffer"
@@ -2400,13 +2417,15 @@ new = "if prefix.events <= *events {"
 [[proof]]
 id = "c34"
 test = "rs:host/tests/composition.rs > resume_refuses_a_different_event_count_and_names_stay_under_the_root"
-origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:613"
+origin = "none"
 behavior = "磁碟上的顆數和葉子讀到的不一樣就拒絕接回"
 mutation = "c-resume-count-lenient"
 why = "磁碟 0 顆、葉子說 1 顆也接得上"
 at = "host/tests/composition.rs:924"
-asserts = 4
+asserts = 6
 proved = "第 1 個斷言（顆數不同要拒絕）"
+origin_note = "拒絕的理由字串寫在產品碼裡（log_port.rs 的 `open`），沒有文件或註解寫這個行為"
+rows = 4
 
 [[mutation]]
 id = "c-closer-waits"
@@ -2452,7 +2471,7 @@ behavior = "寫失敗時行留著，flush 重試寫進去"
 mutation = "c-failed-lines-dropped"
 why = "丟掉之後序號接不上，`log_flush` 回錯"
 at = "host/tests/composition.rs:987"
-asserts = 8
+asserts = 9
 proved = "`log_flush` 要成功那個 `unwrap`"
 at_note = "`unwrap` 就是「留著的行 flush 得出去」的檢查"
 
@@ -2539,6 +2558,7 @@ why = "`cause` 是 `no_channel`"
 at = "host/tests/composition.rs:1095"
 asserts = 4
 proved = "第 3 個斷言（問不到人）"
+rows = 2
 
 [[mutation]]
 id = "c-missing-chain-empty"
@@ -2558,6 +2578,7 @@ why = "沒收過的鏈回 `run`"
 at = "host/tests/composition.rs:1112"
 asserts = 3
 proved = "`refused` 裡的斷言，第 1 次（鏈還沒收過）"
+rows = 6
 
 [[mutation]]
 id = "c-drops-newest-chain"
@@ -2577,6 +2598,7 @@ why = "第 1 條還在"
 at = "host/tests/composition.rs:1152"
 asserts = 3
 proved = "第 2 個斷言（最舊的被丟掉）"
+rows = 33
 
 [[mutation]]
 id = "c-chains-survive-disconnect"
@@ -2640,8 +2662,9 @@ behavior = "沒收過人的核准的 `allowed-once` 整批丟掉，進不了日�
 mutation = "c-refused-lines-written"
 why = "拒收的兩行也寫進檔案"
 at = "host/tests/composition.rs:1364"
-asserts = 12
+asserts = 7
 proved = "第 7 個斷言（只有之前收下的那一行）"
+rows = 4
 
 [[proof]]
 id = "c45"
@@ -2651,7 +2674,7 @@ behavior = "值域外的政策事件整批丟掉，進不了日誌"
 mutation = "c-refused-lines-written"
 why = "`always` 那一行寫進檔案"
 at = "host/tests/composition.rs:1426"
-asserts = 5
+asserts = 3
 proved = "第 4 個斷言（行數）"
 
 [[proof]]
@@ -2662,7 +2685,7 @@ behavior = "沒人選過的 `tool/outcome-choice` 整批丟掉，沒開帳本也
 mutation = "c-refused-lines-written"
 why = "那一批寫進檔案"
 at = "host/tests/composition.rs:1461"
-asserts = 3
+asserts = 2
 proved = "第 3 個斷言（檔案內容）"
 
 [[mutation]]
@@ -2681,9 +2704,10 @@ behavior = "來源只有舊版的檔時讀最新的舊版"
 mutation = "c-older-source-ignored"
 why = "分叉的日誌抄不了來源的核准"
 at = "host/tests/composition.rs:1491"
-asserts = 2
+asserts = 0
 proved = "第 1 筆（版本 57 的來源要收得下）"
 at_note = "`unwrap` 就是「舊版的來源抄得了」的檢查"
+rows = 2
 
 [[mutation]]
 id = "c-inherited-never-allowed"
@@ -2696,13 +2720,15 @@ new = "let _ = key;"
 [[proof]]
 id = "c48"
 test = "rs:host/tests/composition.rs > a_forked_log_may_only_repeat_the_approvals_in_its_source"
-origin = "harness/native/sandbox-spawner/host/src/composition/approval_gate.rs:154"
+origin = "none"
 behavior = "分叉的日誌只能重抄來源裡有的核准"
 mutation = "c-inherited-never-allowed"
 why = "名稱講兩半：「抄得了」改壞會紅在測試本體（這一份）；「只能抄」的檢查全在 `refused_because` 這個輔助函式裡，工具對不回 host 套件回溯的行號，所以只證明得到一半"
-asserts = 7
+asserts = 2
 proved = "「抄得了」那一半：第 1 次抄來源要成功"
 verdict = "uncertain"
+origin_note = "approval_gate.rs 與 log_port.rs 沒有註解寫「分叉只能重抄來源的核准」；只看得到 `admit` 的程式"
+rows = 6
 
 [[mutation]]
 id = "c-ledger-always-on"
@@ -2785,7 +2811,7 @@ behavior = "「結果不明」的回答不算一張核准"
 mutation = "c-outcome-counts-as-approval"
 why = "答完題之後那一批被收下"
 at = "host/tests/composition.rs:1401"
-asserts = 2
+asserts = 1
 proved = "`refused_because`：要被拒"
 at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 
@@ -2797,7 +2823,7 @@ behavior = "「結果不明」的回答不算一張核准"
 mutation = "c-any-approval-counts"
 why = "任何核准都放行"
 at = "host/tests/composition.rs:1401"
-asserts = 2
+asserts = 1
 proved = "`refused_because`：要被拒"
 at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 
@@ -2809,45 +2835,48 @@ behavior = "「結果不明」的回答不算一張核准"
 mutation = "c-allowed-once-unchecked"
 why = "完全不核對"
 at = "host/tests/composition.rs:1401"
-asserts = 2
+asserts = 1
 proved = "`refused_because`：要被拒"
 at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
 
 [[proof]]
 id = "c51"
 test = "rs:host/tests/composition.rs > a_new_leaf_does_not_inherit_the_approvals_of_the_last_one"
-origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:9"
+origin = "none"
 behavior = "新葉子不承接上一個葉子收過的核准"
 mutation = "c-approvals-survive-leaf"
 why = "舊葉子的核准留著"
 at = "host/tests/composition.rs:1440"
-asserts = 2
+asserts = 1
 proved = "`refused_because`：要被拒"
 at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
+origin_note = "沒有文件或註解寫「換葉子要忘掉收過的核准」，只看得到 `Gate::disconnected`"
 
 [[proof]]
 id = "c51b"
 test = "rs:host/tests/composition.rs > a_new_leaf_does_not_inherit_the_approvals_of_the_last_one"
-origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:9"
+origin = "none"
 behavior = "新葉子不承接上一個葉子收過的核准"
 mutation = "c-reset-skips-gate"
 why = "斷線沒清"
 at = "host/tests/composition.rs:1440"
-asserts = 2
+asserts = 1
 proved = "`refused_because`：要被拒"
 at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
+origin_note = "沒有文件或註解寫「換葉子要忘掉收過的核准」，只看得到 `Gate::disconnected`"
 
 [[proof]]
 id = "c51c"
 test = "rs:host/tests/composition.rs > a_new_leaf_does_not_inherit_the_approvals_of_the_last_one"
-origin = "harness/native/sandbox-spawner/host/src/composition/log_port.rs:9"
+origin = "none"
 behavior = "新葉子不承接上一個葉子收過的核准"
 mutation = "c-allowed-once-unchecked"
 why = "完全不核對"
 at = "host/tests/composition.rs:1440"
-asserts = 2
+asserts = 1
 proved = "`refused_because`：要被拒"
 at_note = "測試本體這一行呼叫 `refused_because`，要驗的斷言在那個輔助函式裡"
+origin_note = "沒有文件或註解寫「換葉子要忘掉收過的核准」，只看得到 `Gate::disconnected`"
 
 [[mutation]]
 id = "c-nolog-approve-silent"
@@ -2997,3 +3026,47 @@ why = "紅在輔助函式 `refused_because`，補了 at_note 重跑，工具一�
 [[note]]
 run = "rs-02-0140"
 why = "同 rs-02-0110：這條測試沒給過任何核准，所以綠"
+
+[[note]]
+run = "rs-02-0008"
+why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重跑；改壞與預期的行沒變"
+
+[[note]]
+run = "rs-02-0013"
+why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重跑；改壞與預期的行沒變"
+
+[[note]]
+run = "rs-02-0015"
+why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重跑；改壞與預期的行沒變"
+
+[[note]]
+run = "rs-02-0016"
+why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重跑；改壞與預期的行沒變"
+
+[[note]]
+run = "rs-02-0017"
+why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重跑；改壞與預期的行沒變"
+
+[[note]]
+run = "rs-02-0047"
+why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重跑；改壞與預期的行沒變"
+
+[[note]]
+run = "rs-02-0053"
+why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重跑；改壞與預期的行沒變"
+
+[[note]]
+run = "rs-02-0063"
+why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重跑；改壞與預期的行沒變"
+
+[[note]]
+run = "rs-02-0080"
+why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重跑；改壞與預期的行沒變"
+
+[[note]]
+run = "rs-02-0085"
+why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重跑；改壞與預期的行沒變"
+
+[[note]]
+run = "rs-02-0122"
+why = "覆查時出處那一行不夠貼，改了 `origin`／`origin_note` 重跑；改壞與預期的行沒變"
