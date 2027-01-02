@@ -2522,11 +2522,11 @@ new = '''
 id = "c-1"
 test = "rs:host/tests/host.rs > calls::a_call_gets_exactly_one_result_and_errors_keep_the_connection"
 origin = "harness/native/sandbox-spawner/host/src/host/calls.rs:3"
-behavior = "每個 `id` 剛好一框 `result`，結束了的 `id` 可以再用"
-why = "重用 id 1 被當成重複而違規"
+behavior = "呼叫的錯只回那一次，連線不斷；結束了的 `id` 可以再用"
+why = "參數錯的回覆之後連線被斷，重用 id 1 的呼叫沒有回答"
 asserts = 6
 proved = "結束的 id 再用"
-mutation = "finished-call-stays-in-table"
+mutation = "bad-payload-drops-connection"
 at = "host/tests/host.rs:1350"
 
 [[mutation]]
@@ -2900,3 +2900,35 @@ proved = "violates 裡的斷言"
 mutation = "duplicate-call-id-ignored"
 at = "host/tests/host.rs:1658"
 at_note = "這一行叫輔助函式 violates，斷言都在裡面"
+
+[[mutation]]
+id = "bad-payload-drops-connection"
+how = "服務回參數錯時把整條連線斷掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = "        let cancel = end.is_some() && pending;"
+new = "        let cancel = end.is_some() && pending;\n        let bad = matches!(progress, Progress::Err(Fault::BadPayload, _));"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/host/calls.rs"
+old = "        conn.chan.send(&bytes);\n        if cancel {"
+new = "        conn.chan.send(&bytes);\n        conn.dead |= bad;\n        if cancel {"
+
+[[note]]
+run = "rs-03-0123"
+why = "第一版改壞（成功的呼叫留在表上）先讓第 2 次呼叫讀到多出來的結果，紅在輔助函式 error_code。換成參數錯時斷線"
+
+[[note]]
+run = "rs-03-0120"
+why = "紅在輔助函式 violates（等 quarantined），是要驗的行為；這條自己沒有斷言，工具認不出輔助函式的 panic（同 rs-03-0001），維持未證明"
+
+[[note]]
+run = "rs-03-0122"
+why = "同 rs-03-0120：紅在 violates 裡，這條自己沒有斷言，維持未證明"
+
+[[note]]
+run = "rs-03-0136"
+why = "同 rs-03-0120：紅在 violates 裡，這條自己沒有斷言，維持未證明"
+
+[[note]]
+run = "rs-03-0140"
+why = "紅在 refused 裡等宿主結束（「宿主沒結束」），是名稱講的「停下宿主」；這一半只在輔助函式裡驗，工具認不出（同 rs-03-0001），維持未證明"
