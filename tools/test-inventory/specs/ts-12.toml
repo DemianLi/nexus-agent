@@ -386,10 +386,10 @@ how = "每次 launch 都起新的一代，不重用活著的"
 path = "harness/apps/harness/src/sandbox-spawner-client.ts"
 old = """
       this.#current ??= this.#connect();
-      return"""
+      return await"""
 new = """
       this.#current = this.#connect();
-      return"""
+      return await"""
 
 [[mutation]]
 id = "backoff-not-doubling"
@@ -546,6 +546,7 @@ at = "src/sandbox-spawner-client.test.ts:144"
 asserts = 2
 proved = "第 2 個：目錄名是 nexus-sb- 開頭"
 origin_note = "文件與程式註解都沒寫好認的名字優先，只有迴圈的順序"
+literal_note = "多出的字面值只是陣列兩項之間的逗號，改的是順序"
 
 [[proof]]
 id = "sc-8"
@@ -557,3 +558,7 @@ why = "好認的名字超長，直接退到 /tmp，父目錄不是 base"
 at = "src/sandbox-spawner-client.test.ts:154"
 asserts = 3
 proved = "第 1 個：目錄在 base 底下"
+
+[[note]]
+run = "ts-12-0029"
+why = "結果不變，補 literal_note 後重跑"
