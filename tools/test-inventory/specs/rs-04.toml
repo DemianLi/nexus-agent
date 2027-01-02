@@ -1860,7 +1860,7 @@ how = "重試指紋沒算提供者那一列的設定"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
 old = "            config: f.config.clone(),\n            providers,\n"
-new = "            config: f.config.clone(),\n            providers: providers.into_iter().take(0).collect(),\n"
+new = "            config: f.config.clone(),\n            providers: providers.into_iter().take(0).collect::<Vec<_>>(),\n"
 
 [[mutation]]
 id = "retry-never-charged"
@@ -1884,7 +1884,7 @@ how = "重試指紋只算第一個提供者"
 [[mutation.edits]]
 path = "harness/native/sandbox-spawner/host/src/kernel/retry.rs"
 old = "            config: f.config.clone(),\n            providers,\n"
-new = "            config: f.config.clone(),\n            providers: providers.into_iter().take(1).collect(),\n"
+new = "            config: f.config.clone(),\n            providers: providers.into_iter().take(1).collect::<Vec<_>>(),\n"
 
 [[mutation]]
 id = "waiting-not-exempt"
@@ -3100,3 +3100,15 @@ why = "d 的 counter 被它 passed 的接線遮掉，放行了"
 at = "host/tests/kernel_commit_replacement.rs:2688"
 asserts = 2
 proved = "第 1 個：提交要失敗"
+
+[[note]]
+run = "rs-04-0109"
+why = "編不過：collect 缺型別標註，補上後重跑"
+
+[[note]]
+run = "rs-04-0110"
+why = "編不過：collect 缺型別標註，補上後重跑"
+
+[[note]]
+run = "rs-04-0118"
+why = "編不過：collect 缺型別標註，補上後重跑"
