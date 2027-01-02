@@ -1560,3 +1560,323 @@ at = "host/tests/kernel_retry.rs:707"
 asserts = 2
 proved = "第 2 個：預算還是 5"
 
+
+# ── kernel_leaf.rs ──
+
+[[mutation]]
+id = "stale-era-accepted"
+how = "收回報時不比世代號"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "if strict && (report.era != x.era || !expected) {"
+new = "if strict && !expected {"
+
+[[proof]]
+id = "lf-1"
+test = "rs:host/tests/kernel_leaf.rs > a_stale_report_changes_nothing"
+origin = "docs/internals/kernel-semantics.md:206"
+behavior = "世代、序號、種類不符或沒有這一列的回報丟棄，什麼都不改"
+mutation = "stale-era-accepted"
+why = "舊世代號的回報被收下"
+at = "host/tests/kernel_leaf.rs:130"
+asserts = 15
+proved = "迴圈裡的斷言，第 1 筆（世代 0）"
+rows = 4
+
+[[mutation]]
+id = "credential-reusable"
+how = "握手成功後憑證沒作廢"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "x.credential = None;\n        x.alive = true;"
+new = "x.alive = true;"
+
+[[proof]]
+id = "lf-2"
+test = "rs:host/tests/kernel_leaf.rs > the_credential_is_good_for_one_handshake_of_its_own_era"
+origin = "docs/internals/kernel-semantics.md:209"
+behavior = "一次性憑證：同一個世代只握得成一次"
+mutation = "credential-reusable"
+why = "同一把憑證握第二次也成功"
+at = "host/tests/kernel_leaf.rs:184"
+asserts = 15
+proved = "用過一次就作廢那一個"
+
+[[mutation]]
+id = "commands-sent-before-handshake"
+how = "葉子沒握手也給指令"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "if !x.alive {\n            return Vec::new();\n        }\n        x.outbox"
+new = "x.outbox"
+
+[[proof]]
+id = "lf-3"
+test = "rs:host/tests/kernel_leaf.rs > commands_wait_for_the_handshake"
+origin = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs:248"
+behavior = "握手成功之後指令才送得出去"
+mutation = "commands-sent-before-handshake"
+why = "握手前就拿到指令"
+at = "host/tests/kernel_leaf.rs:220"
+asserts = 3
+proved = "第 2 個：握手前拿不到"
+
+[[mutation]]
+id = "revoke-drops-wires"
+how = "換世代卸掉 fiber 時把它身上的接線一起拿掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "self.admit_restart(ids);"
+new = "self.wires.retain(|w| !ids.contains(&w.provider));\n        self.admit_restart(ids);"
+
+[[proof]]
+id = "lf-4"
+test = "rs:host/tests/kernel_leaf.rs > revoking_the_era_takes_down_what_the_old_leaf_owned_and_keeps_the_wires"
+origin = "docs/internals/kernel-semantics.md:208"
+behavior = "換世代卸掉舊葉子的 fiber，明確接線留著"
+mutation = "revoke-drops-wires"
+why = "指著提供者的接線不見了"
+at = "host/tests/kernel_leaf.rs:259"
+asserts = 19
+proved = "明確接線留著那一個"
+
+[[mutation]]
+id = "revoke-skips-kernel"
+how = "換世代沒有在內核裡卸掉葉子的 fiber"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "            kernel.revoke(rows);"
+new = "            let _ = (kernel, rows);"
+
+[[proof]]
+id = "lf-5"
+test = "rs:host/tests/kernel_leaf.rs > nothing_points_at_the_old_era_after_a_revoke"
+origin = "docs/internals/kernel-semantics.md:208"
+behavior = "換世代之後沒有東西指向舊世代"
+mutation = "revoke-skips-kernel"
+why = "提供者仍 Active、消費者仍綁著舊實體"
+at = "host/tests/kernel_leaf.rs:306"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "stale-check-misses-queued-commands"
+how = "檢查舊世代指標時漏看排著的指令"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = ".filter(|c| c.era != x.era)"
+new = ".filter(|c| c.era != x.era && false)"
+
+[[proof]]
+id = "lf-6"
+test = "rs:host/tests/kernel_leaf.rs > a_revoke_that_is_not_atomic_is_reported_as_stale_pointers"
+origin = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs:353"
+behavior = "不原子的撤除會被 `stale_pointers` 逐項列出"
+mutation = "stale-check-misses-queued-commands"
+why = "少了「排著舊世代的指令」那一句"
+at = "host/tests/kernel_leaf.rs:324"
+asserts = 1
+proved = "唯一的斷言"
+
+[[mutation]]
+id = "apply-timeout-no-kill"
+how = "apply 逾時沒有請求殺葉子"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "self.link.ask_kill(\"apply 逾時\");"
+new = ""
+
+[[proof]]
+id = "lf-7"
+test = "rs:host/tests/kernel_leaf.rs > an_apply_that_times_out_asks_for_the_leaf_to_be_killed"
+origin = "docs/internals/kernel-semantics.md:141"
+behavior = "葉子列 apply 逾時時請求殺葉子"
+mutation = "apply-timeout-no-kill"
+why = "時限到了沒有殺葉子的請求"
+at = "host/tests/kernel_leaf.rs:344"
+asserts = 4
+proved = "到了時限要有 kill 請求"
+at_note = "`.expect` 就是驗「到了時限要殺葉子」，紅在這裡即行為本身"
+
+[[mutation]]
+id = "dispose-does-not-wait-apply"
+how = "apply 還在途時收尾當成沒事可收"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "Slot::Applying(_) | Slot::Disposing(_) => Ok(Step::Pending),\n            Slot::Idle | Slot::Failed(_) => Ok(Step::Done),"
+new = "Slot::Disposing(_) => Ok(Step::Pending),\n            Slot::Applying(_) | Slot::Idle | Slot::Failed(_) => Ok(Step::Done),"
+
+[[proof]]
+id = "lf-8"
+test = "rs:host/tests/kernel_leaf.rs > a_superseded_apply_is_waited_for_and_never_kills"
+origin = "docs/internals/kernel-semantics.md:207"
+behavior = "在途的 apply 被取代時，等它的回報再發 dispose"
+mutation = "dispose-does-not-wait-apply"
+why = "沒等回報 fiber 就收完了"
+at = "host/tests/kernel_leaf.rs:369"
+asserts = 7
+proved = "仍在 Unloading 那一個"
+
+[[mutation]]
+id = "dispose-timeout-no-kill"
+how = "收尾逾時沒有請求殺葉子"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "self.link.ask_kill(\"收尾逾時\");"
+new = ""
+
+[[proof]]
+id = "lf-9"
+test = "rs:host/tests/kernel_leaf.rs > a_dispose_that_never_comes_back_asks_for_the_leaf_to_be_killed"
+origin = "docs/internals/kernel-semantics.md:141"
+behavior = "dispose 逾時時請求殺葉子"
+mutation = "dispose-timeout-no-kill"
+why = "時限過了沒有殺葉子的請求"
+at = "host/tests/kernel_leaf.rs:395"
+asserts = 3
+proved = "第 3 個：有 kill 請求"
+
+[[mutation]]
+id = "leaf-failure-message-lost"
+how = "葉子回報的失敗訊息沒帶進內核的事件"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "return Err(PluginError(message));\n        }\n        match self.link.slot(self.row) {\n            Slot::Active { .. } => {\n                if"
+new = "return Err(PluginError(format!(\"葉子列 {} 失敗\", self.row)));\n        }\n        match self.link.slot(self.row) {\n            Slot::Active { .. } => {\n                if"
+
+[[proof]]
+id = "lf-10"
+test = "rs:host/tests/kernel_leaf.rs > a_failed_report_fails_the_fiber_with_the_leafs_message"
+origin = "docs/internals/kernel-semantics.md:206"
+behavior = "失敗回報讓 fiber 失敗，帶葉子的訊息"
+mutation = "leaf-failure-message-lost"
+why = "ApplyFailed 的訊息不是葉子給的"
+at = "host/tests/kernel_leaf.rs:411"
+asserts = 5
+proved = "事件帶葉子訊息那一個"
+
+[[mutation]]
+id = "unload-does-not-wait-dependents"
+how = "卸載不等依賴自己的 fiber 先卸完"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/fiber.rs"
+old = "            if waiting {\n                return;\n            }"
+new = "            let _ = waiting;"
+
+[[proof]]
+id = "lf-11"
+test = "rs:host/tests/kernel_leaf.rs > the_kernel_orders_dependencies_and_the_run_converges"
+origin = "docs/internals/kernel-semantics.md:252"
+behavior = "依賴順序由內核排：葉子 dispose 時沒有依賴者還在"
+mutation = "unload-does-not-wait-dependents"
+why = "模擬查到 I4 違反"
+at = "host/tests/kernel_leaf.rs:425"
+asserts = 6
+proved = "第 1 個：沒有違反"
+
+[[mutation]]
+id = "stale-hook-ignored"
+how = "關掉「丟棄過時回報」的突變開關沒作用"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "let strict = x.mutation.drop_stale;"
+new = "let strict = true;"
+
+[[proof]]
+id = "lf-12"
+test = "rs:host/tests/kernel_leaf.rs > mutations::not_dropping_stale_reports_breaks_i1"
+origin = "docs/internals/kernel-semantics.md:249"
+behavior = "不丟過時回報時模擬抓得到 I1"
+mutation = "stale-hook-ignored"
+why = "開關沒作用，沒有任何種子違反"
+at = "host/tests/kernel_leaf.rs:453"
+asserts = 2
+proved = "第 1 個：有種子違反"
+
+[[mutation]]
+id = "atomic-hook-ignored"
+how = "關掉「撤除要原子」的突變開關沒作用"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "let atomic = self.lock().mutation.atomic_revoke;"
+new = "let atomic = true;"
+
+[[proof]]
+id = "lf-13"
+test = "rs:host/tests/kernel_leaf.rs > mutations::a_revoke_that_is_not_atomic_breaks_i1"
+origin = "docs/internals/kernel-semantics.md:249"
+behavior = "撤除不原子時模擬抓得到 I1"
+mutation = "atomic-hook-ignored"
+why = "開關沒作用，沒有任何種子違反"
+at = "host/tests/kernel_leaf.rs:468"
+asserts = 2
+proved = "第 1 個：有種子違反"
+
+[[proof]]
+id = "lf-14"
+test = "rs:host/tests/kernel_leaf.rs > mutations::ordering_by_the_leafs_reports_instead_of_the_kernel_breaks_i3_or_i4"
+origin = "docs/internals/kernel-semantics.md:251"
+behavior = "依賴順序不由內核排時，模擬抓得到 I3 或 I4"
+verdict = "uncertain"
+why = "這條驗的是模擬本身的辨別力。「內核不排順序」這個突變寫在測試的輔助程式裡（不給 inject），產品在那時看不到任何依賴；沒有哪一行產品程式的像樣錯誤會決定它抓不抓得到。能讓它紅的只有讓模擬什麼都不做之類的改法，不像真的錯"
+asserts = 2
+proved = "無：做不到像真的改壞"
+
+[[mutation]]
+id = "leaf-bound-reports-own-row"
+how = "告訴葉子的綁定用了自己的列號"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "x.bound.insert(self.row, bound);"
+new = "x.bound.insert(self.row, bound.into_iter().map(|(name, _)| (name, self.row)).collect());"
+
+[[proof]]
+id = "lf-15"
+test = "rs:host/tests/kernel_leaf.rs > a_declared_service_is_provided_on_applied_and_the_consumer_is_told_which_row"
+origin = "docs/internals/kernel-semantics.md:211"
+behavior = "applied 之後才提供宣告的服務，消費者拿到提供者那一列的列號"
+mutation = "leaf-bound-reports-own-row"
+why = "消費者被告知的是自己的列號"
+at = "host/tests/kernel_leaf.rs:532"
+asserts = 6
+proved = "第 4 個：bound 指向提供者那一列"
+
+[[mutation]]
+id = "leaf-provide-error-swallowed"
+how = "提供服務失敗被吞掉"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/leaf.rs"
+old = "provide(cx)?;"
+new = "let _ = provide(cx);"
+
+[[proof]]
+id = "lf-16"
+test = "rs:host/tests/kernel_leaf.rs > a_second_row_providing_the_same_name_fails_with_already_provided"
+origin = "docs/internals/kernel-semantics.md:211"
+behavior = "第二列提供同名服務時當場失敗（AlreadyProvided）"
+mutation = "leaf-provide-error-swallowed"
+why = "第二列沒有失敗"
+at = "host/tests/kernel_leaf.rs:560"
+asserts = 2
+proved = "第 1 個：b 的 ApplyFailed"
+
+[[mutation]]
+id = "provides-unknown-fields-ignored"
+how = "provides 項裡不認得的欄位靜靜略過"
+[[mutation.edits]]
+path = "harness/native/sandbox-spawner/host/src/kernel/mod.rs"
+old = "f.finish().map_err(at)?;\n        let name = service::intern(name)"
+new = "let name = service::intern(name)"
+
+[[proof]]
+id = "lf-17"
+test = "rs:host/tests/kernel_leaf.rs > a_manifest_provides_declaration_is_parsed_strictly"
+origin = "docs/internals/kernel-semantics.md:41"
+behavior = "`provides` 宣告嚴格解析，多欄位整份拒絕"
+mutation = "provides-unknown-fields-ignored"
+why = "帶 extra 欄位的被收下"
+at = "host/tests/kernel_leaf.rs:591"
+asserts = 2
+proved = "多欄位那一筆要被拒"
+rows = 8
+
