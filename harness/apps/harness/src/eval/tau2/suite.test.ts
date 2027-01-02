@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { shippedServePlugins } from '../../fixtures.js';
 import { ScriptedChatModel } from '../../scripted-model.js';
+import { checkDomain, countLine, domainOf } from './cli-domain.js';
 import { loadTau2Plugins, tau2Patch } from './composition.js';
 import {
   AIRLINE,
@@ -18,11 +19,14 @@ import {
 } from './domains.js';
 import { FIXTURE_DOMAIN, fixtureDriver } from './driver.fixture.js';
 import { driverEnvironment } from './driver-process.js';
+import { liveHeader } from './live.js';
+import type { Tau2LiveOptions } from './live.js';
 import { compositionBytes, composeTau2, measureTokens } from './measure.js';
 import { formatReport, parseResultFile, startResultFile, summarize } from './report.js';
 import type { Tau2TrialLine } from './report.js';
 import { BANKING_HOLDOUT_TASKS, BANKING_TUNE_TASKS, HOLDOUT_TASKS, TUNE_TASKS } from './splits.js';
 import { runTau2Suite } from './suite.js';
+import { hasViolation } from './trial.js';
 
 const SIZES = { system: 1, builtinTools: 2, mcpTools: 3 };
 const USER = { model: 'unused', apiBase: 'http://127.0.0.1:1' };
@@ -180,6 +184,64 @@ describe('報告的領域', () => {
 
   it('banking 一題都沒跑完，也是不適用', () => {
     expect(report({ domain: 'banking_knowledge' })).toContain('終態通過、但過程違規：不適用');
+  });
+});
+
+describe('選領域', () => {
+  it('沒給 --domain 是 airline，給了就用給的', () => {
+    expect(domainOf([])).toBe(AIRLINE);
+    expect(domainOf(['--domain', 'banking_knowledge'])).toBe(BANKING_KNOWLEDGE);
+    expect(countLine([])).toContain('564 = 20 題');
+    expect(countLine(['--domain', 'banking_knowledge'])).toContain('1348 = 32 題');
+  });
+
+  it('要量過程違規的領域沒有 write 工具就停，不量的照過', () => {
+    const readOnly = FIXTURE_DOMAIN.tools.filter((tool) => tool.type !== 'write');
+    const described = (splits: Readonly<Record<string, readonly string[]>>) => ({
+      ...FIXTURE_DOMAIN,
+      tools: readOnly,
+      splits: Object.fromEntries(Object.entries(splits).map(([key, ids]) => [key, [...ids]])),
+    });
+    expect(() => checkDomain(AIRLINE, described(AIRLINE.expectedSplits))).toThrow('write');
+    expect(() =>
+      checkDomain(BANKING_KNOWLEDGE, described(BANKING_KNOWLEDGE.expectedSplits)),
+    ).not.toThrow();
+  });
+
+  it.each([
+    [AIRLINE, undefined],
+    [BANKING_KNOWLEDGE, 'bm25'],
+  ])('結果檔檔頭記領域與查文件的方式：$name', (spec, retrieval) => {
+    const options = {
+      spec,
+      argv: [],
+      agentModel: 'a',
+      userModel: 'u',
+      taskSet: 'holdout',
+      taskIds: ['2'],
+      samples: 1,
+      seed: 300,
+      withoutPolicySkill: false,
+    } as unknown as Tau2LiveOptions;
+    const header = liveHeader(options, { systemText: 's', builtinTools: [], mcpTools: [] }, SIZES);
+    expect(header.domain).toBe(spec === AIRLINE ? 'airline' : 'banking_knowledge');
+    expect(header.retrieval).toBe(retrieval);
+    expect('retrieval' in header).toBe(retrieval !== undefined);
+  });
+
+  it('兩個領域的 tune、holdout、題號清單', () => {
+    expect(selectTasks(AIRLINE, 'tune')).toBe(TUNE_TASKS);
+    expect(selectTasks(BANKING_KNOWLEDGE, 'tune')).toBe(BANKING_TUNE_TASKS);
+    expect(selectTasks(BANKING_KNOWLEDGE, 'holdout')).toBe(BANKING_HOLDOUT_TASKS);
+    expect(selectTasks(BANKING_KNOWLEDGE, 'task_001, task_002')).toEqual(['task_001', 'task_002']);
+    expect(() => selectTasks(BANKING_KNOWLEDGE, '2')).toThrow('2');
+  });
+
+  it('不適用的違規不算違規', () => {
+    expect(hasViolation(null)).toBe(false);
+    expect(hasViolation({ unconfirmedWrites: 1, textWithToolCall: 0, parallelToolCalls: 0 })).toBe(
+      true,
+    );
   });
 });
 

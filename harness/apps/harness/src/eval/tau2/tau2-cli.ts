@@ -5,17 +5,11 @@ import { createLiveModel, DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV } from '../../
 import { liveModelConfigForModel } from '../../live-model-config.js';
 import { flagValue } from '../cli-args.js';
 import { loadEvalEnv, startEvalNetwork } from '../live-launch.js';
-import {
-  assertSplitsMatch,
-  DOMAIN_PACK_BYTES_LIMIT,
-  domainByName,
-  selectTasks,
-} from './domains.js';
-import type { Tau2Domain } from './domains.js';
+import { checkDomain, countLine, domainOf, integer } from './cli-domain.js';
+import { DOMAIN_PACK_BYTES_LIMIT, selectTasks } from './domains.js';
 import { startDriverProcess } from './driver-process.js';
-import { compositionBytes, composeTau2, TOKEN_PROBE_REQUESTS } from './measure.js';
+import { compositionBytes, composeTau2 } from './measure.js';
 import { runTau2Live } from './live.js';
-import { writeToolNames } from './metrics.js';
 import type { DomainDescription } from './protocol.js';
 import { formatReport, parseResultFile } from './report.js';
 
@@ -44,14 +38,6 @@ const USAGE = `用法：eval:tau2 [模式] [選項]
 
 agent 一律是出貨預設模型 ${DEFAULT_LIVE_MODEL_ID}。`;
 
-function integer(argv: readonly string[], flag: string, fallback: number, min: number): number {
-  const raw = flagValue(argv, flag);
-  if (raw === undefined) return fallback;
-  const value = Number(raw);
-  if (!/^\d+$/u.test(raw) || value < min) throw new Error(`${flag} 要一個 ≥ ${min} 的整數`);
-  return value;
-}
-
 function tau2Paths(argv: readonly string[]): { tau2Root: string; python: string } {
   const tau2Root = flagValue(argv, '--tau2-root') ?? process.env.NEXUS_TAU2_ROOT;
   const python = flagValue(argv, '--python') ?? process.env.NEXUS_TAU2_PYTHON;
@@ -63,9 +49,6 @@ function tau2Paths(argv: readonly string[]): { tau2Root: string; python: string 
   return { tau2Root, python };
 }
 
-const domainOf = (argv: readonly string[]): Tau2Domain =>
-  domainByName(flagValue(argv, '--domain') ?? 'airline');
-
 async function describeDomain(argv: readonly string[]): Promise<DomainDescription> {
   const spec = domainOf(argv);
   const driver = startDriverProcess(tau2Paths(argv));
@@ -75,21 +58,11 @@ async function describeDomain(argv: readonly string[]): Promise<DomainDescriptio
     if (message.type !== 'domain') {
       throw new Error(`τ² 沒有回領域描述${message.type === 'error' ? `：${message.message}` : ''}`);
     }
-    assertSplitsMatch(spec, message.splits);
-    if (spec.processViolations) writeToolNames(message.tools);
+    checkDomain(spec, message);
     return message;
   } finally {
     await driver.close();
   }
-}
-
-function countLine(argv: readonly string[]): string {
-  const spec = domainOf(argv);
-  const { agent, user } = spec.assumedRequests;
-  const tasks = selectTasks(spec, flagValue(argv, '--tasks') ?? 'holdout').length;
-  const samples = integer(argv, '--samples', 1, 1);
-  const requests = tasks * samples * (agent + user) + TOKEN_PROBE_REQUESTS;
-  return `請求數估算 ${requests} = ${tasks} 題 × ${samples} 次 ×（agent ${agent} + 使用者模擬器 ${user}）+ 量 token ${TOKEN_PROBE_REQUESTS}（每題平均值是假設；429 重試也各算一個 POST，不在裡面）`;
 }
 
 async function runLive(argv: readonly string[]): Promise<void> {

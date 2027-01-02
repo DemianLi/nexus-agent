@@ -8,6 +8,7 @@ import { startDriverProcess } from './driver-process.js';
 import type { DriverProcessOptions } from './driver-process.js';
 import type { Tau2Domain } from './domains.js';
 import { compositionBytes, composeTau2, measureTokens } from './measure.js';
+import type { Sizes, Tau2Composition } from './measure.js';
 import type { DomainDescription } from './protocol.js';
 import { formatReport, parseResultFile, startResultFile, summarize } from './report.js';
 import { runTau2Suite } from './suite.js';
@@ -38,6 +39,26 @@ export interface Tau2LiveOutcome {
   readonly complete: boolean;
 }
 
+export function liveHeader(options: Tau2LiveOptions, composition: Tau2Composition, tokens: Sizes) {
+  const { spec } = options;
+  const retrieval = spec.envKwargs['retrieval_variant'];
+  return {
+    argv: options.argv,
+    domain: spec.name,
+    ...(retrieval === undefined ? {} : { retrieval }),
+    agentModel: options.agentModel,
+    userModel: options.userModel,
+    taskSet: options.taskSet,
+    taskIds: options.taskIds,
+    samples: options.samples,
+    seed: options.seed,
+    withoutPolicySkill: options.withoutPolicySkill,
+    systemPromptVersion: shortHash(composition.systemText),
+    bytes: compositionBytes(composition),
+    tokens,
+  };
+}
+
 export async function runTau2Live(options: Tau2LiveOptions): Promise<Tau2LiveOutcome> {
   const { approvedRequests, apiKey, spec, domain, agentModel, userModel, taskIds, samples, seed } =
     options;
@@ -53,23 +74,7 @@ export async function runTau2Live(options: Tau2LiveOptions): Promise<Tau2LiveOut
       apiKey,
       model: agentModel,
     });
-    const writer = startResultFile(options.outDir, {
-      argv: options.argv,
-      domain: spec.name,
-      ...(spec.envKwargs['retrieval_variant'] === undefined
-        ? {}
-        : { retrieval: spec.envKwargs['retrieval_variant'] }),
-      agentModel,
-      userModel,
-      taskSet: options.taskSet,
-      taskIds,
-      samples,
-      seed,
-      withoutPolicySkill: options.withoutPolicySkill,
-      systemPromptVersion: shortHash(composition.systemText),
-      bytes: compositionBytes(composition),
-      tokens,
-    });
+    const writer = startResultFile(options.outDir, liveHeader(options, composition, tokens));
     options.log(`核可 ${approvedRequests} 個 POST（出口硬擋）\n結果檔：${writer.path}（逐題寫入）`);
     let counted = proxy.forwardedPosts();
     const { stoppedByCap } = await runTau2Suite({

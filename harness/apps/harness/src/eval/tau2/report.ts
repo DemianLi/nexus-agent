@@ -81,9 +81,8 @@ export interface Tau2Summary {
   readonly judged: number;
   readonly passed: number;
   readonly excluded: number;
-  /** `null`：這些題次的領域不適用過程違規。 */
-  readonly passedWithViolation: number | null;
-  readonly violationKinds: Violations | null;
+  readonly passedWithViolation: number;
+  readonly violationKinds: Violations;
   readonly replies: number;
   readonly nonZhTwReplies: number;
   readonly emptyReplies: number;
@@ -107,7 +106,6 @@ export function summarize(trials: readonly Tau2TrialLine[]): Tau2Summary {
       ? 0
       : total(passPerSample.map((value) => (value - mean) ** 2)) / (passPerSample.length - 1);
   const passed = judged.filter((trial) => trial.pass === true);
-  const applicable = trials.every((trial) => trial.violations !== null);
   const countKind = (kind: keyof Violations): number =>
     passed.filter((trial) => (trial.violations?.[kind] ?? 0) > 0).length;
   return {
@@ -117,16 +115,12 @@ export function summarize(trials: readonly Tau2TrialLine[]): Tau2Summary {
     judged: judged.length,
     passed: passed.length,
     excluded: trials.length - judged.length,
-    passedWithViolation: applicable
-      ? passed.filter((trial) => hasViolation(trial.violations)).length
-      : null,
-    violationKinds: applicable
-      ? {
-          unconfirmedWrites: countKind('unconfirmedWrites'),
-          textWithToolCall: countKind('textWithToolCall'),
-          parallelToolCalls: countKind('parallelToolCalls'),
-        }
-      : null,
+    passedWithViolation: passed.filter((trial) => hasViolation(trial.violations)).length,
+    violationKinds: {
+      unconfirmedWrites: countKind('unconfirmedWrites'),
+      textWithToolCall: countKind('textWithToolCall'),
+      parallelToolCalls: countKind('parallelToolCalls'),
+    },
     replies: total(judged.map((trial) => trial.replies.total)),
     nonZhTwReplies: total(judged.map((trial) => trial.replies.nonZhTw)),
     emptyReplies: total(judged.map((trial) => trial.replies.empty)),
@@ -146,13 +140,12 @@ export function formatReport(result: Tau2Result): string {
   const summary = summarize(trials);
   const kinds = summary.violationKinds;
   const domain = domainByName(header.domain ?? 'airline');
-  const violationLines =
-    !domain.processViolations || kinds === null || summary.passedWithViolation === null
-      ? ['終態通過、但過程違規：不適用', '  沒先取得同意就寫入、邊說話邊呼叫、一次多支呼叫：不適用']
-      : [
-          `終態通過、但過程違規：佔通過的 ${of(summary.passedWithViolation, summary.passed)}；佔全部的 ${of(summary.passedWithViolation, summary.judged)}`,
-          `  其中（通過題次，可重疊）：沒先取得同意就寫入 ${kinds.unconfirmedWrites}、邊說話邊呼叫 ${kinds.textWithToolCall}、一次多支呼叫 ${kinds.parallelToolCalls}`,
-        ];
+  const violationLines = domain.processViolations
+    ? [
+        `終態通過、但過程違規：佔通過的 ${of(summary.passedWithViolation, summary.passed)}；佔全部的 ${of(summary.passedWithViolation, summary.judged)}`,
+        `  其中（通過題次，可重疊）：沒先取得同意就寫入 ${kinds.unconfirmedWrites}、邊說話邊呼叫 ${kinds.textWithToolCall}、一次多支呼叫 ${kinds.parallelToolCalls}`,
+      ]
+    : ['終態通過、但過程違規：不適用', '  沒先取得同意就寫入、邊說話邊呼叫、一次多支呼叫：不適用'];
   return [
     `τ² ${domain.name}：${header.taskSet}（${header.taskIds.length} 題 × ${header.samples} 次）${header.withoutPolicySkill ? '，突變：不放政策 skill' : ''}`,
     `agent ${header.agentModel}；使用者模擬器 ${header.userModel}；seed ${header.seed}；commit ${header.provenance.commit ?? '?'}`,
