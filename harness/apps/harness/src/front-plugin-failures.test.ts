@@ -221,7 +221,7 @@ describe('PluginFailureOutbox＋FrontPluginFailures', () => {
 });
 
 describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
-  function wired(known: Record<string, string>) {
+  function wired(known: Record<string, string>, whileHandling?: () => Promise<void>) {
     const forwarder = new FrontForwarder();
     const link = new FrontPluginFailures({ forwarder });
     cleanups.push(() => {
@@ -239,6 +239,14 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
         read: () => {
           rereads += 1;
           return Promise.reject(new Error('必掛的列掉了'));
+        },
+        noteResults: (results) => {
+          noted.push(['results', results.acceptedSeq, results.rows]);
+          return Promise.resolve(whileHandling?.());
+        },
+        noteLostProcess: () => {
+          noted.push(['lost']);
+          return Promise.resolve();
         },
       },
       {
@@ -291,6 +299,102 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     await expect.poll(() => upstream.state.acks).toBe(3);
     expect(noted).toHaveLength(1);
   });
+
+  const MOUNTED = { id: 'row-a', digest: 'd', kind: 'mounted', tree: 1, thread: 2 } as const;
+  const DROPPED = {
+    id: 'row-b',
+    digest: 'e',
+    kind: 'dropped',
+    step: 'tree',
+    stage: 'apply',
+    at: 3,
+  } as const;
+
+  it('組裝結果：原樣交給清單的讀取器，不在清單上的列不另外講，處理完才回條', async () => {
+    const { link, noted, warnings } = wired({});
+    const upstream = await conversation('t1');
+    upstream.outbox.noteResults({ acceptedSeq: 7, rows: [MOUNTED, DROPPED] });
+    upstream.outbox.noteResults({ acceptedSeq: null, rows: [{ ...DROPPED, step: 'thread' }] });
+    link.up('t1', upstream.socket);
+    await expect.poll(() => upstream.state.acks).toBe(2);
+    expect(noted).toEqual([
+      ['results', 7, [MOUNTED, DROPPED]],
+      ['results', null, [{ ...DROPPED, step: 'thread' }]],
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+  it.each([
+    ['列不是物件', { rows: [null] }],
+    ['rows 不是陣列', { rows: 'row-a' }],
+    [
+      '列太多（對話行程沒截）',
+      { rows: Object.assign(Array(513).fill(MOUNTED), { slice: () => Array(513).fill(MOUNTED) }) },
+    ],
+    ['acceptedSeq 不是數字', { acceptedSeq: '7' }],
+    ['沒有 id', { rows: [{ ...MOUNTED, id: '' }] }],
+    ['摘要太長', { rows: [{ ...MOUNTED, digest: 'x'.repeat(65) }] }],
+    ['kind 不認得', { rows: [{ ...MOUNTED, kind: 'absent' }] }],
+    ['kind 不認得，其餘像掉了', { rows: [{ ...DROPPED, kind: 'absent' }] }],
+    ['tree 不是整數', { rows: [{ ...MOUNTED, tree: 1.5 }] }],
+    ['thread 是負的', { rows: [{ ...MOUNTED, thread: -1 }] }],
+    ['step 不認得', { rows: [{ ...DROPPED, step: 'later' }] }],
+    ['stage 不認得', { rows: [{ ...DROPPED, stage: 'later' }] }],
+    ['at 不是數字', { rows: [{ ...DROPPED, at: null }] }],
+  ])('組裝結果看不懂（%s）：不收、不回條，後面的照收', async (_, bad) => {
+    const { link, noted } = wired({});
+    const upstream = await conversation('t1');
+    upstream.outbox.noteResults({ acceptedSeq: 7, rows: [MOUNTED], ...bad } as never);
+    upstream.outbox.noteResults({ acceptedSeq: 8, rows: [MOUNTED] });
+    link.up('t1', upstream.socket);
+    await expect.poll(() => upstream.state.acks).toBe(1);
+    expect(noted).toEqual([['results', 8, [MOUNTED]]]);
+  });
+
+  it('組裝結果：讀取器還沒處理完就不回條', async () => {
+    let release = (): void => {};
+    const { link, noted } = wired({}, () => new Promise((resolve) => (release = resolve)));
+    const upstream = await conversation('t1');
+    upstream.outbox.noteResults({ acceptedSeq: 1, rows: [MOUNTED] });
+    link.up('t1', upstream.socket);
+    await expect.poll(() => noted.length).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(upstream.state.acks).toBe(0);
+    release();
+    await expect.poll(() => upstream.state.acks).toBe(1);
+  });
+
+  it('沒回報過結果就死掉的行程才算沒開成；正常收掉的、回報過的不算', async () => {
+    const { link, noted } = wired({});
+    link.down('t1', 'crash');
+    link.down('t2', 'crash');
+    expect(noted).toEqual([['lost'], ['lost']]);
+    link.down('t1', 'evicted');
+    link.down('t1', 'shutdown');
+    const upstream = await conversation('t3');
+    upstream.outbox.noteResults({ acceptedSeq: 1, rows: [MOUNTED] });
+    link.up('t3', upstream.socket);
+    await expect.poll(() => upstream.state.acks).toBe(1);
+    link.down('t3', 'crash');
+    expect(noted.filter((entry) => (entry as unknown[])[0] === 'lost')).toHaveLength(2);
+  });
+
+  it('組裝結果：超過一筆收得下的列數就截掉；一個行程講到上限就不再處理，換了行程重新算', async () => {
+    const { link, noted } = wired({});
+    const many = await conversation('t1', { maxPending: 400 });
+    many.outbox.noteResults({ acceptedSeq: 1, rows: Array.from({ length: 600 }, () => MOUNTED) });
+    for (let i = 0; i < 259; i += 1) many.outbox.noteResults({ acceptedSeq: 1, rows: [MOUNTED] });
+    link.up('t1', many.socket);
+    await expect.poll(() => many.state.acks, { timeout: 10_000 }).toBe(260);
+    expect(noted).toHaveLength(256);
+    expect((noted[0] as unknown[])[2]).toHaveLength(512);
+    link.down('t1', 'evicted');
+    const next = await conversation('t1');
+    next.outbox.noteResults({ acceptedSeq: 1, rows: [MOUNTED] });
+    link.up('t1', next.socket);
+    await expect.poll(() => next.state.acks).toBe(1);
+    expect(noted).toHaveLength(257);
+  }, 20_000);
 
   const CUT = {
     id: 'row-b',

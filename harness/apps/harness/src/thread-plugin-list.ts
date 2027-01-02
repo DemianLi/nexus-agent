@@ -55,6 +55,18 @@
  * `failed` 只有每次都交進去、由紀錄決定才記得到。必掛的列掉了要拋之前，先等它寫完（上限 2 秒）。規則在
  * `plugin-failure-recorder.ts`。
  *
+ * ## per-thread 的前台怎麼知道一列好了
+ *
+ * 前台自己不組裝對話，掉過的列在它的樹上也不會再試。一列掛上了還是沒掛上，由對話行程每組裝一次回報
+ * （{@link ThreadPluginListOptions.onResults} → {@link ThreadPluginReader.noteResults}）：
+ *
+ * - 只管前台看過它掉的列；沒掉過的列收到回報，快照不變、也不讀磁碟。
+ * - `acceptedSeq` 與宣告的摘要都**等於**磁碟現在這一份才收。不是取較大的：紀錄檔被換掉時序號會變小。
+ * - 比時間：樹上掛的、組 thread 的，各要比已知最後一次那一步的失敗**晚開始**，掛上才算數；分不出先後就算掉了。
+ *   兩步分開比，因為預熱的行程在修好之前就把列掛上樹、修好之後才組 thread。
+ * - 沒掛上的不分掉在哪一步、也含插件自己停用的都回；宣告停用的不回。對話行程沒回報就死了，在那之前掛上的都不再算數。在前台自己停用的列，快照一律寫停用。
+ * - 只改快照寫的狀態，不動要不要重試（`knownAssembly`、`requiresSeq`）與「新掉」的歸因（`lastResult`）。
+ *
  * @module
  */
 
@@ -62,6 +74,8 @@ import { randomUUID } from 'node:crypto';
 
 import type { NexusPlugin, PluginEntry } from '@nexus/core';
 
+import { declarationDigest, resultClock } from './assembly-results.js';
+import type { AssemblyResults, RowResult } from './assembly-results.js';
 import { failedRowsOf } from './plugin-failure-recorder.js';
 import type { FailedRow, FailureRecorder } from './plugin-failure-recorder.js';
 import type { LoadedPluginConfig, PluginConfigWarn, StartupDrop } from './plugin-config.js';
@@ -137,6 +151,14 @@ export interface ThreadPluginListOptions {
   readonly publishSnapshot?: (snapshot: PluginSnapshot) => Promise<void> | void;
   /** 對話行程用：每讀一次清單，把缺服務的與內核不收的整份交出去（沒有就是空的），由前台講。 */
   readonly onGaps?: (gaps: readonly RowGap[]) => void;
+  /** 對話行程用：每組裝一次，把沒停用的列的結果交出去（知道幾列就幾列）。 */
+  readonly onResults?: (results: AssemblyResults) => void;
+  /** 列由內核掛的行程：啟動那一份還沒真的掛，掉了的列每讀一次清單就重試一次。 */
+  readonly kernelRows?: boolean;
+  /** 比先後用的鐘，測試給固定的。省略即 {@link resultClock}。 */
+  readonly clock?: () => number;
+  /** 啟動那一份是什麼時候開始讀、什麼時候讀完的（{@link clock} 的值）。省略即現在。 */
+  readonly startupTime?: { readonly startedAt: number; readonly endedAt: number };
   /** 前台用：缺服務的列哪些講過，跟 {@link onGaps} 交來的共用一份。 */
   readonly toldGaps?: RowGaps;
   /** serve 實際跑在組合模式：對照快照把改過的 MCP 列記成待重啟。 */
@@ -202,6 +224,10 @@ export interface ThreadPluginReader {
     list: ThreadPluginList,
     dropped: readonly StartupDrop[],
   ): Promise<ReadonlySet<string>>;
+  /** 前台用：收一個對話行程回報的組裝結果（{@link ThreadPluginListOptions.onResults}），收了就重寫快照。規則見檔頭。 */
+  noteResults(results: AssemblyResults): Promise<void>;
+  /** 前台用：一個對話行程沒回報結果就死了。看不出是哪一列，在那之前掛上的都不再算數，要等之後才讀清單的行程掛上並回報。 */
+  noteLostProcess(): Promise<void>;
   /**
    * 「已儲存 vs 執行中」的對照。啟動時呼叫不帶引數：已儲存的就是啟動那一份，每一列都是 `same`。
    *
@@ -253,6 +279,38 @@ export interface ThreadPluginReader {
     bindings: readonly LiveRowBinding[],
     ask?: () => Promise<readonly LiveRowBinding[] | undefined>,
   ): Promise<() => Promise<void>>;
+}
+
+/** 前台看過它掉的一列：兩步各自最後一次失敗的時間，與最後收下的那次掛上（之後又失敗也留著）。 */
+interface WatchedRow {
+  tree: number;
+  thread: number;
+  mounted?: { readonly tree: number; readonly thread: number };
+}
+
+const NEVER = -1;
+
+interface TreeState {
+  /** 列 id 加宣告；掉在 `requires` 的再加 `acceptedSeq`。 */
+  readonly key: string;
+  readonly mounted: boolean;
+  /** 掛著的是最早從什麼時候起，掉了的是什麼時候知道的。 */
+  readonly at: number;
+}
+
+/** 宣告是啟用、這一份卻沒掛的列，各掉在哪一步。插件自己停用的與已知組裝掉了的沒有掉法，算 `apply`。 */
+function notMountedOf(
+  loaded: LoadedPluginConfig,
+  plugins: readonly PluginEntry[],
+): Map<string, StartupDrop['stage']> {
+  const stages = new Map<string, StartupDrop['stage']>();
+  for (const entry of plugins) {
+    const id = loaded.rows.get(entry)?.id;
+    if (id === undefined || entry.disabled !== true) continue;
+    if (loaded.entries[loaded.ids.indexOf(id)]?.disabled !== true) stages.set(id, 'apply');
+  }
+  for (const { id, stage } of loaded.dropped) stages.set(id, stage);
+  return stages;
 }
 
 /** 前台綁著、但還有 MCP 列認不出是哪一份的一條 thread。 */
@@ -307,18 +365,84 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   // 啟動試組掉過的列 id：只有它們重試又掉時記新的宣告。
   const assemblyIds = new Set<string>();
   // **現在會擋對話的列**，鍵是列 id 加宣告：組裝失敗就記那一條讀到的那一格，組裝成功而它掛上了就拿掉。
-  // 不當成已知，每條 thread 都再組裝它一次。只收啟動試組掉過的列（`assemblyIds`）。
+  // 不當成已知，每條 thread 都再組裝它一次。只收啟動試組掉過的列（`assemblyIds`），與前台看過它掉的列（`watched`）。
   const closing = new Set<string>();
+  // 樹上掉了、但對話行程回報掛上了的列：鍵同上，快照不照樹上的寫。
+  const recovered = new Set<string>();
+  const clock = options.clock ?? resultClock;
+  const watched = new Map<string, WatchedRow>();
+  function watch(id: string): WatchedRow {
+    let row = watched.get(id);
+    if (row === undefined) watched.set(id, (row = { tree: NEVER, thread: NEVER }));
+    return row;
+  }
+  // 每一列在這個行程的樹上掛著沒有、從什麼時候起：樹不重掛宣告沒變的列，所以之後每次讀到的都是同一次的結果。
+  // 掉在 `requires` 的跟著別的列變，紀錄有新的被接受改動就算另一次。
+  const onTree = new Map<string, TreeState>();
+  function observeTree(
+    loaded: LoadedPluginConfig,
+    time: { readonly startedAt: number; readonly endedAt: number },
+    atStartup = false,
+  ): void {
+    const before = new Map(onTree);
+    onTree.clear();
+    const failed = notMountedOf(loaded, loaded.plugins);
+    for (const id of loaded.ids) {
+      const stage = failed.get(id);
+      const seq = stage === 'requires' ? loaded.acceptedSeq : null;
+      const key = `${String(seq)}\0${rowKey(loaded, id)}`;
+      const same = before.get(id);
+      const mounted = stage === undefined;
+      const settled = mounted || options.kernelRows !== true;
+      if (settled && same?.key === key && same.mounted === mounted) {
+        onTree.set(id, same);
+        continue;
+      }
+      onTree.set(id, { key, mounted, at: mounted ? time.startedAt : time.endedAt });
+      if (mounted) continue;
+      recovered.delete(rowKey(loaded, id));
+      const row = watch(id);
+      // 啟動之後只有 `apply` 的失敗算前台自己試出來的。前台的樹上沒有只有內核給的服務（例如 `memory`），載入過的壞模組
+      // 也一直在快取裡，`requires`、`module`、`config` 由對話行程說了算。啟動時都記，擋掉前台重起之前的舊結果。
+      if (stage === 'apply' || atStartup) row.tree = time.endedAt;
+    }
+  }
+  const createdAt = clock();
+  if (options.kernelRows !== true) {
+    observeTree(startup, options.startupTime ?? { startedAt: createdAt, endedAt: createdAt }, true);
+  }
+  /** 讀一次清單，順便記下樹上的結果。 */
+  async function load(warn: PluginConfigWarn): Promise<LoadedPluginConfig> {
+    const startedAt = clock();
+    const loaded = await options.load(warn);
+    observeTree(loaded, { startedAt, endedAt: clock() });
+    return loaded;
+  }
+  /** 一條 thread 的清單是什麼時候開始讀的：它那次組裝從這時算起。 */
+  const readAt = new WeakMap<ThreadPluginList, number>();
+  function sendResults(loaded: LoadedPluginConfig, rows: readonly RowResult[]): void {
+    if (options.onResults === undefined) return;
+    // 摘要看不出 MCP 網址改了沒：磁碟上已經是別的網址，就不回這一列。
+    let onDisk: ReadonlySet<string> | undefined;
+    const current = rows.filter(({ id }) => {
+      const digest = mcpDigestAt(loaded, loaded.ids.indexOf(id));
+      return digest === undefined || (onDisk ??= digestsOnDisk()).has(digest);
+    });
+    options.onResults({ acceptedSeq: loaded.acceptedSeq, rows: current });
+  }
   const trialDropById = new Map((options.trialDrops ?? []).map((drop) => [drop.id, drop]));
   for (const entry of options.trialDropped) {
     const id = startup.rows.get(entry)?.id;
     if (id === undefined) continue;
     assemblyIds.add(id);
     const key = rowKey(startup, id);
-    if (trialDropById.get(id)?.fatal === true) {
+    const closes = trialDropById.get(id)?.fatal === true;
+    // 出貨的 mcp 連不上不擋對話，還是攔工具的列：照可少掛的列不重試，快照跟著回報走。
+    if (closes || startup.rows.get(entry)?.fatal === true) {
       closing.add(key);
-      continue;
+      watch(id).thread = clock();
     }
+    if (closes) continue;
     knownAssembly.add(key);
     if (trialDropById.get(id)?.stage === 'requires') requiresSeq.set(key, startup.acceptedSeq);
   }
@@ -410,16 +534,23 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   };
   /** 一份讀出來的清單換成快照的來源：讀清單那一步掉的，加已知組裝掉了的（`plugins` 裡被標成停用、宣告沒寫停用的）。 */
   function savedSourceOf(list: ThreadPluginList): SnapshotSource {
-    const { loaded, plugins } = list;
+    const { loaded } = list;
+    const back = new Set(
+      loaded.dropped.flatMap(({ id }) => (recovered.has(rowKey(loaded, id)) ? [id] : [])),
+    );
+    // 好了的列，樹上那一顆是停用的：拿掉，快照才不會寫成停用。
+    const plugins = list.plugins.filter((entry) => !back.has(loaded.rows.get(entry)?.id ?? ''));
     const droppedIds = new Set(loaded.dropped.map((drop) => drop.id));
-    const drops = loaded.dropped.map(({ id, stage }) => ({ id, stage }));
+    const drops = loaded.dropped.flatMap(({ id, stage }) => (back.has(id) ? [] : [{ id, stage }]));
     for (const entry of plugins) {
       const row = loaded.rows.get(entry);
       if (row === undefined || droppedIds.has(row.id)) continue;
-      if (entry.disabled !== true && !closing.has(rowKey(loaded, row.id))) continue;
+      // 停用、又不是已知組裝掉了的，是插件在這個行程自己停用的：寫停用，不管對話行程回報什麼。
+      const key = rowKey(loaded, row.id);
+      if (!(entry.disabled === true ? knownAssembly : closing).has(key)) continue;
       const declared = loaded.entries.find((candidate) => candidate.id === row.id);
       if (declared?.disabled === true) continue;
-      const stage = assemblyStage.get(rowKey(loaded, row.id));
+      const stage = assemblyStage.get(key);
       if (stage !== undefined) drops.push({ id: row.id, stage });
     }
     return {
@@ -507,17 +638,15 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   }
   // 最近一次 `read()` 回的那一份：綁定之後重寫快照時當「已儲存」（見 {@link ThreadPluginReader.bindThread}）。
   let latestRead: ThreadPluginList | undefined;
-  async function savedOnDisk(): Promise<ThreadPluginList | undefined> {
-    try {
-      const loaded = await options.load(warn);
-      reportDrops(loaded);
-      reportStartupDrift(loaded.plugins);
-      reportLayers(loaded.layers);
-      return { loaded, plugins: loaded.plugins, optionalEntries: optionalEntriesOf(loaded, audit) };
-    } catch {
-      return latestRead;
-    }
+  async function readDisk(): Promise<ThreadPluginList> {
+    const loaded = await load(warn);
+    reportDrops(loaded);
+    reportStartupDrift(loaded.plugins);
+    reportLayers(loaded.layers);
+    return { loaded, plugins: loaded.plugins, optionalEntries: optionalEntriesOf(loaded, audit) };
   }
+  const savedOnDisk = (): Promise<ThreadPluginList | undefined> =>
+    readDisk().catch(() => latestRead);
   function snapshotFor(saved?: ThreadPluginList): PluginSnapshot {
     return buildPluginSnapshot({
       running: runningSource,
@@ -533,13 +662,15 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
 
   return {
     async read() {
-      const loaded = await options.load(warn);
+      const startedAt = clock();
+      const loaded = await load(warn);
       options.onGaps?.(gapsOf(loaded.dropped));
       try {
         auditStartupEntries(loaded, audit);
       } catch (error) {
         // 必掛的列掉了，這一條 thread 建不起來：先把那一筆記進紀錄，再拋（等鎖上限 2 秒）。
         if (error instanceof StartupError) {
+          sendResults(loaded, notMountedResults(loaded, loaded.plugins));
           const fresh = noteDroppedIds(error.dropped.map((drop) => drop.id));
           options.recorder?.note(failedRowsOf(error.dropped, fresh), 'reread');
           await options.recorder?.flush();
@@ -587,6 +718,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
         optionalEntries: optionalEntriesOf(view, audit),
       };
       latestRead = list;
+      readAt.set(list, startedAt);
       await options.publishSnapshot?.(snapshotFor(list));
       return list;
     },
@@ -677,13 +809,24 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
         if (drop?.message !== undefined) assemblyMessage.set(key, drop.message);
       }
       const fresh = noteDroppedIds(droppedIds);
+      const results = notMountedResults(list.loaded, list.plugins);
+      for (const id of droppedIds) {
+        const stage = dropped.find(({ drop }) => drop?.origin?.id === id)?.drop?.stage ?? 'apply';
+        results.push(lateResult(list.loaded, id, stage));
+      }
       // 清單上沒停用、這一次也沒掉的列就是掛上了。
       for (const entry of list.plugins) {
         const id = list.loaded.rows.get(entry)?.id;
         if (id === undefined || entry.disabled === true || droppedIds.has(id)) continue;
         lastResult.set(id, 'mounted');
         closing.delete(rowKey(list.loaded, id));
+        const mountedAt = onTree.get(id);
+        const thread = readAt.get(list);
+        if (mountedAt === undefined || thread === undefined) continue;
+        const digest = declarationDigest(list.loaded, id);
+        results.push({ id, digest, kind: 'mounted', tree: mountedAt.at, thread });
       }
+      sendResults(list.loaded, results);
       return fresh;
     },
     async noteAssemblyFailure(list, dropped) {
@@ -693,12 +836,92 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
         closing.add(key);
         assemblyStage.set(key, stage);
       }
+      sendResults(list.loaded, [
+        ...notMountedResults(list.loaded, list.plugins),
+        ...dropped.map(({ id, stage }) => lateResult(list.loaded, id, stage)),
+      ]);
       const fresh = noteDroppedIds(dropped.map(({ id }) => id));
       await options.publishSnapshot?.(snapshotFor(latestRead ?? list));
       return fresh;
     },
+    async noteResults({ acceptedSeq, rows }) {
+      if (!rows.some(({ id }) => watched.has(id))) return;
+      // 讀不起來就不知道磁碟現在是哪一份，不收。
+      const saved = await readDisk().catch(() => undefined);
+      if (saved === undefined || saved.loaded.acceptedSeq !== acceptedSeq) return;
+      const now = clock();
+      for (const result of rows) {
+        const row = watched.get(result.id);
+        if (row === undefined || declarationDigest(saved.loaded, result.id) !== result.digest) {
+          continue;
+        }
+        const key = rowKey(saved.loaded, result.id);
+        if (result.kind === 'mounted') {
+          const { tree, thread } = result;
+          // 還沒到的時間是對話行程亂寫的：收了之後，真的失敗就再也蓋不過它。
+          if (tree <= row.tree || thread <= row.thread || Math.max(tree, thread) > now) continue;
+          // 晚送到的舊的那次不頂替新的：兩次之間的失敗會被當成最新的。
+          if (row.mounted !== undefined && row.mounted.thread > thread) continue;
+          row.mounted = { tree, thread };
+          closing.delete(key);
+          recovered.add(key);
+          continue;
+        }
+        if (result.at > now) continue;
+        row[result.step] = Math.max(row[result.step], result.at);
+        // 比那次掛上還早的失敗，不改結果。
+        if (row.mounted !== undefined && row.mounted[result.step] > result.at) continue;
+        recovered.delete(key);
+        closing.add(key);
+        assemblyStage.set(key, result.stage);
+      }
+      await options.publishSnapshot?.(snapshotFor(saved));
+    },
+    async noteLostProcess() {
+      if (watched.size === 0) return;
+      // 讀磁碟之前就記：更早綁上的成功可能還在路上。
+      for (const row of watched.values()) row.tree = clock();
+      const saved = await savedOnDisk();
+      if (saved === undefined) return;
+      for (const [id, { tree, mounted }] of watched) {
+        // 讀磁碟的時候，之後才掛上的已經回報了。
+        if (mounted !== undefined && mounted.tree > tree) continue;
+        const key = rowKey(saved.loaded, id);
+        recovered.delete(key);
+        closing.add(key);
+        assemblyStage.set(key, 'apply');
+      }
+      await options.publishSnapshot?.(snapshotFor(saved));
+    },
     snapshot: snapshotFor,
   };
+
+  function notMountedResults(
+    loaded: LoadedPluginConfig,
+    plugins: readonly PluginEntry[],
+  ): RowResult[] {
+    return [...notMountedOf(loaded, plugins)].map(([id, stage]): RowResult => {
+      const at = onTree.get(id)?.at ?? clock();
+      return {
+        id,
+        digest: declarationDigest(loaded, id),
+        kind: 'dropped',
+        step: 'tree',
+        stage,
+        at,
+      };
+    });
+  }
+
+  /** 組 thread 時才掉的一列，就是現在。 */
+  function lateResult(
+    loaded: LoadedPluginConfig,
+    id: string,
+    stage: StartupDrop['stage'],
+  ): RowResult {
+    const digest = declarationDigest(loaded, id);
+    return { id, digest, kind: 'dropped', step: 'thread', stage, at: clock() };
+  }
 
   function reportStartupDrift(plugins: readonly PluginEntry[]): void {
     for (const { plugin, snapshot } of running) {

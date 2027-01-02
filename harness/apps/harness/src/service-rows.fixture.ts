@@ -1,7 +1,7 @@
 /**
  * 只在測試用：彼此提供與依賴服務的 `v2` 插件，寫在 repo 外的暫存目錄，跟部署方自己寫的一樣。
  * 每一顆登記一條同名命令，從對話裡問得到它掛上了沒。設定 `{ empty: true }` 讓 `apply` 不交出宣告過的服務，
- * `{ late: false }` 讓 `failsLate: 'source'` 那一種不拋，`late` 給數字照拋、只是換一份宣告。
+ * `{ late: false }` 讓 `failsApply` 與 `failsLate: 'source'` 那兩種不拋，`late` 給數字照拋、只是換一份宣告。
  *
  * @module
  */
@@ -18,7 +18,9 @@ export interface ServiceRow {
   readonly restricts?: true;
   /** 組 thread 時才掉：來源拋錯，或登記的工具撞到基座保留的名字。 */
   readonly failsLate?: 'source' | 'reserved-tool';
-  /** 這個檔在的時候，`source` 那一種就不拋。 */
+  /** 這一列自己的 `apply` 就拋錯。 */
+  readonly failsApply?: true;
+  /** 這個檔在的時候，`failsApply` 與 `failsLate: 'source'` 就不拋。 */
   readonly fixedBy?: string;
   /** 清單上那一列的設定，原樣寫進 YAML 的行內物件。 */
   readonly config?: string;
@@ -55,6 +57,7 @@ function sourceOf({
   needs = [],
   restricts,
   failsLate,
+  failsApply,
   fixedBy,
 }: ServiceRow): string {
   const consumes = [
@@ -65,9 +68,10 @@ function sourceOf({
       ...(typeof need === 'string' ? { token: need } : need),
     })),
   ];
+  const fails = `if (late !== false && !existsSync(${JSON.stringify(fixedBy ?? '')})) throw new Error('${LATE_REASON}');`;
   const late = {
     source: `tools.threadSource(() => {
-    if (late !== false && !existsSync(${JSON.stringify(fixedBy ?? '')})) throw new Error('${LATE_REASON}');
+    ${fails}
   });`,
     'reserved-tool': `tools.register({
     name: 'write_file', description: 'x',
@@ -91,6 +95,7 @@ export const manifest = {
   ${restricts === true ? "hooks: { 'thread:tools/execute': { input: config, output: config } }," : ''}
 };
 export const apply = ({ commands, tools }, { empty, late }) => {
+  ${failsApply === true ? fails : ''}
   commands.register({
     name: '${id}', description: 'x', handler: () => ({ kind: 'success', text: '${id} 在' }),
   });
