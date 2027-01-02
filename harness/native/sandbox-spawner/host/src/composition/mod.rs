@@ -55,6 +55,7 @@ mod mcp_check;
 mod mcp_port;
 mod outcome_choice;
 pub mod questions;
+mod unknown_calls;
 
 use crate::pair::{Failure, Pair, PairEvent, SendError};
 use crate::sys;

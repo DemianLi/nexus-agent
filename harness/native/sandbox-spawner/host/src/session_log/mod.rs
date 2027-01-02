@@ -10,11 +10,13 @@
 mod closers;
 mod scan;
 mod spec;
+mod trace;
 mod verdict;
 mod writer;
 
 pub use closers::{interrupted_turn_closers, Unrepairable};
 pub use spec::{format_version, is_approval_policy, is_sandbox_mode};
+pub use trace::{trace_event, CallResult, Decision, Text, TraceEvent};
 pub use verdict::{
     closes_turn_line, gated_event, is_approval_audit_line, is_outcome_choice_line, scan_body,
     tool_event, GatedEvent, Prefix, ReadError, ToolEvent,
