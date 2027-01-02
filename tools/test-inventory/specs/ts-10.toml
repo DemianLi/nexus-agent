@@ -1746,6 +1746,14 @@ old = "    compositionMode || options.conversation?.kernel === true,\n  )) {"
 new = "    compositionMode || options.conversation?.kernel === true || options.front !== undefined,\n  )) {"
 
 [[mutation]]
+id = "per-thread-processes-warn-as-composition"
+how = "per-thread 的前台與對話行程一律照組合模式講啟動警告"
+[[mutation.edits]]
+path = "harness/apps/harness/src/serve-run.ts"
+old = "    compositionMode || options.conversation?.kernel === true,\n  )) {"
+new = "    compositionMode ||\n      options.conversation?.kernel === true ||\n      options.front !== undefined ||\n      options.conversation !== undefined,\n  )) {"
+
+[[mutation]]
 id = "single-warns-as-composition"
 how = "行程內單一 server 照組合模式講啟動警告"
 [[mutation.edits]]
@@ -1930,8 +1938,8 @@ test = "ts:src/per-thread.integration.startup-warning.test.ts > per-thread：啟
 origin = "docs/reference/plugin-files.md:137"
 feature = "no-composition"
 behavior = "非組合模式下一般的列掛不上，照舊說其餘照樣起來"
-mutation = "front-per-thread-warns-as-composition"
-why = "前台照組合模式講，標題少了「其餘照樣起來」"
+mutation = "per-thread-processes-warn-as-composition"
+why = "前台與對話行程都照組合模式講，不管哪一個先印，標題都少了「其餘照樣起來」"
 at = "src/per-thread.integration.startup-warning.test.ts:221"
 asserts = 3
 proved = "第 1 個：標題"
@@ -1947,3 +1955,7 @@ why = "single 照組合模式講，標題少了「其餘照樣起來」"
 at = "src/per-thread.integration.startup-warning.test.ts:221"
 asserts = 3
 proved = "第 1 個：標題"
+
+[[note]]
+run = "ts-10-0113"
+why = "只改前台那一側時綠：測試拿日誌裡第一行「列沒有掛上」當標題，預熱的對話行程跟前台誰先印不一定，這一次是對話行程先印（它沒被改到）。改成前台與對話行程都照組合模式講"
