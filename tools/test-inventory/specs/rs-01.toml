@@ -446,11 +446,11 @@ proved = "分叉出來的對話收得下"
 at_note = "這一行的 `.unwrap()` 就是驗「分叉出來的對話收得下」"
 
 [[mutation]]
-id = "oc-receipts-disconnected-noop"
-how = "`Receipts::disconnected` 什麼都沒做"
+id = "oc-disconnect-sends-no-reset"
+how = "`LogPort::disconnected` 只加代數，沒有叫寫入執行緒重設"
 [[mutation.edits]]
-path = "harness/native/sandbox-spawner/host/src/composition/outcome_choice.rs"
-old = "        self.waiting.clear();\n"
+path = "harness/native/sandbox-spawner/host/src/composition/log_port.rs"
+old = "        let _ = self.jobs.send(Job::Reset);\n"
 new = ""
 
 [[proof]]
@@ -458,8 +458,8 @@ id = "oc-8"
 test = "rs:host/src/lib.rs > composition::outcome_choice::tests::a_gone_leaf_takes_its_receipts_with_it"
 origin = "none"
 behavior = "葉子斷線，還沒寫的回條一起丟掉"
-mutation = "oc-receipts-disconnected-noop"
-why = "斷線前的回條還在，新日誌照收"
+mutation = "oc-disconnect-sends-no-reset"
+why = "寫入執行緒的回條沒清，新日誌照收"
 at = "host/src/composition/outcome_choice.rs:576"
 asserts = 0
 proved = "唯一的 `refused`"
@@ -544,3 +544,7 @@ why = "紅在輔助函式 `refused`（outcome_choice.rs:337）。工具的回溯
 [[note]]
 run = "rs-01-0020"
 why = "紅在輔助函式 `refused`（outcome_choice.rs:337）。工具的回溯印的是套件相對路徑 `src/…`，跟名單的 `host/src/…` 對不上，取不到測試自己那一行；這條自己沒有任何斷言或 unwrap，唯一的檢查就是 `refused`；再試別的改壞"
+
+[[note]]
+run = "rs-01-0028"
+why = "第二種改壞（`Receipts::disconnected` 空掉）一樣紅在輔助函式 `refused`（:337），這條自己沒有斷言行，工具取不到；試第三種"
