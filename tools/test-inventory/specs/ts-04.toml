@@ -1042,7 +1042,7 @@ how = "ask-user 的 `apply` 漏了把東西登記出去"
 [[mutation.edits]]
 path = "harness/packages/nexus-plugin-ask-user/src/index.ts"
 old = "    handles.tools.register(\n      createAskUserTool"
-new = "    void (\n      createAskUserTool"
+new = "    [].push(\n      createAskUserTool"
 
 [[mutation]]
 id = "agent-instructions-not-registered"
@@ -1207,3 +1207,7 @@ why = "留下來沒收的那一份沒人報，`failures` 是空的"
 at = "src/kernel-conformance.integration.batch1.test.ts:245"
 asserts = 3
 proved = "第二個：只有 unload 紅"
+
+[[note]]
+run = "ts-04-0056"
+why = "`void (a, b,)` 帶尾逗號是語法錯，整檔載不起來，不是紅在行為。改成 `[].push(a, b,)`，一樣是做出工具卻沒登記"
